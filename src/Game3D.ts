@@ -59,6 +59,10 @@ export class Game3D {
 
   // Input state
   private diag = new DiagOverlay();
+  private dashPrevHeld = false;
+  private dashChargeRumbleAt = 0;
+  private dashChargeFullCued = false;
+  private debugDashAim: { x: number; z: number } | null = null;
   private lastTitleBackAt = -1e9;
   private backToast: HTMLDivElement | null = null;
   private pad = new GamepadInput();
@@ -130,6 +134,10 @@ export class Game3D {
       this.diag.frame(now);
       this.diag.update(now, () => ({
         enemies: this.enemies.length + this.pendingSpawns.length,
+        dash: (() => {
+          const d = this.player.getDashDebug();
+          return d.charging ? `charge ${Math.round(d.charge * 100)}%` : d.cooldown > 0 ? `cd ${d.cooldown.toFixed(2)}s` : 'ready';
+        })(),
         padConnected: this.pad.connected,
         audio: soundManager.getDebugInfo(),
       }));
@@ -373,7 +381,7 @@ export class Game3D {
   private openBoonChoice(): void {
     this.screenState = 'boon';
     setTouchControls(false);
-    const pool = [...BOON_POOL].sort(() => Math.random() - 0.5).slice(0, 3);
+    const pool = BOON_POOL.filter((b) => !b.maxStacks || this.player.getBoonStacks(b.id) < b.maxStacks).sort(() => Math.random() - 0.5).slice(0, 3);
     this.hud.showBoons(pool);
   }
 
@@ -397,6 +405,10 @@ export class Game3D {
   }
 
   public stepSimulation(dt: number): void {
+    if (this.screenState !== 'playing') {
+      this.player.cancelDashCharge();
+      this.dashPrevHeld = this.isDashHeld();
+    }
     this.simTime += dt;
 
     if (this.screenState === 'title') {
@@ -445,6 +457,8 @@ export class Game3D {
       this.paused = !this.paused;
     }
     if (this.paused) {
+      this.player.cancelDashCharge();
+      this.dashPrevHeld = this.isDashHeld();
       this.keysJustPressed.clear();
       this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
       return;
@@ -458,11 +472,11 @@ export class Game3D {
       return;
     }
 
-    const { moveX, moveZ, jumpPressed, dashPressed, strikePressed, strikeFromPad } = this.readInputs();
+    const { moveX, moveZ, jumpPressed, dashHeld, dashAim, strikePressed, strikeFromPad } = this.readInputs();
     this.keysJustPressed.clear();
 
     if (jumpPressed) this.player.queueJump();
-    if (dashPressed) this.player.tryDash(moveX, moveZ);
+    this.updateDashInput(dt, dashHeld, dashAim);
     if (strikePressed) {
       if (strikeFromPad) this.padStrike();
       else this.player.tryStrike();
@@ -503,8 +517,9 @@ export class Game3D {
         );
         this.onHitEnemy(e, dmg, knockX, knockZ);
       } else if (this.player.canHitEnemyWithDash(e.x, e.y, e.z, e.radius) && this.player.markEnemyHit(e.id)) {
-        const dmg = Math.round(PLAYER_CONFIG.baseDamage * 0.65 * this.player.boons.damageMult);
+        const dmg = Math.round(PLAYER_CONFIG.baseDamage * this.player.dashHitDamageFactor() * this.player.boons.damageMult);
         this.onHitEnemy(e, dmg, knockX, knockZ);
+        if (!e.alive) this.onDashKill(e);
       }
 
       if (!e.alive) {
@@ -617,7 +632,8 @@ export class Game3D {
     moveX: number;
     moveZ: number;
     jumpPressed: boolean;
-    dashPressed: boolean;
+    dashHeld: boolean;
+    dashAim: { x: number; z: number } | null;
     strikePressed: boolean;
     strikeFromPad: boolean;
   } {
@@ -629,11 +645,7 @@ export class Game3D {
     if (this.keysDown.has('ArrowDown') || this.keysDown.has('KeyS')) screenY += 1;
 
     let jumpPressed = this.consumeJustPressed('Space');
-    let dashPressed =
-      this.consumeJustPressed('ShiftLeft') ||
-      this.consumeJustPressed('ShiftRight') ||
-      this.consumeJustPressed('KeyK') ||
-      this.consumeJustPressed('KeyL');
+    const dashHeld = this.isDashHeld();
     let strikePressed = this.consumeJustPressed('KeyJ') || this.consumeJustPressed('KeyZ');
 
     // Hardware gamepad support (see input/GamepadInput.ts)
@@ -649,7 +661,9 @@ export class Game3D {
         screenY = dp.y;
       }
       if (this.pad.consume('a')) jumpPressed = true;
-      if (this.pad.consume('b') || this.pad.consume('rb') || this.pad.consume('lt')) dashPressed = true;
+      this.pad.consume('b');
+      this.pad.consume('rb');
+      this.pad.consume('lt');
       if (this.pad.isDown('x') || this.pad.isDown('y') || this.pad.isDown('rt')) {
         strikePressed = true;
         strikeFromPad = true;
@@ -666,7 +680,17 @@ export class Game3D {
       moveZ /= len;
     }
 
-    return { moveX, moveZ, jumpPressed, dashPressed, strikePressed, strikeFromPad };
+    // Dash aim: right stick if pushed, else the move direction, else null (player keeps facing).
+    let dashAim: { x: number; z: number } | null = null;
+    if (this.debugDashAim) {
+      dashAim = this.debugDashAim;
+    } else if (this.pad.connected && this.pad.right.mag > 0) {
+      dashAim = stickToWorld(this.pad.right.x, this.pad.right.y);
+    } else if (Math.hypot(moveX, moveZ) > 0.05) {
+      dashAim = { x: moveX, z: moveZ };
+    }
+
+    return { moveX, moveZ, jumpPressed, dashHeld, dashAim, strikePressed, strikeFromPad };
   }
 
   /** Gamepad strike: aim with right stick, else left stick, else facing; then a mild aim-assist cone. */
@@ -679,6 +703,50 @@ export class Game3D {
     }
     const aim = resolveAim(this.player.x, this.player.z, base, stick !== null, this.enemies);
     this.player.tryStrike(this.player.x + Math.sin(aim.angle) * 2, this.player.z + Math.cos(aim.angle) * 2);
+  }
+
+  private isDashHeld(): boolean {
+    const k = this.keysDown;
+    if (k.has('ShiftLeft') || k.has('ShiftRight') || k.has('KeyK') || k.has('KeyL')) return true;
+    return this.pad.connected && (this.pad.isDown('b') || this.pad.isDown('rb') || this.pad.isDown('lt'));
+  }
+
+  /** Hold-to-charge dash: press starts a charge (if ready), release fires. A <=150 ms tap is the classic short dash. */
+  private updateDashInput(dt: number, held: boolean, aim: { x: number; z: number } | null): void {
+    const p = this.player;
+    if (held && !this.dashPrevHeld) {
+      this.dashChargeFullCued = false;
+      this.dashChargeRumbleAt = 0;
+      p.beginDashCharge();
+    }
+    this.dashPrevHeld = held;
+    if (!p.isDashCharging) return;
+    if (held) {
+      p.updateDashCharge(dt, aim ? aim.x : null, aim ? aim.z : null);
+      if (p.isChargeActive) {
+        // Light rising rumble while charging, plus one sharper ping at full charge.
+        this.dashChargeRumbleAt -= dt;
+        if (this.dashChargeRumbleAt <= 0) {
+          this.dashChargeRumbleAt = 0.12;
+          Rumble.charge(p.chargeFrac);
+        }
+        if (p.chargeFrac >= 1 && !this.dashChargeFullCued) {
+          this.dashChargeFullCued = true;
+          Rumble.chargeFull();
+        }
+      }
+    } else {
+      p.releaseDashCharge(aim ? aim.x : null, aim ? aim.z : null);
+    }
+  }
+
+  private onDashKill(enemy: Enemy3D): void {
+    this.player.resetDashCooldown();
+    this.player.killResets++;
+    this.hud.spawnFloatingText(this.player.x, this.player.y + 2.9, this.player.z, 'DASH RESET', '#00E5FF');
+    this.arena.splashPaint(enemy.x, enemy.z, 1.1, PALETTE.CYAN);
+    soundManager.play('shield_up', 0.55, 500);
+    Rumble.dashReset();
   }
 
   /**
@@ -851,6 +919,19 @@ export class Game3D {
         },
         setHp: (hp: number) => {
           self.player.hp = Math.max(1, Math.min(self.player.maxHp, hp));
+        },
+        dash: () => self.player.getDashDebug(),
+        grantBoon: (id: string) => self.player.applyBoon(id),
+        setDashAim: (dx: number, dz: number) => {
+          const l = Math.hypot(dx, dz) || 1;
+          self.debugDashAim = { x: dx / l, z: dz / l };
+        },
+        clearDashAim: () => {
+          self.debugDashAim = null;
+        },
+        setEnemyHp: (id: number, hp: number) => {
+          const e = self.enemies.find((q) => q.id === id);
+          if (e) e.hp = hp;
         },
         holdWave: (on: boolean) => {
           self.debugHoldWave = on;

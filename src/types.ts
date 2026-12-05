@@ -10,6 +10,8 @@ export interface BoonDef {
   subtitle: string;
   accent: number;
   accentCss: string;
+  /** Max times this boon can be offered/taken (unlimited when omitted). */
+  maxStacks?: number;
 }
 
 export interface PlayerSnapshot {
@@ -44,6 +46,21 @@ export interface GameStateSnapshot {
   player: PlayerSnapshot;
 }
 
+export interface DashDebug {
+  charging: boolean;
+  charge: number; // 0..1 distance charge fraction (0 until the tap threshold is passed)
+  heldSeconds: number;
+  cooldown: number; // seconds remaining
+  lastCooldownApplied: number;
+  dashing: boolean;
+  lastPlanned: number;
+  lastTraveled: number;
+  maxDistance: number;
+  killResets: number;
+  chargeTimeFull: number;
+  stacks: Record<string, number>;
+}
+
 export interface GameHandle {
   state: GameStateSnapshot;
   sim: (seconds: number) => void;
@@ -58,6 +75,11 @@ export interface GameHandle {
     haptics: () => { available: string; lastPath: string; nativeFired: number; actuatorFired: number };
     diag: () => { visible: boolean; text: string };
     clearEnemies: () => void;
+    dash: () => DashDebug;
+    grantBoon: (id: string) => void;
+    setDashAim: (dx: number, dz: number) => void;
+    clearDashAim: () => void;
+    setEnemyHp: (id: number, hp: number) => void;
     holdWave: (on: boolean) => void;
     setHp: (hp: number) => void;
     teleportPlayer: (x: number, z: number) => void;

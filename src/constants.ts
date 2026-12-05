@@ -66,6 +66,29 @@ export const PLAYER_CONFIG = {
   maxVibrancyCombo: 20,
 };
 
+/**
+ * Charged dash. A tap (<= tapThreshold) is the classic short dash. Holding past the tap threshold charges distance
+ * from baseDistance up to chargedDistance over chargeTime (seconds of hold, measured from press). Boons can speed up
+ * the charge, shorten the cooldown, and extend the charged distance; nothing can exceed DASH_MAX_DISTANCE.
+ * Previous dash: speed 21.5 u/s for 0.21 s = 4.5 u, so baseDistance keeps the old feel.
+ */
+export const DASH_CONFIG = {
+  baseDistance: 4.5,
+  chargedDistance: 9.5,
+  chargeTime: 0.6,
+  tapThreshold: 0.15,
+  baseSpeed: 21.5,
+  chargedSpeed: 27,
+  chargeMoveSpeedMult: 0.4,
+  chargedHitThreshold: 0.5, // charge fraction at which a dash damages enemies it passes through even without Tidal Cloak
+  chargedHitDamageMult: 0.5,
+  minChargeTime: 0.3, // floor for the full-charge time after "Rising Tide" stacks
+  minCooldownMult: 0.4, // floor for the dash cooldown multiplier after all boons
+};
+
+/** Absolute hard cap on dash distance (units). No boon, charge or multiplier can exceed it. */
+export const DASH_MAX_DISTANCE = 11;
+
 export interface WaveSpawn {
   kind: EnemyKind;
   count: number;
@@ -149,5 +172,29 @@ export const BOON_POOL: BoonDef[] = [
     subtitle: '+18% movement speed and +10% higher leap.',
     accent: PALETTE.CYAN,
     accentCss: '#00E5FF',
+  },
+  {
+    id: 'rising_tide',
+    title: 'Rising Tide',
+    subtitle: 'Dash charges faster. Stacks up to 3 times, with diminishing returns.',
+    accent: PALETTE.TEAL,
+    accentCss: '#2B7A78',
+    maxStacks: 3,
+  },
+  {
+    id: 'ebb_rhythm',
+    title: 'Ebb Rhythm',
+    subtitle: 'Shorter dash cooldown. Stacks up to 3 times, with diminishing returns.',
+    accent: PALETTE.CYAN,
+    accentCss: '#00E5FF',
+    maxStacks: 3,
+  },
+  {
+    id: 'far_shore',
+    title: 'Far Shore',
+    subtitle: 'Fully charged dash travels farther (still capped). Stacks twice.',
+    accent: PALETTE.GOLD,
+    accentCss: '#F4A261',
+    maxStacks: 2,
   },
 ];

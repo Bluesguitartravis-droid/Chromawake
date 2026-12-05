@@ -54,6 +54,85 @@ if (SKIP_PAD) {
   check('title Back #2 within 2s exits', (await page.evaluate(() => window.__exit)) === 1);
   await press(0, 250); await sleep(500);
   check('pad A starts game from title', (await st()).screen === 'playing');
+  // ---- Charged dash ----
+  await page.evaluate(() => { window.game.debug.holdWave(true); window.game.debug.clearEnemies(); window.game.debug.setHp(5); window.game.debug.teleportPlayer(-4, 0); });
+  await sleep(800);
+  // (1) real-time visuals: hold Shift with the real keyboard, screenshot the growing ground arrow, then release.
+  await page.evaluate(() => window.game.debug.setDashAim(1, 0));
+  await page.keyboard.down('ShiftLeft'); await sleep(1500);
+  const dPart = await page.evaluate(() => window.game.debug.dash());
+  await page.screenshot({ path: `${OUT}/dash_charge_partial.png` });
+  await sleep(3500);
+  const dFull = await page.evaluate(() => window.game.debug.dash());
+  await page.screenshot({ path: `${OUT}/dash_charge_full.png` });
+  await page.keyboard.up('ShiftLeft'); await sleep(900);
+  check('holding Shift charges (indicator state rises to 1)', dPart.charging && dPart.charge > 0 && dFull.charge === 1, `${dPart.charge} -> ${dFull.charge}`);
+  const afterHold = await page.evaluate(() => window.game.debug.dash());
+  check('releasing a held dash fires a charged (long) dash', afterHold.lastPlanned > 8, `planned ${afterHold.lastPlanned}`);
+  // (2) pad LT hold also charges (button 6) and rumbles with rising strength.
+  await page.evaluate(() => { window.game.debug.clearDashAim(); window.game.debug.teleportPlayer(0, 0); window.__rumble.length = 0; });
+  await sleep(1200);
+  await page.evaluate(() => window.__btn(6, true)); await sleep(1800);
+  const padCharge = await page.evaluate(() => ({ d: window.game.debug.dash(), r: window.__rumble.filter((x) => x.duration === 70).map((x) => x.strongMagnitude) }));
+  await page.evaluate(() => window.__btn(6, false)); await sleep(600);
+  check('pad LT hold charges and rumbles rising', padCharge.d.charging && padCharge.d.charge > 0 && padCharge.r.length >= 2 && padCharge.r[padCharge.r.length - 1] > padCharge.r[0], JSON.stringify({ c: padCharge.d.charge, r: padCharge.r.slice(0, 6) }));
+
+  // (3) deterministic distance tests: synthetic key events + game.sim() inside one JS task (no real-time frame noise).
+  const dashRun = (holdSec, pre = '') => page.evaluate(([holdSec]) => {
+    const g = window.game; g.debug.holdWave(true); g.debug.clearEnemies(); g.debug.setHp(5);
+    g.sim(1.0); g.debug.teleportPlayer(-4, 0); g.debug.setDashAim(1, 0); g.sim(0.05); // finish any dash in flight BEFORE teleporting
+    const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'ShiftLeft', key: 'Shift' }));
+    key('keydown'); g.sim(holdSec); key('keyup'); g.sim(0.7);
+    return g.debug.dash();
+  }, [holdSec]);
+  const tap = await dashRun(0.1);
+  const BASE = 4.5, FULLD = 9.5;
+  check('tap (<=150ms) gives the base distance', Math.abs(tap.lastPlanned - BASE) < 0.01 && Math.abs(tap.lastTraveled - BASE) < 0.05, `planned ${tap.lastPlanned} traveled ${tap.lastTraveled}`);
+  const mid = await dashRun(0.375);
+  check('half hold gives an intermediate distance', mid.lastPlanned > BASE + 1 && mid.lastPlanned < FULLD - 1 && Math.abs(mid.lastTraveled - mid.lastPlanned) < 0.05, `planned ${mid.lastPlanned} traveled ${mid.lastTraveled}`);
+  const full = await dashRun(0.8);
+  check('full hold gives a longer distance', full.lastPlanned > tap.lastPlanned + 4 && Math.abs(full.lastPlanned - FULLD) < 0.01 && Math.abs(full.lastTraveled - FULLD) < 0.05, `planned ${full.lastPlanned} traveled ${full.lastTraveled}`);
+
+  // (4) dash kill resets cooldown; a non-killing charged dash hit does not.
+  const killRun = (hp) => page.evaluate(([hp]) => {
+    const g = window.game; g.debug.holdWave(true); g.debug.clearEnemies(); g.debug.setHp(5);
+    g.sim(1.0); g.debug.teleportPlayer(-4, 0); g.debug.setDashAim(1, 0); g.sim(0.05); // finish any dash in flight BEFORE teleporting
+    const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'ShiftLeft', key: 'Shift' }));
+    key('keydown'); g.sim(0.8); // fully charged
+    g.debug.spawnEnemy('ash_porter', 1, 0);
+    const e = g.debug.enemies()[0]; g.debug.setEnemyHp(e.id, hp);
+    const resetsBefore = g.debug.dash().killResets; const hp0 = hp;
+    key('keyup');
+    let out = null;
+    for (let i = 0; i < 120 && !out; i++) {
+      g.sim(1 / 60);
+      const cur = g.debug.enemies().find((q) => q.id === e.id);
+      if (!cur || cur.hp < hp0) out = { dead: !cur, cooldown: g.debug.dash().cooldown, dashing: g.debug.dash().dashing, resets: g.debug.dash().killResets - resetsBefore, hpNow: cur ? cur.hp : 0 };
+    }
+    return out || { fail: true, dash: g.debug.dash(), enemies: g.debug.enemies(), screen: g.state.screen, px: g.state.player.x, hp: g.state.player.hp };
+  }, [hp]);
+  const ctl = await killRun(64);
+  check('control: charged dash hit that does not kill leaves cooldown running', ctl && !ctl.dead && ctl.cooldown > 0 && ctl.resets === 0, JSON.stringify(ctl));
+  const kill = await killRun(1);
+  check('dash kill resets the cooldown immediately (mid-dash)', kill && kill.dead && kill.cooldown === 0 && kill.dashing && kill.resets === 1, JSON.stringify(kill));
+
+  // (5) boons: cooldown boon shortens cooldown; charge boon speeds charge (floored); distance boon never beats the hard cap.
+  const cd0 = (await dashRun(0.1)).lastCooldownApplied;
+  await page.evaluate(() => window.game.debug.grantBoon('ebb_rhythm'));
+  const cd1 = (await dashRun(0.1)).lastCooldownApplied;
+  await page.evaluate(() => { window.game.debug.grantBoon('ebb_rhythm'); window.game.debug.grantBoon('ebb_rhythm'); window.game.debug.grantBoon('ebb_rhythm'); window.game.debug.grantBoon('ebb_rhythm'); });
+  const cd2 = (await dashRun(0.1)).lastCooldownApplied;
+  check('cooldown boon shortens the dash cooldown (with a floor)', cd1 < cd0 && cd2 < cd1 && cd2 >= 0.44 * 0.4 - 1e-3, `${cd0} -> ${cd1} -> ${cd2}`);
+  const t0 = (await page.evaluate(() => window.game.debug.dash())).chargeTimeFull;
+  await page.evaluate(() => { for (let i = 0; i < 6; i++) window.game.debug.grantBoon('rising_tide'); });
+  const t1 = (await page.evaluate(() => window.game.debug.dash())).chargeTimeFull;
+  check('charge boon shortens full-charge time (with a floor)', t1 < t0 && t1 >= 0.3 - 1e-3, `${t0} -> ${t1}`);
+  await page.evaluate(() => { for (let i = 0; i < 6; i++) window.game.debug.grantBoon('far_shore'); });
+  const capped = await dashRun(0.8);
+  check('distance upgrades never exceed DASH_MAX_DISTANCE', capped.maxDistance === 11 && capped.lastPlanned <= capped.maxDistance + 1e-6 && capped.lastTraveled <= capped.maxDistance + 0.05 && capped.lastPlanned > FULLD, `planned ${capped.lastPlanned} traveled ${capped.lastTraveled} cap ${capped.maxDistance}`);
+  await page.evaluate(() => { window.game.debug.clearDashAim(); window.game.debug.setHp(5); window.game.debug.teleportPlayer(0, 0); });
+  await page.screenshot({ path: `${OUT}/dash_after.png` });
+
   // Back during combat pauses, again resumes (never quits).
   await page.evaluate(() => window.dispatchEvent(new Event('chromawake-back'))); await sleep(300);
   check('Back in combat pauses', (await st()).paused === true && (await page.evaluate(() => window.__exit)) === 1);

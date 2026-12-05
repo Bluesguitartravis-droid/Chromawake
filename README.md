@@ -42,13 +42,24 @@ Screenshots from tests are written to `evidence/` (committed on purpose; not a w
 
 ## Controls
 
-Gamepad (primary): left stick / D-pad move, **A** jump, **B / RB / LT** dash, **X / Y / RT** strike (hold to repeat),
+Gamepad (primary): left stick / D-pad move, **A** jump, **B / RB / LT** dash (hold to charge), **X / Y / RT** strike (hold to repeat),
 **Start** pause, **Select** toggle diagnostics overlay. Menus: stick/D-pad to move focus, **A** to confirm.
 Keyboard: WASD/arrows, Space, Shift/K/L, J/Z, P/Esc. Mouse: click ground to strike toward the cursor.
 
 ### Strike aim (gamepad)
 Aim = right stick if pushed, else left stick, else current facing. Then a mild aim-assist cone (38 deg half-angle, reach + 2.2 range)
 pulls the aim 65% toward the best enemy (more weight on closeness to the aim line). Tunables: `src/input/aim.ts` `AIM_ASSIST`.
+
+### Charged dash
+Hold the dash button (pad B / RB / LT, keyboard Shift / K / L) to charge, release to fire. Tap (<= 0.15 s) = classic 4.5-unit dash.
+Past 0.15 s the distance grows linearly to 9.5 units at 0.6 s (a ground arrow + ring grows in the aim direction, movement drops to
+40%, light rising rumble, sharper ping at full charge). Aim = right stick, else move direction, else facing. Charged dashes of 50%+
+damage enemies they pass through (0.5x base damage; Tidal Cloak keeps 0.65x on every dash). **Killing an enemy with a dash
+resets the dash cooldown instantly** ("DASH RESET" pop, rumble, SFX). All numbers live in `DASH_CONFIG` in `src/constants.ts`;
+`DASH_MAX_DISTANCE = 11` is a hard cap no boon can exceed (the dash is step-limited, so it also never overshoots on slow frames).
+New boons: **Rising Tide** (faster charge, 3 stacks: x1.25/1.2/1.15, floor 0.3 s), **Ebb Rhythm** (shorter cooldown, 3 stacks:
+x0.82/0.86/0.9, floor 0.4x), **Far Shore** (+12% charged distance, 2 stacks, still capped). Debug: `window.game.debug.dash()`
+(+ overlay line `dash ready | cd | charge %`).
 
 ### Android Back, Select, and the diagnostics overlay
 - **Hardware/system Back** never quits from the wrapper. A short press sends a `chromawake-back` event to the page: in combat it

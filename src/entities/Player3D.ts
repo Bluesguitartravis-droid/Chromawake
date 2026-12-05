@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { soundManager } from '../audio';
-import { PALETTE, PLAYER_CONFIG } from '../constants';
+import { ARENA_HALF_D, ARENA_HALF_W, DASH_CONFIG, DASH_MAX_DISTANCE, PALETTE, PLAYER_CONFIG } from '../constants';
+import type { DashDebug } from '../types';
 import { resolveArenaObstacles } from '../systems/ArenaPhysics';
 import { ModelLibrary } from '../systems/ModelLibrary';
 
@@ -9,6 +10,8 @@ export interface PlayerBoons {
   slashRangeMult: number;
   dashCooldownMult: number;
   dashDamages: boolean;
+  chargeRateMult: number;
+  chargedDistMult: number;
   shieldThreshold: number;
   speedMult: number;
   jumpMult: number;
@@ -65,6 +68,28 @@ export class Player3D {
   public invulnTimer = 0;
   public snaredTimer = 0;
 
+  // Charged dash state
+  public isDashCharging = false;
+  private dashHeld = 0; // seconds the dash button has been held
+  private dashAimX = 0;
+  private dashAimZ = 0;
+  private hasDashAim = false;
+  private dashSpeedCur: number = DASH_CONFIG.baseSpeed;
+  private dashRemaining = 0;
+  private dashStartX = 0;
+  private dashStartZ = 0;
+  private dashChargedHit = false;
+  private lastDashPlanned = 0;
+  private lastDashTraveled = 0;
+  private lastCooldownApplied = 0;
+  public killResets = 0;
+  private boonStacks: Record<string, number> = {};
+  private aimGroup = new THREE.Group();
+  private aimShaft!: THREE.Mesh;
+  private aimHead!: THREE.Mesh;
+  private aimRing!: THREE.Mesh;
+  private aimMat!: THREE.MeshBasicMaterial;
+
   private dashTimer = 0;
   private dashCooldownTimer = 0;
   private dashDirX = 0;
@@ -86,6 +111,8 @@ export class Player3D {
     slashRangeMult: 1,
     dashCooldownMult: 1,
     dashDamages: false,
+    chargeRateMult: 1,
+    chargedDistMult: 1,
     shieldThreshold: PLAYER_CONFIG.shieldComboThreshold,
     speedMult: 1,
     jumpMult: 1,
@@ -202,6 +229,7 @@ export class Player3D {
     this.slashGroup.visible = false;
     this.group.add(this.slashGroup);
 
+    this.buildAimIndicator();
     this.scene.add(this.group);
   }
 
@@ -231,10 +259,16 @@ export class Player3D {
       slashRangeMult: 1,
       dashCooldownMult: 1,
       dashDamages: false,
+      chargeRateMult: 1,
+      chargedDistMult: 1,
       shieldThreshold: PLAYER_CONFIG.shieldComboThreshold,
       speedMult: 1,
       jumpMult: 1,
     };
+    this.boonStacks = {};
+    this.cancelDashCharge();
+    this.isDashing = false;
+    this.dashRemaining = 0;
     this.clearGhosts();
     this.shieldGroup.visible = false;
     this.snareGroup.visible = false;
@@ -242,7 +276,27 @@ export class Player3D {
     this.syncTransform();
   }
 
+  public getBoonStacks(id: string): number {
+    return this.boonStacks[id] ?? 0;
+  }
+
   public applyBoon(id: string): void {
+    const stack = this.getBoonStacks(id);
+    this.boonStacks[id] = stack + 1;
+    if (id === 'rising_tide') {
+      // Diminishing: x1.25, x1.2, x1.15 charge rate per stack.
+      this.boons.chargeRateMult *= [1.25, 1.2, 1.15][Math.min(stack, 2)];
+      return;
+    }
+    if (id === 'ebb_rhythm') {
+      // Diminishing: x0.82, x0.86, x0.9 cooldown per stack (overall floor applied in tryDash).
+      this.boons.dashCooldownMult *= [0.82, 0.86, 0.9][Math.min(stack, 2)];
+      return;
+    }
+    if (id === 'far_shore') {
+      this.boons.chargedDistMult *= 1.12;
+      return;
+    }
     if (id === 'crimson_edge') {
       this.boons.damageMult *= 1.35;
       this.boons.slashRangeMult *= 1.22;
@@ -262,7 +316,78 @@ export class Player3D {
     this.jumpBufferTimer = 0.14;
   }
 
-  public tryDash(dirX?: number, dirZ?: number): boolean {
+  // ---- Charged dash -------------------------------------------------------------------------------------------
+  private effectiveChargeTime(): number {
+    return Math.max(DASH_CONFIG.minChargeTime, DASH_CONFIG.chargeTime / this.boons.chargeRateMult);
+  }
+
+  /** 0 until the tap threshold is passed, then rises linearly to 1 at full charge. */
+  public get chargeFrac(): number {
+    if (!this.isDashCharging) return 0;
+    const full = this.effectiveChargeTime();
+    const span = Math.max(0.05, full - DASH_CONFIG.tapThreshold);
+    return Math.min(1, Math.max(0, (this.dashHeld - DASH_CONFIG.tapThreshold) / span));
+  }
+
+  /** True once the hold has passed the tap threshold (indicator + move slow are active). */
+  public get isChargeActive(): boolean {
+    return this.isDashCharging && this.dashHeld > DASH_CONFIG.tapThreshold;
+  }
+
+  /** Planned distance for a given charge fraction, clamped to the absolute cap. */
+  public dashDistanceFor(frac: number): number {
+    const maxD = Math.min(DASH_MAX_DISTANCE, DASH_CONFIG.chargedDistance * this.boons.chargedDistMult);
+    const d = DASH_CONFIG.baseDistance + (Math.max(DASH_CONFIG.baseDistance, maxD) - DASH_CONFIG.baseDistance) * frac;
+    return Math.min(DASH_MAX_DISTANCE, d);
+  }
+
+  public beginDashCharge(): boolean {
+    if (this.isDashing || this.dashCooldownTimer > 0 || this.isDashCharging) return false;
+    this.isDashCharging = true;
+    this.dashHeld = 0;
+    this.hasDashAim = false;
+    return true;
+  }
+
+  /** aim: unit world direction (stick/move input) or null to keep facing. */
+  public updateDashCharge(dt: number, aimX: number | null, aimZ: number | null): void {
+    if (!this.isDashCharging) return;
+    this.dashHeld += dt;
+    if (aimX !== null && aimZ !== null && Math.hypot(aimX, aimZ) > 0.05) {
+      const l = Math.hypot(aimX, aimZ);
+      this.dashAimX = aimX / l;
+      this.dashAimZ = aimZ / l;
+      this.hasDashAim = true;
+    }
+  }
+
+  public cancelDashCharge(): void {
+    this.isDashCharging = false;
+    this.dashHeld = 0;
+    this.hasDashAim = false;
+    this.aimGroup.visible = false;
+  }
+
+  /** Release: tap (<= threshold) = base dash, otherwise charged by hold time. Returns true if a dash fired. */
+  public releaseDashCharge(aimX: number | null, aimZ: number | null): boolean {
+    if (!this.isDashCharging) return false;
+    this.updateDashCharge(0, aimX, aimZ);
+    const frac = this.chargeFrac;
+    const dx = this.hasDashAim ? this.dashAimX : undefined;
+    const dz = this.hasDashAim ? this.dashAimZ : undefined;
+    this.cancelDashCharge();
+    return this.tryDash(dx, dz, frac);
+  }
+
+  public resetDashCooldown(): void {
+    this.dashCooldownTimer = 0;
+  }
+
+  public dashHitDamageFactor(): number {
+    return this.boons.dashDamages ? 0.65 : DASH_CONFIG.chargedHitDamageMult;
+  }
+
+  public tryDash(dirX?: number, dirZ?: number, frac = 0): boolean {
     if (this.isDashing || this.dashCooldownTimer > 0) return false;
 
     if (dirX !== undefined && dirZ !== undefined && (Math.abs(dirX) > 0.05 || Math.abs(dirZ) > 0.05)) {
@@ -275,23 +400,116 @@ export class Player3D {
       this.dashDirZ = Math.cos(this.facingAngle);
     }
 
+    const dist = this.dashDistanceFor(frac);
+    this.dashSpeedCur = DASH_CONFIG.baseSpeed + (DASH_CONFIG.chargedSpeed - DASH_CONFIG.baseSpeed) * frac;
+    this.dashRemaining = dist;
+    this.lastDashPlanned = dist;
+    this.dashStartX = this.x;
+    this.dashStartZ = this.z;
+    this.dashChargedHit = frac >= DASH_CONFIG.chargedHitThreshold;
+
     this.isDashing = true;
     this.isAttacking = false;
     this.slashGroup.visible = false;
-    this.dashTimer = PLAYER_CONFIG.dashDuration;
-    this.dashCooldownTimer = PLAYER_CONFIG.dashCooldown * this.boons.dashCooldownMult;
-    this.invulnTimer = Math.max(this.invulnTimer, PLAYER_CONFIG.dashDuration + 0.09);
+    const duration = dist / this.dashSpeedCur;
+    this.dashTimer = duration;
+    this.lastCooldownApplied =
+      PLAYER_CONFIG.dashCooldown * Math.max(DASH_CONFIG.minCooldownMult, this.boons.dashCooldownMult);
+    this.dashCooldownTimer = this.lastCooldownApplied;
+    // Invulnerability: classic 0.21+0.09 s, growing only a little for long charged dashes.
+    this.invulnTimer = Math.max(this.invulnTimer, PLAYER_CONFIG.dashDuration + 0.09 + Math.max(0, duration - PLAYER_CONFIG.dashDuration) * 0.35);
 
     if (this.snaredTimer > 0) {
       this.snaredTimer = 0;
     }
     this.hitEnemiesThisSwing.clear();
-    this.vx = this.dashDirX * PLAYER_CONFIG.dashSpeed;
-    this.vz = this.dashDirZ * PLAYER_CONFIG.dashSpeed;
+    this.vx = this.dashDirX * this.dashSpeedCur;
+    this.vz = this.dashDirZ * this.dashSpeedCur;
     this.vy = Math.max(this.vy, 0) * 0.2;
 
-    soundManager.play('dash', 0.85, (Math.random() - 0.5) * 120);
+    soundManager.play('dash', 0.85 + 0.15 * frac, (Math.random() - 0.5) * 120 - frac * 200);
     return true;
+  }
+
+  public getDashDebug(): DashDebug {
+    return {
+      charging: this.isDashCharging,
+      charge: Number(this.chargeFrac.toFixed(3)),
+      heldSeconds: Number(this.dashHeld.toFixed(3)),
+      cooldown: Number(this.dashCooldownTimer.toFixed(3)),
+      lastCooldownApplied: Number(this.lastCooldownApplied.toFixed(3)),
+      dashing: this.isDashing,
+      lastPlanned: Number(this.lastDashPlanned.toFixed(3)),
+      lastTraveled: Number(this.lastDashTraveled.toFixed(3)),
+      maxDistance: DASH_MAX_DISTANCE,
+      killResets: this.killResets,
+      chargeTimeFull: Number(this.effectiveChargeTime().toFixed(3)),
+      stacks: { ...this.boonStacks },
+    };
+  }
+
+  private buildAimIndicator(): void {
+    this.aimMat = new THREE.MeshBasicMaterial({
+      color: PALETTE.VERMILION,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const shaftGeo = new THREE.PlaneGeometry(0.3, 1);
+    shaftGeo.translate(0, 0.5, 0);
+    shaftGeo.rotateX(Math.PI / 2); // lie flat on the ground, extending along +Z
+    this.aimShaft = new THREE.Mesh(shaftGeo, this.aimMat);
+    const head = new THREE.BufferGeometry();
+    head.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0, 0, 0.9], 3)
+    );
+    head.setIndex([0, 1, 2]);
+    this.aimHead = new THREE.Mesh(head, this.aimMat);
+    const ringGeo = new THREE.RingGeometry(0.5, 0.68, 24);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.aimRing = new THREE.Mesh(ringGeo, this.aimMat);
+    this.aimGroup.add(this.aimShaft, this.aimHead, this.aimRing);
+    this.aimGroup.position.y = 0.07;
+    this.aimGroup.visible = false;
+    this.aimGroup.renderOrder = 3;
+    this.scene.add(this.aimGroup);
+  }
+
+  /** Distance along (dx,dz) from the player to the arena wall, so the indicator never draws outside the quay. */
+  private distToArenaEdge(dx: number, dz: number): number {
+    const mx = ARENA_HALF_W - PLAYER_CONFIG.radius - 0.35;
+    const mz = ARENA_HALF_D - PLAYER_CONFIG.radius - 0.35;
+    const tx = dx > 0.001 ? (mx - this.x) / dx : dx < -0.001 ? (-mx - this.x) / dx : Infinity;
+    const tz = dz > 0.001 ? (mz - this.z) / dz : dz < -0.001 ? (-mz - this.z) / dz : Infinity;
+    return Math.max(0, Math.min(tx, tz));
+  }
+
+  private updateAimIndicator(timeSec: number): void {
+    if (!this.isChargeActive) {
+      this.aimGroup.visible = false;
+      return;
+    }
+    const frac = this.chargeFrac;
+    const ax = this.hasDashAim ? this.dashAimX : Math.sin(this.facingAngle);
+    const az = this.hasDashAim ? this.dashAimZ : Math.cos(this.facingAngle);
+    const len = Math.max(0.6, Math.min(this.dashDistanceFor(frac), this.distToArenaEdge(ax, az)));
+    const headLen = 0.9;
+    const shaftLen = Math.max(0.05, len - headLen);
+    this.aimGroup.visible = true;
+    this.aimGroup.position.set(this.x, 0.07, this.z);
+    this.aimGroup.rotation.y = Math.atan2(ax, az);
+    this.aimShaft.scale.set(1 + frac * 0.8, 1, shaftLen);
+    this.aimHead.position.z = shaftLen;
+    this.aimHead.scale.set(1 + frac * 0.6, 1, 1);
+    this.aimRing.position.z = len;
+    this.aimRing.scale.setScalar(0.7 + frac * 0.6);
+    const full = frac >= 1;
+    const pulse = full ? 0.5 + 0.5 * Math.sin(timeSec * 22) : 0;
+    this.aimMat.opacity = 0.32 + frac * 0.4 + pulse * 0.25;
+    this.aimMat.color.setHex(full ? (pulse > 0.5 ? PALETTE.GOLD : PALETTE.VERMILION) : PALETTE.VERMILION);
   }
 
   public tryStrike(aimWorldX?: number, aimWorldZ?: number): boolean {
@@ -340,7 +558,7 @@ export class Player3D {
   }
 
   public canHitEnemyWithDash(ex: number, ey: number, ez: number, enemyRadius: number): boolean {
-    if (!this.isDashing || !this.boons.dashDamages) return false;
+    if (!this.isDashing || !(this.boons.dashDamages || this.dashChargedHit)) return false;
     if (Math.abs(ey - this.y) > 2.0) return false;
     return Math.hypot(ex - this.x, ez - this.z) <= 1.2 + enemyRadius;
   }
@@ -385,6 +603,7 @@ export class Player3D {
     }
 
     this.hp = Math.max(0, this.hp - 1);
+    this.cancelDashCharge();
     this.invulnTimer = 0.95;
     this.isAttacking = false;
     this.isDashing = false;
@@ -430,10 +649,14 @@ export class Player3D {
     }
 
     // Horizontal motion
+    let dashEnding = false;
     if (this.isDashing) {
       this.dashTimer -= dt;
-      this.vx = this.dashDirX * PLAYER_CONFIG.dashSpeed;
-      this.vz = this.dashDirZ * PLAYER_CONFIG.dashSpeed;
+      // Step-limited so the dash covers exactly its planned distance (never overshooting DASH_MAX_DISTANCE on a slow frame).
+      const step = Math.min(this.dashSpeedCur * dt, this.dashRemaining);
+      this.vx = (this.dashDirX * step) / dt;
+      this.vz = (this.dashDirZ * step) / dt;
+      this.dashRemaining -= step;
       this.vy = 0;
 
       this.afterimageTimer -= dt;
@@ -441,11 +664,7 @@ export class Player3D {
         this.afterimageTimer = 0.036;
         this.spawnDashGhost();
       }
-      if (this.dashTimer <= 0) {
-        this.isDashing = false;
-        this.vx = this.dashDirX * 5.0;
-        this.vz = this.dashDirZ * 5.0;
-      }
+      if (this.dashRemaining <= 1e-4) dashEnding = true;
     } else if (this.isAttacking) {
       this.attackTimer -= dt;
       const damp = Math.pow(0.03, dt);
@@ -459,7 +678,8 @@ export class Player3D {
       const len = Math.hypot(moveX, moveZ);
       const nx = len > 0.01 ? moveX / len : 0;
       const nz = len > 0.01 ? moveZ / len : 0;
-      const targetSpeed = PLAYER_CONFIG.moveSpeed * this.boons.speedMult * snareFactor;
+      const chargeSlow = this.isChargeActive ? DASH_CONFIG.chargeMoveSpeedMult : 1;
+      const targetSpeed = PLAYER_CONFIG.moveSpeed * this.boons.speedMult * snareFactor * chargeSlow;
       const blend = Math.min(1, dt * 16);
       this.vx = THREE.MathUtils.lerp(this.vx, nx * targetSpeed, blend);
       this.vz = THREE.MathUtils.lerp(this.vz, nz * targetSpeed, blend);
@@ -470,6 +690,12 @@ export class Player3D {
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         this.facingAngle += diff * Math.min(1, dt * 18);
+      }
+      if (this.isChargeActive && this.hasDashAim) {
+        let d2 = Math.atan2(this.dashAimX, this.dashAimZ) - this.facingAngle;
+        while (d2 > Math.PI) d2 -= Math.PI * 2;
+        while (d2 < -Math.PI) d2 += Math.PI * 2;
+        this.facingAngle += d2 * Math.min(1, dt * 18);
       }
     }
 
@@ -492,10 +718,19 @@ export class Player3D {
     this.x = xz.x;
     this.z = xz.z;
 
+    if (dashEnding) {
+      this.isDashing = false;
+      this.dashChargedHit = false;
+      this.vx = this.dashDirX * 5.0;
+      this.vz = this.dashDirZ * 5.0;
+      this.lastDashTraveled = Math.hypot(this.x - this.dashStartX, this.z - this.dashStartZ);
+    }
+
     const speedHoriz = Math.hypot(this.vx, this.vz);
     this.animateRig(dt, timeSec, speedHoriz);
     this.updateShieldAndSnare(timeSec);
     this.updateSlashVisual();
+    this.updateAimIndicator(timeSec);
     this.updateHitBlink(timeSec);
     this.updateGhosts(dt);
     this.syncTransform();

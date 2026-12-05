@@ -4,6 +4,7 @@ import { getHapticsInfo } from './haptics';
 
 export interface DiagInfo {
   enemies: number;
+  dash: string;
   padConnected: boolean;
   audio: { baseLatency: number | null; outputLatency: number | null; state: string | null };
 }
@@ -97,7 +98,7 @@ export class DiagOverlay {
     this.el.textContent =
       `fps ${this.fpsEma.toFixed(0)}  frame avg ${avg.toFixed(1)}ms  worst ${worst.toFixed(1)}ms\n` +
       `draw calls ${this.calls} (peak ${peak}/s)  tris ${this.tris}\n` +
-      `enemies ${info.enemies}\n` +
+      `enemies ${info.enemies}  dash ${info.dash}\n` +
       `pad ${pad}\n` +
       `haptics ${h.available} (fired native ${h.nativeFired} / actuator ${h.actuatorFired})\n` +
       `audio ${info.audio.state ?? 'n/a'} base ${f1(info.audio.baseLatency)} out ${f1(info.audio.outputLatency)}`;

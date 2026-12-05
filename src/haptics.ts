@@ -81,4 +81,8 @@ export const Rumble = {
   hurt: () => rumble(0.95, 0.6, 200),
   shieldBreak: () => rumble(0.6, 0.9, 130),
   snare: () => rumble(0.35, 0.5, 120),
+  /** Rising light rumble while a dash charges (frac 0..1). */
+  charge: (frac: number) => rumble(0.05 + 0.3 * frac, 0.12 + 0.4 * frac, 70),
+  chargeFull: () => rumble(0.5, 0.7, 90),
+  dashReset: () => rumble(0.3, 0.8, 80),
 };
