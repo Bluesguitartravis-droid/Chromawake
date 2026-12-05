@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="pillowfort:mobile-ready">
+  <title>CHROMAWAKE</title>
+  <style>
+    @font-face {
+      font-family: 'Spectral';
+      src: url('assets/fonts/Spectral-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Spectral';
+      src: url('assets/fonts/Spectral-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: #C8C4BC;
+      font-family: 'Spectral', Georgia, serif;
+      color: #E5E1D8;
+    }
+    #game-root {
+      width: 100vw;
+      height: 100dvh;
+      position: relative;
+      overflow: hidden;
+    }
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    #world-fx-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    #ui-root {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      z-index: 10;
+    }
+    .hud-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+    }
+    .hud-right-wrap {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .ink-panel {
+      background: rgba(28, 26, 23, 0.88);
+      border: 2px solid rgba(229, 225, 216, 0.86);
+      box-shadow: 0 4px 14px rgba(15, 14, 12, 0.45);
+      padding: 8px 12px;
+    }
+    .hud-vitals {
+      min-width: 198px;
+    }
+    .hud-label-sm {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #C8C4BC;
+    }
+    .hp-row {
+      display: flex;
+      gap: 8px;
+      margin: 5px 0 6px;
+      align-items: center;
+    }
+    .hp-diamond {
+      width: 13px;
+      height: 13px;
+      transform: rotate(45deg);
+      border: 1.5px solid #E5E1D8;
+      background: #4A463F;
+      transition: background-color 0.15s ease, transform 0.15s ease;
+    }
+    .hp-diamond.active {
+      background: #FF2A3A;
+      box-shadow: 0 0 8px rgba(255, 42, 58, 0.55);
+    }
+    .shield-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .shield-text {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #E5E1D8;
+      white-space: nowrap;
+    }
+    .shield-text.ready {
+      color: #F4A261;
+    }
+    .bar-track {
+      height: 8px;
+      background: #4A463F;
+      border: 1px solid rgba(200, 196, 188, 0.55);
+      overflow: hidden;
+      flex: 1;
+      min-width: 72px;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: #F4A261;
+      transition: width 0.1s linear, background-color 0.2s ease;
+    }
+    .hud-wave {
+      text-align: center;
+      min-width: 168px;
+    }
+    .wave-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #E5E1D8;
+    }
+    .score-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #F4A261;
+      margin-top: 2px;
+    }
+    .hud-combo {
+      min-width: 214px;
+    }
+    .combo-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .combo-val {
+      font-size: 18px;
+      font-weight: 700;
+      color: #E5E1D8;
+      transition: transform 0.12s ease, color 0.15s ease;
+    }
+    .hue-state {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #C8C4BC;
+    }
+    .hue-track {
+      height: 10px;
+      margin: 5px 0 3px;
+      background: #4A463F;
+      border: 1px solid rgba(229, 225, 216, 0.7);
+    }
+    .hue-fill {
+      height: 100%;
+      width: 0%;
+      background: #C8C4BC;
+      transition: width 0.12s linear, background-color 0.2s ease;
+    }
+    .hue-caption {
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: #C8C4BC;
+    }
+    .icon-btn {
+      pointer-events: auto;
+      width: 44px;
+      height: 44px;
+      background: rgba(28, 26, 23, 0.9);
+      border: 2px solid rgba(229, 225, 216, 0.86);
+      color: #E5E1D8;
+      font-family: 'Spectral', Georgia, serif;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .icon-btn:hover {
+      border-color: #FF2A3A;
+      background: #2B2723;
+    }
+    .icon-btn.muted {
+      color: #FF2A3A;
+    }
+    .wave-banner {
+      position: absolute;
+      top: 104px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(28, 26, 23, 0.92);
+      border: 2px solid #FF2A3A;
+      padding: 10px 32px;
+      text-align: center;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      pointer-events: none;
+    }
+    .wave-banner.show {
+      opacity: 1;
+    }
+    .wave-banner-num {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #E5E1D8;
+    }
+    .wave-banner-sub {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: #FF2A3A;
+    }
+    .overlay-backdrop {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      pointer-events: auto;
+      z-index: 20;
+    }
+    .overlay-backdrop.show {
+      display: flex;
+    }
+    .overlay-backdrop.dim {
+      background: rgba(16, 15, 13, 0.64);
+    }
+    .title-backdrop {
+      align-items: flex-start;
+      padding-top: min(9vh, 72px);
+      background: linear-gradient(180deg, rgba(20, 18, 16, 0.32) 0%, rgba(20, 18, 16, 0.0) 65%);
+    }
+    .modal-card {
+      background: rgba(28, 26, 23, 0.91);
+      border: 2.5px solid #E5E1D8;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      padding: 24px 30px;
+      text-align: center;
+      max-width: 540px;
+      width: 100%;
+    }
+    .modal-card.crimson {
+      border-color: #FF2A3A;
+      max-width: 440px;
+    }
+    .title-logo {
+      font-size: clamp(34px, 5vw, 50px);
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #E5E1D8;
+      text-shadow: 0 3px 0 #1C1A17;
+      line-height: 1.08;
+    }
+    .crimson-rule {
+      width: min(290px, 80%);
+      height: 3.5px;
+      background: #FF2A3A;
+      margin: 10px auto 14px;
+    }
+    .title-sub {
+      font-size: 14.5px;
+      color: #C8C4BC;
+      line-height: 1.45;
+      margin-bottom: 12px;
+    }
+    .controls-line {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #E5E1D8;
+      line-height: 1.5;
+      margin-bottom: 18px;
+    }
+    .cta-btn {
+      pointer-events: auto;
+      display: inline-block;
+      background: #FF2A3A;
+      color: #E5E1D8;
+      border: 2.5px solid #E5E1D8;
+      font-family: 'Spectral', Georgia, serif;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 11px 30px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+    .cta-btn:hover {
+      background: #FF4D5A;
+      transform: translateY(-1px);
+    }
+    .cta-btn:active {
+      transform: translateY(1px);
+    }
+    .boon-wrap {
+      max-width: 720px;
+      width: 100%;
+      text-align: center;
+    }
+    .boon-header {
+      font-size: clamp(22px, 3.2vw, 30px);
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      color: #E5E1D8;
+      text-shadow: 0 3px 6px #1C1A17;
+      margin-bottom: 18px;
+    }
+    .boon-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .boon-card {
+      pointer-events: auto;
+      background: rgba(28, 26, 23, 0.94);
+      border: 2.5px solid #FF2A3A;
+      padding: 18px 16px 20px;
+      cursor: pointer;
+      text-align: center;
+      position: relative;
+      transition: transform 0.12s ease, background-color 0.15s ease;
+    }
+    .boon-card:hover {
+      background: #2A2622;
+      transform: translateY(-3px);
+    }
+    .boon-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 6px;
+      background: #FF2A3A;
+    }
+    .boon-key {
+      font-size: 12px;
+      font-weight: 700;
+      color: #C8C4BC;
+      text-align: right;
+      margin-bottom: 6px;
+    }
+    .boon-title {
+      font-size: 19px;
+      font-weight: 700;
+      color: #E5E1D8;
+      margin-bottom: 10px;
+      overflow-wrap: break-word;
+    }
+    .boon-desc {
+      font-size: 13.5px;
+      color: #C8C4BC;
+      line-height: 1.4;
+      overflow-wrap: break-word;
+    }
+    .go-title {
+      font-size: 28px;
+      font-weight: 700;
+      color: #FF2A3A;
+      margin-bottom: 12px;
+    }
+    .go-stats {
+      font-size: 17px;
+      color: #E5E1D8;
+      line-height: 1.75;
+      margin-bottom: 20px;
+    }
+    .float-dmg {
+      position: absolute;
+      font-weight: 700;
+      font-size: 19px;
+      text-shadow: 0 2px 0 #1C1A17, -1px -1px 0 #1C1A17, 1px -1px 0 #1C1A17, -1px 1px 0 #1C1A17, 1px 1px 0 #1C1A17;
+      transform: translate(-50%, -50%);
+      white-space: nowrap;
+      will-change: transform, opacity;
+    }
+    .enemy-hp-wrap {
+      position: absolute;
+      width: 54px;
+      height: 7px;
+      background: rgba(28, 26, 23, 0.88);
+      border: 1px solid rgba(229, 225, 216, 0.7);
+      transform: translate(-50%, -50%);
+    }
+    .enemy-hp-fill {
+      height: 100%;
+      background: #FF2A3A;
+    }
+    @media (max-width: 720px) {
+      #ui-root {
+        padding: 10px;
+      }
+      .hud-top {
+        flex-wrap: wrap;
+      }
+      .hud-vitals {
+        min-width: 164px;
+        padding: 6px 9px;
+      }
+      .hud-wave {
+        order: 3;
+        min-width: 140px;
+        padding: 5px 10px;
+      }
+      .hud-combo {
+        min-width: 158px;
+        padding: 6px 9px;
+      }
+      .boon-grid {
+        grid-template-columns: 1fr;
+      }
+      .boon-card {
+        padding: 14px;
+      }
+    }
+  </style>
+  <script src="shim/storage.js"></script>
+  <script src="shim/gamepad.js"></script>
+  <script src="shim/nativepad.js"></script>
+  <script src="shim/padmenu.js"></script>
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="game-canvas"></canvas>
+    <div id="world-fx-layer"></div>
+    <div id="ui-root">
+      <div id="hud-top" class="hud-top" style="display:none;">
+        <div class="ink-panel hud-vitals">
+          <div class="hud-label-sm">VITALITY</div>
+          <div id="hp-row" class="hp-row"></div>
+          <div class="shield-row">
+            <span id="shield-text" class="shield-text">SHIELD 0/8</span>
+            <div class="bar-track"><div id="shield-fill" class="bar-fill"></div></div>
+          </div>
+        </div>
+        <div class="ink-panel hud-wave">
+          <div id="wave-text" class="wave-title">WAVE 1 • 4 FOES</div>
+          <div id="score-text" class="score-title">SCORE 0</div>
+        </div>
+        <div class="hud-right-wrap">
+          <div class="ink-panel hud-combo">
+            <div class="combo-header">
+              <span id="combo-val" class="combo-val">0x COMBO</span>
+              <span id="hue-state" class="hue-state">BLEACHED 0%</span>
+            </div>
+            <div class="hue-track"><div id="hue-fill" class="hue-fill"></div></div>
+            <div class="hue-caption">HARBOR SATURATION</div>
+          </div>
+          <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound">SFX</button>
+          <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause Game">II</button>
+        </div>
+      </div>
+
+      <div id="wave-banner" class="wave-banner">
+        <div id="wave-banner-num" class="wave-banner-num">WAVE 1</div>
+        <div id="wave-banner-sub" class="wave-banner-sub">ASH TIDE</div>
+      </div>
+    </div>
+
+    <div id="title-overlay" class="overlay-backdrop title-backdrop show">
+      <div class="modal-card">
+        <div class="title-logo">CHROMAWAKE</div>
+        <div class="crimson-rule"></div>
+        <div class="title-sub">
+          Carve through the bleached stone harbor. Chain combos to awaken color across the pier and forge your Color Shield.
+        </div>
+        <div class="controls-line">
+          WASD / Arrows Move &nbsp;•&nbsp; Space Jump &nbsp;•&nbsp; Shift / K Dash &nbsp;•&nbsp; J / Z / Click Strike
+        </div>
+        <button id="btn-start" class="cta-btn" type="button">ENTER HARBOR</button>
+      </div>
+    </div>
+
+    <div id="boon-overlay" class="overlay-backdrop dim">
+      <div class="boon-wrap">
+        <div class="boon-header">AWAKEN A CHROMA BOON</div>
+        <div id="boon-grid" class="boon-grid"></div>
+      </div>
+    </div>
+
+    <div id="pause-overlay" class="overlay-backdrop dim">
+      <div class="modal-card" style="max-width:340px;">
+        <div class="title-logo" style="font-size:32px; margin-bottom:18px;">PAUSED</div>
+        <button id="btn-resume" class="cta-btn" type="button">RESUME</button>
+      </div>
+    </div>
+
+    <div id="gameover-overlay" class="overlay-backdrop dim">
+      <div class="modal-card crimson">
+        <div class="go-title">THE ASH CLAIMS YOU</div>
+        <div id="go-stats" class="go-stats"></div>
+        <button id="btn-retry" class="cta-btn" type="button">RISE AGAIN</button>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="dist/bundle.js"></script>
+</body>
+</html>

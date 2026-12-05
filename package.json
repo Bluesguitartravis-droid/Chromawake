@@ -1,0 +1,23 @@
+{
+  "name": "chromawake-3d",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "CHROMAWAKE isometric 3D (Three.js), forked from Pillowfort output",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "serve": "python3 -m http.server 8777 --bind 127.0.0.1",
+    "apk": "bash tools/build-apk.sh",
+    "test:headless": "node tools/headless-test.mjs"
+  },
+  "dependencies": {
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "@types/three": "0.186.0",
+    "esbuild": "0.28.2",
+    "puppeteer-core": "26.0.0",
+    "typescript": "5.9.3"
+  }
+}

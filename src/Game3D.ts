@@ -1,0 +1,748 @@
+import * as THREE from 'three';
+import { soundManager } from './audio';
+import { ARENA_HALF_D, ARENA_HALF_W, BOON_POOL, getWaveSpawns, PALETTE, PLAYER_CONFIG } from './constants';
+import { Enemy3D, RopeProjectile3D } from './entities/Enemy3D';
+import { Player3D } from './entities/Player3D';
+import { loadRecords, saveRecords, SaveRecord, setTouchControls } from './platform';
+import { resolveArenaObstacles } from './systems/ArenaPhysics';
+import { DomHud } from './systems/DomHud';
+import { HarborArena } from './systems/HarborArena';
+import { ModelLibrary } from './systems/ModelLibrary';
+import { EnemyKind, GameStateSnapshot, ScreenState } from './types';
+
+const INV_SQRT2 = Math.SQRT1_2;
+
+export class Game3D {
+  private canvas: HTMLCanvasElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private timer = new THREE.Timer();
+
+  private models: ModelLibrary;
+  private arena: HarborArena;
+  private player: Player3D;
+  private hud: DomHud;
+
+  private enemies: Enemy3D[] = [];
+  private ropes: RopeProjectile3D[] = [];
+  private pendingSpawns: EnemyKind[] = [];
+  private spawnTimer = 0;
+
+  private screenState: ScreenState = 'title';
+  private score = 0;
+  private records: SaveRecord = { bestScore: 0, bestWave: 0, bestCombo: 0 };
+  private wave = 1;
+  private combo = 0;
+  private maxCombo = 0;
+  private comboTimer = 0;
+  private comboDecayMult = 1;
+  private shieldChargeCounter = 0;
+  private splashBurstEnabled = false;
+
+  private hitstopTimer = 0;
+  private shakeTimer = 0;
+  private shakeIntensity = 0;
+  private paused = false;
+  private simTime = 0;
+  private waveTransitionDelay = 0;
+
+  // Camera smoothing state
+  private camTarget = new THREE.Vector3(0, 0.85, 0);
+  private camBaseDist = 23.5;
+
+  // Input state
+  private keysDown = new Set<string>();
+  private keysJustPressed = new Set<string>();
+  private raycaster = new THREE.Raycaster();
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private rayHitPoint = new THREE.Vector3();
+
+  private viewW = window.innerWidth;
+  private viewH = window.innerHeight;
+  private rafId = 0;
+
+  constructor(canvas: HTMLCanvasElement, models: ModelLibrary) {
+    this.canvas = canvas;
+    this.models = models;
+
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.5, 160);
+
+    this.arena = new HarborArena(this.scene, this.models);
+    this.player = new Player3D(this.scene, this.models);
+
+    this.hud = new DomHud({
+      onStart: () => this.startGame(),
+      onRestart: () => this.restartRun(),
+      onToggleMute: () => {
+        soundManager.unlock();
+        soundManager.toggleMute();
+      },
+      onTogglePause: () => {
+        if (this.screenState === 'playing') {
+          this.paused = !this.paused;
+          soundManager.play('ui_click', 0.7);
+        }
+      },
+      onPickBoon: (id) => this.selectBoon(id),
+    });
+
+    this.handleResize();
+    this.bindInputs();
+    this.registerWindowGameHandle();
+    setTouchControls(false);
+
+    void loadRecords().then((rec) => {
+      this.records = rec;
+    });
+
+    this.updateCamera(1);
+    this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+  }
+
+  public startLoop(): void {
+    const tick = (now: number) => {
+      this.rafId = window.requestAnimationFrame(tick);
+      this.timer.update(now);
+      const dt = Math.min(0.05, Math.max(0.001, this.timer.getDelta()));
+      this.stepSimulation(dt);
+      this.renderFrame(dt);
+    };
+    this.rafId = window.requestAnimationFrame(tick);
+  }
+
+  public dispose(): void {
+    window.cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.onResize);
+  }
+
+  private onResize = (): void => {
+    this.handleResize();
+  };
+
+  private handleResize(): void {
+    const parent = this.canvas.parentElement;
+    this.viewW = Math.max(320, parent ? parent.clientWidth : window.innerWidth);
+    this.viewH = Math.max(240, parent ? parent.clientHeight : window.innerHeight);
+    const aspect = this.viewW / this.viewH;
+    this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(this.viewW, this.viewH, false);
+
+    // Pull isometric camera back slightly on narrow portrait phones so arena lanes stay readable
+    this.camBaseDist = aspect < 1.0 ? 27.5 / Math.max(0.62, aspect) * 0.85 : aspect < 1.35 ? 25.5 : 23.0;
+    this.camBaseDist = THREE.MathUtils.clamp(this.camBaseDist, 22.5, 36.0);
+  }
+
+  private bindInputs(): void {
+    window.addEventListener('resize', this.onResize);
+    this.canvas.addEventListener('webglcontextlost', (ev) => {
+      ev.preventDefault();
+    });
+
+    window.addEventListener('keydown', (ev) => {
+      const code = ev.code;
+      if (!this.keysDown.has(code)) {
+        this.keysJustPressed.add(code);
+      }
+      this.keysDown.add(code);
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
+        ev.preventDefault();
+      }
+    });
+
+    window.addEventListener('keyup', (ev) => {
+      this.keysDown.delete(ev.code);
+    });
+
+    window.addEventListener('blur', () => {
+      this.keysDown.clear();
+      this.keysJustPressed.clear();
+    });
+
+    this.canvas.addEventListener('pointerdown', (ev) => {
+      soundManager.unlock();
+      if (this.screenState !== 'playing' || this.paused) return;
+      if (ev.button !== 0) return;
+
+      const rect = this.canvas.getBoundingClientRect();
+      const ndcX = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -(((ev.clientY - rect.top) / rect.height) * 2 - 1);
+      this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+      if (this.raycaster.ray.intersectPlane(this.groundPlane, this.rayHitPoint)) {
+        this.player.tryStrike(this.rayHitPoint.x, this.rayHitPoint.z);
+      } else {
+        this.player.tryStrike();
+      }
+    });
+  }
+
+  public startGame(): void {
+    if (this.screenState !== 'title') return;
+    soundManager.unlock();
+    soundManager.play('ui_click', 0.85);
+    this.screenState = 'playing';
+    this.score = 0;
+    this.wave = 1;
+    this.combo = 0;
+    this.maxCombo = 0;
+    this.comboTimer = 0;
+    this.shieldChargeCounter = 0;
+    this.comboDecayMult = 1;
+    this.splashBurstEnabled = false;
+    this.player.reset(0, 0);
+    this.arena.clearPaint();
+    this.hud.clearWorldFx();
+    setTouchControls(true);
+    this.beginWave(1);
+  }
+
+  public restartRun(): void {
+    soundManager.unlock();
+    soundManager.play('ui_click', 0.85);
+    this.clearEntities();
+    this.arena.clearPaint();
+    this.hud.clearWorldFx();
+    this.player.reset(0, 0);
+    this.score = 0;
+    this.wave = 1;
+    this.combo = 0;
+    this.maxCombo = 0;
+    this.comboTimer = 0;
+    this.comboDecayMult = 1;
+    this.shieldChargeCounter = 0;
+    this.splashBurstEnabled = false;
+    this.paused = false;
+    this.screenState = 'playing';
+    this.hud.hideBoons();
+    setTouchControls(true);
+    this.beginWave(1);
+  }
+
+  private clearEntities(): void {
+    for (const e of this.enemies) e.destroy();
+    this.enemies = [];
+    for (const r of this.ropes) this.scene.remove(r.mesh);
+    this.ropes = [];
+    this.pendingSpawns = [];
+  }
+
+  private beginWave(waveNum: number): void {
+    this.wave = waveNum;
+    const cfg = getWaveSpawns(waveNum);
+    this.pendingSpawns = [];
+    for (const s of cfg.spawns) {
+      for (let i = 0; i < s.count; i++) {
+        this.pendingSpawns.push(s.kind);
+      }
+    }
+    this.pendingSpawns.sort((a, b) => (a === 'dock_capstan' ? 1 : b === 'dock_capstan' ? -1 : Math.random() - 0.5));
+    this.spawnTimer = 0.25;
+    this.waveTransitionDelay = 0;
+    this.hud.showWaveBanner(waveNum, cfg.label);
+
+    this.spawnNextFromQueue();
+    this.spawnNextFromQueue();
+  }
+
+  private spawnNextFromQueue(): void {
+    const kind = this.pendingSpawns.shift();
+    if (!kind) return;
+
+    // Spawn around arena perimeter at safe distance from player
+    let sx = 0;
+    let sz = 0;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const angle = Math.random() * Math.PI * 2;
+      const rad = 7.5 + Math.random() * 4.5;
+      sx = THREE.MathUtils.clamp(this.player.x + Math.cos(angle) * rad, -ARENA_HALF_W + 1.5, ARENA_HALF_W - 1.5);
+      sz = THREE.MathUtils.clamp(this.player.z + Math.sin(angle) * rad, -ARENA_HALF_D + 1.5, ARENA_HALF_D - 1.5);
+      const pos = { x: sx, z: sz };
+      resolveArenaObstacles(pos, 1.1);
+      sx = pos.x;
+      sz = pos.z;
+      if (Math.hypot(sx - this.player.x, sz - this.player.z) >= 5.2) break;
+    }
+
+    const waveScale = 1 + (this.wave - 1) * 0.14;
+    const enemy = new Enemy3D(this.scene, this.models, kind, sx, sz, waveScale);
+
+    enemy.onSpawnRope = (rx, ry, rz, vx, vy, vz) => {
+      const ropeGroup = new THREE.Group();
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.32, 0.06, 6, 16),
+        new THREE.MeshBasicMaterial({ color: PALETTE.AMBER_TELEGRAPH, toneMapped: false })
+      );
+      ring.rotation.x = Math.PI / 2;
+      const core = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18, 0),
+        new THREE.MeshBasicMaterial({ color: PALETTE.GOLD, toneMapped: false })
+      );
+      ropeGroup.add(ring, core);
+      ropeGroup.position.set(rx, ry, rz);
+      this.scene.add(ropeGroup);
+      this.ropes.push({ x: rx, y: ry, z: rz, vx, vy, vz, life: 1.7, mesh: ropeGroup });
+    };
+
+    enemy.onCheckPlayerHit = (ax, ay, az, hitRadius, _kind, dirX, dirZ) => {
+      const distXZ = Math.hypot(this.player.x - ax, this.player.z - az);
+      const distY = Math.abs(this.player.y - ay);
+      if (distXZ > hitRadius + PLAYER_CONFIG.radius || distY > 2.2) return false;
+
+      const outcome = this.player.takeHit(dirX, dirZ);
+      if (outcome === 'shield_blocked') {
+        this.triggerShake(0.18, 0.35);
+        this.hud.spawnFloatingText(this.player.x, this.player.y + 2.5, this.player.z, 'SHIELD BLOCKED!', '#F4A261');
+        this.arena.splashPaint(this.player.x, this.player.z, 1.35, PALETTE.GOLD);
+      } else if (outcome === 'damaged') {
+        this.combo = 0;
+        this.comboTimer = 0;
+        this.shieldChargeCounter = 0;
+        this.triggerShake(0.24, 0.52);
+        this.hitstopTimer = 0.06;
+        if (this.player.hp <= 0) {
+          this.triggerGameOver();
+        }
+      }
+      return true;
+    };
+
+    this.enemies.push(enemy);
+  }
+
+  private triggerGameOver(): void {
+    this.screenState = 'gameover';
+    setTouchControls(false);
+    this.records = {
+      bestScore: Math.max(this.records.bestScore, this.score),
+      bestWave: Math.max(this.records.bestWave, this.wave),
+      bestCombo: Math.max(this.records.bestCombo, this.maxCombo),
+    };
+    void saveRecords(this.records);
+  }
+
+  private openBoonChoice(): void {
+    this.screenState = 'boon';
+    setTouchControls(false);
+    const pool = [...BOON_POOL].sort(() => Math.random() - 0.5).slice(0, 3);
+    this.hud.showBoons(pool);
+  }
+
+  private selectBoon(id: string): void {
+    if (this.screenState !== 'boon') return;
+    soundManager.play('shield_up', 0.85, 180);
+    if (id === 'resonant_hue') {
+      this.comboDecayMult *= 1.45;
+      this.splashBurstEnabled = true;
+    } else {
+      this.player.applyBoon(id);
+    }
+    this.hud.hideBoons();
+    this.screenState = 'playing';
+    setTouchControls(true);
+    this.beginWave(this.wave + 1);
+  }
+
+  private consumeJustPressed(code: string): boolean {
+    return this.keysJustPressed.has(code);
+  }
+
+  public stepSimulation(dt: number): void {
+    this.simTime += dt;
+
+    if (this.screenState === 'title') {
+      this.player.updateIdleOnly(dt, this.simTime);
+      this.arena.update(dt, this.simTime, 0, 0, 0);
+      if (this.consumeJustPressed('Enter') || this.consumeJustPressed('Space')) {
+        this.startGame();
+      }
+      this.keysJustPressed.clear();
+      this.updateCamera(dt);
+      this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+      return;
+    }
+
+    if (this.screenState === 'boon') {
+      this.player.updateIdleOnly(dt, this.simTime);
+      this.arena.update(dt, this.simTime, this.getTargetVibrancy(), this.player.x, this.player.z);
+      if (this.consumeJustPressed('Digit1')) {
+        const b = this.hud.getCurrentBoonIdByIndex(0);
+        if (b) this.selectBoon(b);
+      } else if (this.consumeJustPressed('Digit2')) {
+        const b = this.hud.getCurrentBoonIdByIndex(1);
+        if (b) this.selectBoon(b);
+      } else if (this.consumeJustPressed('Digit3')) {
+        const b = this.hud.getCurrentBoonIdByIndex(2);
+        if (b) this.selectBoon(b);
+      }
+      this.keysJustPressed.clear();
+      this.updateCamera(dt);
+      this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+      return;
+    }
+
+    if (this.screenState === 'gameover') {
+      this.arena.update(dt, this.simTime, 0, this.player.x, this.player.z);
+      if (this.consumeJustPressed('Enter') || this.consumeJustPressed('KeyR')) {
+        this.restartRun();
+      }
+      this.keysJustPressed.clear();
+      this.updateCamera(dt);
+      this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+      return;
+    }
+
+    if (this.consumeJustPressed('KeyP') || this.consumeJustPressed('Escape')) {
+      this.paused = !this.paused;
+    }
+    if (this.paused) {
+      this.keysJustPressed.clear();
+      this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+      return;
+    }
+
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer -= dt;
+      this.keysJustPressed.clear();
+      this.updateCamera(dt);
+      this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+      return;
+    }
+
+    const { moveX, moveZ, jumpPressed, dashPressed, strikePressed } = this.readInputs();
+    this.keysJustPressed.clear();
+
+    if (jumpPressed) this.player.queueJump();
+    if (dashPressed) this.player.tryDash(moveX, moveZ);
+    if (strikePressed) this.player.tryStrike();
+
+    this.player.update(dt, this.simTime, moveX, moveZ);
+
+    if (this.combo > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) {
+        this.combo = 0;
+        this.shieldChargeCounter = 0;
+      }
+    }
+
+    const targetVibrancy = this.getTargetVibrancy();
+    this.arena.update(dt, this.simTime, targetVibrancy, this.player.x, this.player.z);
+
+    if (this.pendingSpawns.length > 0) {
+      this.spawnTimer -= dt;
+      if (this.spawnTimer <= 0 && this.enemies.length < 6) {
+        this.spawnNextFromQueue();
+        this.spawnTimer = Math.max(0.95, 2.0 - this.wave * 0.12);
+      }
+    }
+
+    // Update enemies and check player slash / dash collisions
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      e.update(dt, this.simTime, this.player.x, this.player.y, this.player.z, this.arena.getVibrancy());
+
+      const knockX = e.x - this.player.x;
+      const knockZ = e.z - this.player.z;
+
+      if (this.player.canHitEnemyWithSlash(e.x, e.y, e.z, e.radius) && this.player.markEnemyHit(e.id)) {
+        const dmg = Math.round(
+          PLAYER_CONFIG.baseDamage * this.player.boons.damageMult * (1 + Math.min(0.6, this.combo * 0.025))
+        );
+        this.onHitEnemy(e, dmg, knockX, knockZ);
+      } else if (this.player.canHitEnemyWithDash(e.x, e.y, e.z, e.radius) && this.player.markEnemyHit(e.id)) {
+        const dmg = Math.round(PLAYER_CONFIG.baseDamage * 0.65 * this.player.boons.damageMult);
+        this.onHitEnemy(e, dmg, knockX, knockZ);
+      }
+
+      if (!e.alive) {
+        this.onKillEnemy(e);
+        e.destroy();
+        this.enemies.splice(i, 1);
+      }
+    }
+
+    this.updateRopes(dt);
+
+    if (this.enemies.length === 0 && this.pendingSpawns.length === 0) {
+      this.waveTransitionDelay += dt;
+      if (this.waveTransitionDelay >= 0.85) {
+        this.waveTransitionDelay = 0;
+        soundManager.play('wave_clear', 0.9);
+        this.openBoonChoice();
+      }
+    }
+
+    this.updateCamera(dt);
+    this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+  }
+
+  private onHitEnemy(enemy: Enemy3D, damage: number, knockX: number, knockZ: number): void {
+    const res = enemy.takeDamage(damage, knockX, knockZ);
+
+    this.combo += 1;
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.comboTimer = PLAYER_CONFIG.comboDecayTime * this.comboDecayMult;
+    this.score += 45 + this.combo * 10;
+
+    if (!this.player.shieldActive) {
+      this.shieldChargeCounter += 1;
+      if (this.shieldChargeCounter >= this.player.boons.shieldThreshold) {
+        this.shieldChargeCounter = 0;
+        if (this.player.grantShield()) {
+          this.hud.spawnFloatingText(this.player.x, this.player.y + 2.6, this.player.z, 'COLOR SHIELD!', '#F4A261');
+        }
+      }
+    }
+
+    const kLen = Math.max(0.01, Math.hypot(knockX, knockZ));
+    const dirX = knockX / kLen;
+    const dirZ = knockZ / kLen;
+    this.arena.splashPaint(enemy.x + dirX * 0.4, enemy.z + dirZ * 0.4, res.killed ? 1.45 : 1.0);
+    this.arena.spawnPaintDroplets(enemy.x, enemy.y + 1.1, enemy.z, dirX, dirZ, res.killed ? 14 : 8);
+
+    if (this.splashBurstEnabled) {
+      for (const other of this.enemies) {
+        if (other.id !== enemy.id && other.alive && Math.hypot(other.x - enemy.x, other.z - enemy.z) < 3.2) {
+          other.takeDamage(8, other.x - enemy.x, other.z - enemy.z);
+        }
+      }
+    }
+
+    soundManager.play('hit', 0.88, (Math.random() - 0.5) * 140);
+    soundManager.play('paint_splash', 0.72, (Math.random() - 0.5) * 180);
+
+    this.hitstopTimer = res.killed ? 0.068 : 0.042;
+    this.triggerShake(res.killed ? 0.16 : 0.09, res.killed ? 0.28 : 0.16);
+    this.hud.spawnFloatingText(enemy.x, enemy.y + enemy.getHpBarHeight(), enemy.z, `${damage}`, '#FF2A3A');
+  }
+
+  private onKillEnemy(enemy: Enemy3D): void {
+    const bonus = enemy.kind === 'dock_capstan' ? 350 : 120;
+    this.score += bonus + this.combo * 15;
+    this.arena.splashPaint(enemy.x - 0.55, enemy.z - 0.4, 1.35, PALETTE.VERMILION);
+    this.arena.splashPaint(enemy.x + 0.55, enemy.z + 0.4, 1.25, PALETTE.CRIMSON);
+  }
+
+  private updateRopes(dt: number): void {
+    for (let i = this.ropes.length - 1; i >= 0; i--) {
+      const r = this.ropes[i];
+      r.life -= dt;
+      r.x += r.vx * dt;
+      r.y += r.vy * dt;
+      r.z += r.vz * dt;
+      r.mesh.position.set(r.x, r.y, r.z);
+      r.mesh.rotation.y += dt * 12;
+
+      const distXZ = Math.hypot(r.x - this.player.x, r.z - this.player.z);
+      const distY = Math.abs(r.y - (this.player.y + 0.9));
+      if (distXZ <= PLAYER_CONFIG.radius + 0.35 && distY <= 1.2) {
+        const snared = this.player.applySnare(1.1);
+        if (snared) {
+          this.hud.spawnFloatingText(this.player.x, this.player.y + 2.4, this.player.z, 'SNARED!', '#FF9F1C');
+        }
+        this.scene.remove(r.mesh);
+        this.ropes.splice(i, 1);
+        continue;
+      }
+
+      if (
+        r.life <= 0 ||
+        r.y <= 0.1 ||
+        Math.abs(r.x) > ARENA_HALF_W + 1.5 ||
+        Math.abs(r.z) > ARENA_HALF_D + 1.5
+      ) {
+        this.scene.remove(r.mesh);
+        this.ropes.splice(i, 1);
+      }
+    }
+  }
+
+  private readInputs(): {
+    moveX: number;
+    moveZ: number;
+    jumpPressed: boolean;
+    dashPressed: boolean;
+    strikePressed: boolean;
+  } {
+    let screenX = 0;
+    let screenY = 0;
+    if (this.keysDown.has('ArrowLeft') || this.keysDown.has('KeyA')) screenX -= 1;
+    if (this.keysDown.has('ArrowRight') || this.keysDown.has('KeyD')) screenX += 1;
+    if (this.keysDown.has('ArrowUp') || this.keysDown.has('KeyW')) screenY -= 1;
+    if (this.keysDown.has('ArrowDown') || this.keysDown.has('KeyS')) screenY += 1;
+
+    let jumpPressed = this.consumeJustPressed('Space');
+    let dashPressed =
+      this.consumeJustPressed('ShiftLeft') ||
+      this.consumeJustPressed('ShiftRight') ||
+      this.consumeJustPressed('KeyK') ||
+      this.consumeJustPressed('KeyL');
+    let strikePressed = this.consumeJustPressed('KeyJ') || this.consumeJustPressed('KeyZ');
+
+    // Hardware gamepad support
+    try {
+      const pads = navigator.getGamepads?.();
+      const pad = pads?.[0];
+      if (pad) {
+        const ax = pad.axes[0] ?? 0;
+        const ay = pad.axes[1] ?? 0;
+        if (Math.abs(ax) > 0.25) screenX = ax;
+        if (Math.abs(ay) > 0.25) screenY = ay;
+        if (pad.buttons[14]?.pressed) screenX = -1;
+        if (pad.buttons[15]?.pressed) screenX = 1;
+        if (pad.buttons[12]?.pressed) screenY = -1;
+        if (pad.buttons[13]?.pressed) screenY = 1;
+        if (pad.buttons[0]?.pressed) jumpPressed = true;
+        if (pad.buttons[1]?.pressed || pad.buttons[5]?.pressed) dashPressed = true;
+        if (pad.buttons[2]?.pressed || pad.buttons[3]?.pressed) strikePressed = true;
+      }
+    } catch {
+      // Ignore gamepad errors
+    }
+
+    // Convert isometric screen-relative axes into 3D world XZ
+    // Screen Right = (+1, -1) / sqrt(2); Screen Down = (+1, +1) / sqrt(2)
+    let moveX = (screenX + screenY) * INV_SQRT2;
+    let moveZ = (-screenX + screenY) * INV_SQRT2;
+    const len = Math.hypot(moveX, moveZ);
+    if (len > 1) {
+      moveX /= len;
+      moveZ /= len;
+    }
+
+    return { moveX, moveZ, jumpPressed, dashPressed, strikePressed };
+  }
+
+  private triggerShake(duration: number, intensity: number): void {
+    this.shakeTimer = Math.max(this.shakeTimer, duration);
+    this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+  }
+
+  private updateCamera(dt: number): void {
+    if (this.screenState === 'title') {
+      this.player.facingAngle = Math.PI * 0.25;
+      const orbitAngle = Math.PI * 0.25 + Math.sin(this.simTime * 0.24) * 0.14;
+      const dist = this.camBaseDist * 0.84;
+      // Offset look target slightly up-screen (-X, -Z) so Huekeeper stands cleanly in the lower half below the title card
+      this.camTarget.set(-1.7, 0.9, -1.7);
+      this.camera.position.set(
+        this.camTarget.x + Math.sin(orbitAngle) * dist * 0.70,
+        dist * 0.64,
+        this.camTarget.z + Math.cos(orbitAngle) * dist * 0.70
+      );
+      this.camera.lookAt(this.camTarget);
+      return;
+    }
+
+    const goalX = THREE.MathUtils.clamp(this.player.x * 0.68, -6.5, 6.5);
+    const goalZ = THREE.MathUtils.clamp(this.player.z * 0.68, -5.0, 5.0);
+    const lerpAmt = Math.min(1, dt * 7.5);
+    this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, goalX, lerpAmt);
+    this.camTarget.y = 0.8;
+    this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, goalZ, lerpAmt);
+
+    let sx = 0;
+    let sy = 0;
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      sx = (Math.random() - 0.5) * this.shakeIntensity;
+      sy = (Math.random() - 0.5) * this.shakeIntensity;
+    } else {
+      this.shakeIntensity = 0;
+    }
+
+    const isoOff = this.camBaseDist * 0.56;
+    const isoH = this.camBaseDist * 0.70;
+    this.camera.position.set(
+      this.camTarget.x + isoOff + sx,
+      isoH + sy,
+      this.camTarget.z + isoOff
+    );
+    this.camera.lookAt(this.camTarget);
+  }
+
+  private renderFrame(dt: number): void {
+    this.renderer.render(this.scene, this.camera);
+    const enemyProjections = this.enemies.map((e) => ({
+      id: e.id,
+      x: e.x,
+      y: e.y + e.getHpBarHeight(),
+      z: e.z,
+      hp: e.hp,
+      maxHp: e.maxHp,
+      damaged: e.damaged,
+    }));
+    this.hud.updateWorldProjections(dt, this.camera, this.viewW, this.viewH, enemyProjections);
+  }
+
+  private getTargetVibrancy(): number {
+    return THREE.MathUtils.clamp(this.combo / PLAYER_CONFIG.maxVibrancyCombo, 0, 1);
+  }
+
+  private getSnapshot(): GameStateSnapshot {
+    return {
+      screen: this.screenState,
+      score: this.score,
+      bestScore: Math.max(this.records.bestScore, this.score),
+      lives: this.player.hp,
+      wave: this.wave,
+      combo: this.combo,
+      maxCombo: this.maxCombo,
+      vibrancy: Number(this.arena.getVibrancy().toFixed(3)),
+      shieldActive: this.player.shieldActive,
+      shieldCharge: this.shieldChargeCounter / this.player.boons.shieldThreshold,
+      enemiesAlive: this.enemies.length + this.pendingSpawns.length,
+      muted: soundManager.muted,
+      paused: this.paused,
+      player: {
+        x: Number(this.player.x.toFixed(2)),
+        y: Number(this.player.y.toFixed(2)),
+        z: Number(this.player.z.toFixed(2)),
+        vx: Number(this.player.vx.toFixed(2)),
+        vy: Number(this.player.vy.toFixed(2)),
+        vz: Number(this.player.vz.toFixed(2)),
+        hp: this.player.hp,
+        maxHp: this.player.maxHp,
+        facingAngle: Number(this.player.facingAngle.toFixed(3)),
+        isDashing: this.player.isDashing,
+        isAttacking: this.player.isAttacking,
+        snared: this.player.snaredTimer > 0,
+      },
+    };
+  }
+
+  private registerWindowGameHandle(): void {
+    const self = this;
+    window.game = {
+      get state() {
+        return self.getSnapshot();
+      },
+      sim(seconds: number) {
+        const steps = Math.max(1, Math.round(seconds / (1 / 60)));
+        for (let i = 0; i < steps; i++) {
+          self.stepSimulation(1 / 60);
+        }
+        self.renderFrame(1 / 60);
+      },
+      pause() {
+        self.paused = true;
+      },
+      resume() {
+        self.paused = false;
+      },
+      startGame() {
+        self.startGame();
+      },
+    };
+  }
+}

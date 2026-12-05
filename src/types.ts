@@ -1,0 +1,81 @@
+export type ScreenState = 'title' | 'playing' | 'boon' | 'gameover';
+
+export type EnemyKind = 'ash_porter' | 'gull_drone' | 'rope_wight' | 'dock_capstan';
+
+export type EnemyPhase = 'approach' | 'windup' | 'attack' | 'recover' | 'hurt';
+
+export interface BoonDef {
+  id: string;
+  title: string;
+  subtitle: string;
+  accent: number;
+  accentCss: string;
+}
+
+export interface PlayerSnapshot {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  hp: number;
+  maxHp: number;
+  facingAngle: number;
+  isDashing: boolean;
+  isAttacking: boolean;
+  snared: boolean;
+}
+
+export interface GameStateSnapshot {
+  screen: ScreenState;
+  score: number;
+  bestScore: number;
+  lives: number;
+  wave: number;
+  combo: number;
+  maxCombo: number;
+  vibrancy: number;
+  shieldActive: boolean;
+  shieldCharge: number;
+  enemiesAlive: number;
+  muted: boolean;
+  paused: boolean;
+  player: PlayerSnapshot;
+}
+
+export interface GameHandle {
+  state: GameStateSnapshot;
+  sim: (seconds: number) => void;
+  pause: () => void;
+  resume: () => void;
+  startGame?: () => void;
+}
+
+declare global {
+  interface Window {
+    game?: GameHandle;
+    pillowfort?: {
+      storage?: {
+        get<T = unknown>(key: string, defaultValue?: T): Promise<T | null>;
+        set<T>(key: string, value: T): Promise<T>;
+        delete(key: string): Promise<void>;
+        clear(): Promise<void>;
+        keys(): Promise<string[]>;
+        onAutoSave(
+          callback: (reason: string) => Record<string, unknown> | unknown | void,
+          options?: { intervalMs?: number; key?: string }
+        ): () => void;
+      };
+      gamepad?: {
+        setControls(controls: {
+          dpad?: true | 'arrows' | 'wasd';
+          a?: true | string | { label: string; key: string };
+          b?: true | string | { label: string; key: string };
+          x?: true | string | { label: string; key: string };
+          y?: true | string | { label: string; key: string };
+        } | null): void;
+      };
+    };
+  }
+}

@@ -1,0 +1,648 @@
+import * as THREE from 'three';
+import { soundManager } from '../audio';
+import { ARENA_PILLARS, PALETTE } from '../constants';
+import { resolveArenaObstacles } from '../systems/ArenaPhysics';
+import { ModelLibrary } from '../systems/ModelLibrary';
+import { EnemyKind, EnemyPhase } from '../types';
+
+export interface EnemyHitResult {
+  killed: boolean;
+  damage: number;
+}
+
+export interface RopeProjectile3D {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  mesh: THREE.Group;
+}
+
+let nextEnemyId = 1;
+
+export class Enemy3D {
+  public readonly id: number;
+  public readonly kind: EnemyKind;
+  public readonly radius: number;
+  private scene: THREE.Scene;
+
+  public group = new THREE.Group();
+  public model: THREE.Group;
+  private shadowDisc: THREE.Mesh;
+  private telegraphGroup = new THREE.Group();
+
+  // Articulated joint pivots
+  private pivotTorso?: THREE.Object3D;
+  private pivotArmL?: THREE.Object3D;
+  private pivotArmR?: THREE.Object3D;
+  private pivotLegL?: THREE.Object3D;
+  private pivotLegR?: THREE.Object3D;
+  private pivotWingL?: THREE.Object3D;
+  private pivotWingR?: THREE.Object3D;
+
+  // Telegraph visuals
+  private lungeStrip?: THREE.Mesh;
+  private lungeArrow?: THREE.Mesh;
+  private targetRing?: THREE.Mesh;
+  private sightLine?: THREE.Line;
+  private shockRing?: THREE.Mesh;
+
+  public x: number;
+  public y: number;
+  public z: number;
+  public vx = 0;
+  public vy = 0;
+  public vz = 0;
+  public facingAngle = 0;
+
+  public hp: number;
+  public maxHp: number;
+  public phase: EnemyPhase = 'approach';
+  public alive = true;
+  public damaged = false;
+
+  private phaseTimer = 0;
+  private attackCooldown = 0.75;
+  private diveTargetX = 0;
+  private diveTargetY = 0.6;
+  private diveTargetZ = 0;
+  private hoverAnchorY = 2.65;
+  private hitFlashTimer = 0;
+  private paintedLevel = 0;
+  private attackHitAlready = false;
+
+  public onSpawnRope?: (rx: number, ry: number, rz: number, vx: number, vy: number, vz: number) => void;
+  public onCheckPlayerHit?: (
+    attackerX: number,
+    attackerY: number,
+    attackerZ: number,
+    hitRadius: number,
+    kind: EnemyKind,
+    dirX: number,
+    dirZ: number
+  ) => boolean;
+
+  constructor(scene: THREE.Scene, models: ModelLibrary, kind: EnemyKind, x: number, z: number, waveScale = 1.0) {
+    this.id = nextEnemyId++;
+    this.kind = kind;
+    this.scene = scene;
+
+    const baseHp =
+      kind === 'ash_porter'
+        ? 64
+        : kind === 'gull_drone'
+          ? 38
+          : kind === 'rope_wight'
+            ? 48
+            : 145;
+    this.maxHp = Math.round(baseHp * waveScale);
+    this.hp = this.maxHp;
+
+    this.radius =
+      kind === 'dock_capstan'
+        ? 0.95
+        : kind === 'ash_porter'
+          ? 0.78
+          : kind === 'gull_drone'
+            ? 0.65
+            : 0.62;
+
+    this.x = x;
+    this.z = z;
+    this.hoverAnchorY = 2.35 + (this.id % 3) * 0.25;
+    this.y = kind === 'gull_drone' ? this.hoverAnchorY : 0;
+
+    this.model = models.instantiate(kind, true);
+    this.group.add(this.model);
+
+    this.pivotTorso = this.model.getObjectByName('Pivot_Torso');
+    this.pivotArmL = this.model.getObjectByName('Pivot_ArmL');
+    this.pivotArmR = this.model.getObjectByName('Pivot_ArmR');
+    this.pivotLegL = this.model.getObjectByName('Pivot_LegL');
+    this.pivotLegR = this.model.getObjectByName('Pivot_LegR');
+    this.pivotWingL = this.model.getObjectByName('Pivot_WingL');
+    this.pivotWingR = this.model.getObjectByName('Pivot_WingR');
+
+    this.shadowDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(this.radius * 1.15, 18),
+      new THREE.MeshBasicMaterial({ color: PALETTE.INK, transparent: true, opacity: 0.34, depthWrite: false })
+    );
+    this.shadowDisc.rotation.x = -Math.PI / 2;
+    this.shadowDisc.position.set(x, 0.03, z);
+    this.scene.add(this.shadowDisc);
+
+    this.buildTelegraphMeshes();
+    this.telegraphGroup.visible = false;
+    this.scene.add(this.telegraphGroup);
+
+    this.scene.add(this.group);
+    this.syncTransform();
+  }
+
+  private buildTelegraphMeshes(): void {
+    if (this.kind === 'ash_porter') {
+      const stripMat = new THREE.MeshBasicMaterial({
+        color: PALETTE.VERMILION,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      this.lungeStrip = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 4.8), stripMat);
+      this.lungeStrip.rotation.x = -Math.PI / 2;
+      this.lungeStrip.position.set(0, 0.05, 2.5);
+
+      const arrowGeo = new THREE.ConeGeometry(0.75, 1.1, 3);
+      arrowGeo.rotateX(Math.PI / 2);
+      this.lungeArrow = new THREE.Mesh(
+        arrowGeo,
+        new THREE.MeshBasicMaterial({ color: PALETTE.AMBER_TELEGRAPH, transparent: true, opacity: 0.9, toneMapped: false })
+      );
+      this.lungeArrow.scale.set(1, 0.12, 1);
+      this.lungeArrow.position.set(0, 0.07, 5.2);
+      this.telegraphGroup.add(this.lungeStrip, this.lungeArrow);
+    } else if (this.kind === 'gull_drone') {
+      this.targetRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.65, 1.05, 24),
+        new THREE.MeshBasicMaterial({
+          color: PALETTE.VERMILION,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          toneMapped: false,
+        })
+      );
+      this.targetRing.rotation.x = -Math.PI / 2;
+      this.telegraphGroup.add(this.targetRing);
+
+      const lineGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, 0, 0),
+      ]);
+      this.sightLine = new THREE.Line(
+        lineGeo,
+        new THREE.LineBasicMaterial({ color: PALETTE.AMBER_TELEGRAPH, transparent: true, opacity: 0.92, toneMapped: false })
+      );
+      this.telegraphGroup.add(this.sightLine);
+    } else if (this.kind === 'rope_wight') {
+      const lineGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, 0, 0),
+      ]);
+      this.sightLine = new THREE.Line(
+        lineGeo,
+        new THREE.LineBasicMaterial({ color: PALETTE.AMBER_TELEGRAPH, transparent: true, opacity: 0.94, toneMapped: false })
+      );
+      this.targetRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.32, 0.56, 18),
+        new THREE.MeshBasicMaterial({
+          color: PALETTE.AMBER_TELEGRAPH,
+          transparent: true,
+          opacity: 0.88,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          toneMapped: false,
+        })
+      );
+      this.targetRing.rotation.x = -Math.PI / 2;
+      this.telegraphGroup.add(this.sightLine, this.targetRing);
+    } else {
+      this.shockRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.4, 3.6, 32),
+        new THREE.MeshBasicMaterial({
+          color: PALETTE.VERMILION,
+          transparent: true,
+          opacity: 0.62,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          toneMapped: false,
+        })
+      );
+      this.shockRing.rotation.x = -Math.PI / 2;
+      this.shockRing.position.y = 0.06;
+      this.telegraphGroup.add(this.shockRing);
+    }
+  }
+
+  public getHpBarHeight(): number {
+    return this.kind === 'dock_capstan' ? 3.1 : this.kind === 'gull_drone' ? 1.4 : 2.5;
+  }
+
+  public takeDamage(amount: number, knockX: number, knockZ: number): EnemyHitResult {
+    if (!this.alive) return { killed: false, damage: 0 };
+    this.hp = Math.max(0, this.hp - amount);
+    this.damaged = true;
+    this.paintedLevel = Math.min(1, this.paintedLevel + 0.55);
+    this.hitFlashTimer = 0.095;
+
+    const kLen = Math.max(0.001, Math.hypot(knockX, knockZ));
+    const kb = this.kind === 'dock_capstan' ? 2.8 : this.kind === 'ash_porter' ? 5.8 : 9.2;
+    this.vx = (knockX / kLen) * kb;
+    this.vz = (knockZ / kLen) * kb;
+    if (this.kind === 'gull_drone') {
+      this.vy = 2.6;
+    }
+
+    if (this.kind === 'rope_wight' && this.phase === 'windup') {
+      this.phase = 'hurt';
+      this.phaseTimer = 0.24;
+      this.telegraphGroup.visible = false;
+    } else if (this.phase === 'approach') {
+      this.phase = 'hurt';
+      this.phaseTimer = 0.18;
+    }
+
+    if (this.hp <= 0) {
+      this.alive = false;
+      this.telegraphGroup.visible = false;
+      return { killed: true, damage: amount };
+    }
+    return { killed: false, damage: amount };
+  }
+
+  public update(dt: number, timeSec: number, playerX: number, playerY: number, playerZ: number, roomVibrancy: number): void {
+    if (!this.alive) return;
+
+    const vivid = roomVibrancy >= 0.45 || this.paintedLevel >= 0.85;
+    this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+    this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+
+    const dx = playerX - this.x;
+    const dz = playerZ - this.z;
+    const distXZ = Math.hypot(dx, dz);
+    let nx = distXZ > 0.001 ? dx / distXZ : 0;
+    let nz = distXZ > 0.001 ? dz / distXZ : 1;
+
+    // Gentle pillar avoidance steering so ground enemies route smoothly around pillars
+    if (this.kind !== 'gull_drone' && this.phase === 'approach') {
+      for (const p of ARENA_PILLARS) {
+        const px = this.x - p.x;
+        const pz = this.z - p.z;
+        const pd = Math.hypot(px, pz);
+        const avoidR = p.radius + this.radius + 1.15;
+        if (pd < avoidR && pd > 0.001) {
+          const push = (avoidR - pd) / avoidR;
+          // Tangential + radial push away from pillar
+          const rx = px / pd;
+          const rz = pz / pd;
+          const sideSign = nx * -rz + nz * rx >= 0 ? 1 : -1;
+          nx += (rx * 0.8 + -rz * sideSign * 1.1) * push;
+          nz += (rz * 0.8 + rx * sideSign * 1.1) * push;
+        }
+      }
+      const nLen = Math.hypot(nx, nz);
+      if (nLen > 0.001) {
+        nx /= nLen;
+        nz /= nLen;
+      }
+    }
+
+    if (this.phase === 'hurt') {
+      this.phaseTimer -= dt;
+      const damp = Math.pow(0.04, dt);
+      this.vx *= damp;
+      this.vz *= damp;
+      if (this.kind === 'gull_drone') this.vy *= damp;
+      if (this.phaseTimer <= 0) {
+        this.phase = 'approach';
+      }
+    } else if (this.phase === 'approach') {
+      this.facingAngle = Math.atan2(nx, nz);
+      this.telegraphGroup.visible = false;
+
+      if (this.kind === 'ash_porter') {
+        const speed = 3.55;
+        if (distXZ > 3.6) {
+          this.vx = nx * speed;
+          this.vz = nz * speed;
+        } else {
+          this.vx = 0;
+          this.vz = 0;
+        }
+        if (distXZ <= 4.9 && this.attackCooldown <= 0) {
+          this.beginWindup(0.68, playerX, playerY, playerZ);
+        }
+      } else if (this.kind === 'gull_drone') {
+        const targetX = playerX - nx * 4.2;
+        const targetZ = playerZ - nz * 4.2;
+        const targetY = this.hoverAnchorY + Math.sin(timeSec * 3.2 + this.id) * 0.35;
+        this.vx = THREE.MathUtils.clamp((targetX - this.x) * 2.4, -5.2, 5.2);
+        this.vz = THREE.MathUtils.clamp((targetZ - this.z) * 2.4, -5.2, 5.2);
+        this.vy = THREE.MathUtils.clamp((targetY - this.y) * 3.0, -3.5, 3.5);
+        if (distXZ <= 6.8 && this.attackCooldown <= 0) {
+          this.beginWindup(0.66, playerX, 0.7, playerZ);
+        }
+      } else if (this.kind === 'rope_wight') {
+        const speed = 3.6;
+        if (distXZ > 8.8) {
+          this.vx = nx * speed;
+          this.vz = nz * speed;
+        } else if (distXZ < 4.8) {
+          this.vx = -nx * 3.1;
+          this.vz = -nz * 3.1;
+        } else {
+          // Strafe slowly around player
+          this.vx = -nz * 1.4;
+          this.vz = nx * 1.4;
+        }
+        if (distXZ <= 10.8 && this.attackCooldown <= 0) {
+          this.beginWindup(0.74, playerX, playerY + 0.9, playerZ);
+        }
+      } else {
+        // Dock Capstan
+        if (distXZ > 2.5) {
+          this.vx = nx * 2.25;
+          this.vz = nz * 2.25;
+        } else {
+          this.vx = 0;
+          this.vz = 0;
+        }
+        if (distXZ <= 3.6 && this.attackCooldown <= 0) {
+          this.beginWindup(0.86, playerX, 0, playerZ);
+        }
+      }
+    } else if (this.phase === 'windup') {
+      this.phaseTimer -= dt;
+      this.vx = 0;
+      this.vz = 0;
+      if (this.kind === 'gull_drone') this.vy = 0;
+      this.updateTelegraphVisual(timeSec);
+
+      if (this.phaseTimer <= 0) {
+        this.telegraphGroup.visible = false;
+        this.beginAttack();
+      }
+    } else if (this.phase === 'attack') {
+      this.phaseTimer -= dt;
+      const fx = Math.sin(this.facingAngle);
+      const fz = Math.cos(this.facingAngle);
+
+      if (!this.attackHitAlready && this.onCheckPlayerHit) {
+        if (this.kind === 'ash_porter') {
+          if (this.onCheckPlayerHit(this.x + fx * 0.7, this.y, this.z + fz * 0.7, 1.35, this.kind, fx, fz)) {
+            this.attackHitAlready = true;
+          }
+        } else if (this.kind === 'gull_drone') {
+          if (this.onCheckPlayerHit(this.x, this.y, this.z, 1.15, this.kind, fx, fz)) {
+            this.attackHitAlready = true;
+          }
+        } else if (this.kind === 'dock_capstan') {
+          if (this.onCheckPlayerHit(this.x, 0, this.z, 3.65, this.kind, fx, fz)) {
+            this.attackHitAlready = true;
+          }
+        }
+      }
+
+      if (this.kind === 'gull_drone' && this.y <= 0.6) {
+        this.y = 0.6;
+        this.phase = 'recover';
+        this.phaseTimer = 0.45;
+        this.vx = fx * 2.2;
+        this.vz = fz * 2.2;
+        this.vy = 4.2;
+      }
+
+      if (this.phase === 'attack' && this.phaseTimer <= 0) {
+        this.phase = 'recover';
+        this.phaseTimer = this.kind === 'gull_drone' ? 0.45 : 0.5;
+        if (this.kind === 'gull_drone') {
+          this.vy = 3.5;
+        }
+      }
+    } else if (this.phase === 'recover') {
+      this.phaseTimer -= dt;
+      const damp = Math.pow(0.05, dt);
+      this.vx *= damp;
+      this.vz *= damp;
+      if (this.kind === 'gull_drone') {
+        this.vy = THREE.MathUtils.clamp((this.hoverAnchorY - this.y) * 2.6, -3, 5);
+      }
+      if (this.phaseTimer <= 0) {
+        this.phase = 'approach';
+        this.attackCooldown = this.kind === 'gull_drone' ? 1.25 : this.kind === 'rope_wight' ? 1.65 : 1.15;
+      }
+    }
+
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.z += this.vz * dt;
+
+    if (this.kind !== 'gull_drone') {
+      this.y = 0;
+      resolveArenaObstacles(this, this.radius);
+    } else {
+      resolveArenaObstacles(this, this.radius * 0.6);
+      this.y = Math.max(0.5, this.y);
+    }
+
+    this.animateRig(timeSec);
+    this.updateTints(vivid, timeSec);
+    this.syncTransform();
+  }
+
+  private beginWindup(duration: number, targetX: number, targetY: number, targetZ: number): void {
+    this.phase = 'windup';
+    this.phaseTimer = duration;
+    this.diveTargetX = targetX;
+    this.diveTargetY = targetY;
+    this.diveTargetZ = targetZ;
+    this.facingAngle = Math.atan2(targetX - this.x, targetZ - this.z);
+    soundManager.play('telegraph', 0.65, (Math.random() - 0.5) * 80);
+  }
+
+  private beginAttack(): void {
+    this.phase = 'attack';
+    this.attackHitAlready = false;
+    const fx = Math.sin(this.facingAngle);
+    const fz = Math.cos(this.facingAngle);
+
+    if (this.kind === 'ash_porter') {
+      this.phaseTimer = 0.28;
+      this.vx = fx * 17.5;
+      this.vz = fz * 17.5;
+    } else if (this.kind === 'gull_drone') {
+      this.phaseTimer = 0.46;
+      const dx = this.diveTargetX - this.x;
+      const dy = this.diveTargetY - this.y;
+      const dz = this.diveTargetZ - this.z;
+      const len = Math.max(0.01, Math.hypot(dx, dy, dz));
+      const spd = 18.5;
+      this.vx = (dx / len) * spd;
+      this.vy = (dy / len) * spd;
+      this.vz = (dz / len) * spd;
+      this.facingAngle = Math.atan2(dx, dz);
+    } else if (this.kind === 'rope_wight') {
+      this.phaseTimer = 0.25;
+      if (this.onSpawnRope) {
+        const sy = 1.2;
+        const dx = this.diveTargetX - this.x;
+        const dy = Math.max(0.8, this.diveTargetY) - sy;
+        const dz = this.diveTargetZ - this.z;
+        const len = Math.max(0.01, Math.hypot(dx, dy, dz));
+        const spd = 14.8;
+        this.onSpawnRope(
+          this.x + fx * 0.7,
+          sy,
+          this.z + fz * 0.7,
+          (dx / len) * spd,
+          (dy / len) * spd,
+          (dz / len) * spd
+        );
+      }
+    } else {
+      this.phaseTimer = 0.32;
+      this.vx = 0;
+      this.vz = 0;
+    }
+  }
+
+  private updateTelegraphVisual(timeSec: number): void {
+    this.telegraphGroup.visible = true;
+    const blink = 0.58 + 0.42 * Math.sin(timeSec * 28);
+
+    if (this.kind === 'ash_porter') {
+      this.telegraphGroup.position.set(this.x, 0, this.z);
+      this.telegraphGroup.rotation.y = this.facingAngle;
+      if (this.lungeStrip) {
+        (this.lungeStrip.material as THREE.MeshBasicMaterial).opacity = 0.55 * blink;
+      }
+      if (this.lungeArrow) {
+        (this.lungeArrow.material as THREE.MeshBasicMaterial).opacity = 0.9 * blink;
+      }
+    } else if (this.kind === 'gull_drone') {
+      this.telegraphGroup.position.set(0, 0, 0);
+      this.telegraphGroup.rotation.set(0, 0, 0);
+      if (this.targetRing) {
+        this.targetRing.position.set(this.diveTargetX, 0.05, this.diveTargetZ);
+        this.targetRing.scale.setScalar(0.85 + blink * 0.3);
+        (this.targetRing.material as THREE.MeshBasicMaterial).opacity = 0.9 * blink;
+      }
+      if (this.sightLine) {
+        const pos = this.sightLine.geometry.attributes.position as THREE.BufferAttribute;
+        pos.setXYZ(0, this.x, this.y, this.z);
+        pos.setXYZ(1, this.diveTargetX, 0.1, this.diveTargetZ);
+        pos.needsUpdate = true;
+      }
+    } else if (this.kind === 'rope_wight') {
+      this.telegraphGroup.position.set(0, 0, 0);
+      this.telegraphGroup.rotation.set(0, 0, 0);
+      if (this.targetRing) {
+        this.targetRing.position.set(this.diveTargetX, 0.05, this.diveTargetZ);
+        (this.targetRing.material as THREE.MeshBasicMaterial).opacity = 0.85 * blink;
+      }
+      if (this.sightLine) {
+        const pos = this.sightLine.geometry.attributes.position as THREE.BufferAttribute;
+        pos.setXYZ(0, this.x, 1.2, this.z);
+        pos.setXYZ(1, this.diveTargetX, 0.45, this.diveTargetZ);
+        pos.needsUpdate = true;
+      }
+    } else if (this.shockRing) {
+      this.telegraphGroup.position.set(this.x, 0, this.z);
+      const scale = 0.45 + (1 - Math.min(1, this.phaseTimer / 0.86)) * 0.6;
+      this.shockRing.scale.setScalar(scale);
+      (this.shockRing.material as THREE.MeshBasicMaterial).opacity = 0.72 * blink;
+    }
+  }
+
+  private animateRig(timeSec: number): void {
+    const speed = Math.hypot(this.vx, this.vz);
+    const walkPhase = timeSec * 10.5 + this.id;
+
+    if (this.kind === 'gull_drone') {
+      const flap = this.phase === 'attack' ? -0.55 : Math.sin(timeSec * 14 + this.id) * 0.58;
+      if (this.pivotWingL) this.pivotWingL.rotation.z = flap;
+      if (this.pivotWingR) this.pivotWingR.rotation.z = -flap;
+      if (this.pivotTorso) {
+        this.pivotTorso.rotation.x = this.phase === 'attack' ? 0.45 : Math.sin(timeSec * 4) * 0.08;
+      }
+      return;
+    }
+
+    const moveRatio = Math.min(1, speed / 3.5);
+    if (this.pivotLegL && this.pivotLegR) {
+      const swing = Math.sin(walkPhase) * 0.55 * moveRatio;
+      this.pivotLegL.rotation.x = swing;
+      this.pivotLegR.rotation.x = -swing;
+    }
+
+    if (this.pivotTorso) {
+      if (this.phase === 'windup') {
+        this.pivotTorso.rotation.x = -0.22;
+      } else if (this.phase === 'attack') {
+        this.pivotTorso.rotation.x = 0.35;
+      } else {
+        this.pivotTorso.rotation.x = moveRatio * 0.12;
+      }
+    }
+
+    if (this.pivotArmL && this.pivotArmR) {
+      if (this.phase === 'windup') {
+        // Clear overhead raise during windup
+        this.pivotArmR.rotation.x = -1.65;
+        this.pivotArmL.rotation.x = -1.1;
+      } else if (this.phase === 'attack') {
+        this.pivotArmR.rotation.x = 0.95;
+        this.pivotArmL.rotation.x = 0.4;
+      } else {
+        this.pivotArmL.rotation.x = Math.sin(walkPhase) * 0.35 * moveRatio;
+        this.pivotArmR.rotation.x = -Math.sin(walkPhase) * 0.35 * moveRatio;
+      }
+    }
+  }
+
+  private updateTints(vivid: boolean, timeSec: number): void {
+    const windupPulse = this.phase === 'windup' && Math.floor(timeSec * 16) % 2 === 0;
+    const vividTint =
+      this.kind === 'ash_porter'
+        ? 0x9de6c7
+        : this.kind === 'gull_drone'
+          ? 0xd8b4fe
+          : this.kind === 'rope_wight'
+            ? 0xfcd38d
+            : 0x99f6e4;
+
+    this.model.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !(obj.material instanceof THREE.MeshToonMaterial)) return;
+      const mat = obj.material;
+      const base = mat.userData.baseColor as THREE.Color | undefined;
+
+      if (this.hitFlashTimer > 0) {
+        mat.emissive.setHex(0xffffff);
+        mat.emissiveIntensity = 0.95;
+      } else if (windupPulse) {
+        mat.emissive.setHex(PALETTE.VERMILION);
+        mat.emissiveIntensity = 0.68;
+      } else if (!mat.name.includes('Eye') && !mat.name.includes('Glow') && !mat.name.includes('Core')) {
+        mat.emissive.setHex(0x000000);
+        mat.emissiveIntensity = 0;
+      }
+
+      if (base) {
+        if (vivid) {
+          mat.color.copy(base).lerp(new THREE.Color(vividTint), 0.48);
+        } else {
+          mat.color.copy(base);
+        }
+      }
+    });
+  }
+
+  private syncTransform(): void {
+    this.group.position.set(this.x, this.y, this.z);
+    this.group.rotation.y = this.facingAngle;
+    this.shadowDisc.position.set(this.x, 0.03, this.z);
+    const scale = Math.max(0.42, 1 - this.y * 0.12);
+    this.shadowDisc.scale.setScalar(scale);
+  }
+
+  public destroy(): void {
+    this.scene.remove(this.group);
+    this.scene.remove(this.shadowDisc);
+    this.scene.remove(this.telegraphGroup);
+  }
+}
