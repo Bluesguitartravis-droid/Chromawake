@@ -54,6 +54,7 @@ export interface GameHandle {
   debug?: {
     enemies: () => { id: number; kind: EnemyKind; x: number; z: number; hp: number; alive: boolean }[];
     spawnEnemy: (kind: EnemyKind, x: number, z: number) => void;
+    audio: () => { state: string | null; sampleRate: number | null; baseLatency: number | null; outputLatency: number | null };
     clearEnemies: () => void;
     holdWave: (on: boolean) => void;
     teleportPlayer: (x: number, z: number) => void;

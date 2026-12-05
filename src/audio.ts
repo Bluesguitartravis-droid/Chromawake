@@ -37,12 +37,74 @@ export class SoundManager {
   private loadingPromise: Promise<void> | null = null;
   private unlocked = false;
   public muted = false;
+  private resumePending = false;
+  private hooksInstalled = false;
+
+  /** Resume a suspended context without blocking; at most one request in flight. */
+  private resumeIfSuspended(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.resumePending || ctx.state === 'running' || ctx.state === 'closed') return;
+    this.resumePending = true;
+    ctx.resume().then(
+      () => {
+        this.resumePending = false;
+      },
+      () => {
+        this.resumePending = false;
+      }
+    );
+  }
+
+  /** Wire context resume to page lifecycle and the first user input (keyboard, pointer, gamepad button). */
+  public installResumeHooks(): void {
+    if (this.hooksInstalled) return;
+    this.hooksInstalled = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.resumeIfSuspended();
+    });
+    window.addEventListener('pageshow', () => this.resumeIfSuspended());
+
+    let padTimer = 0;
+    const onFirstInput = (): void => {
+      window.removeEventListener('keydown', onFirstInput);
+      window.removeEventListener('pointerdown', onFirstInput);
+      if (padTimer) window.clearInterval(padTimer);
+      this.unlock();
+    };
+    window.addEventListener('keydown', onFirstInput);
+    window.addEventListener('pointerdown', onFirstInput);
+    padTimer = window.setInterval(() => {
+      let pads: (Gamepad | null)[] = [];
+      try {
+        pads = Array.from(navigator.getGamepads?.() ?? []);
+      } catch {
+        return;
+      }
+      for (const p of pads) {
+        if (p && p.buttons.some((b) => b.pressed)) {
+          onFirstInput();
+          return;
+        }
+      }
+    }, 100);
+  }
+
+  public getDebugInfo(): { state: string | null; sampleRate: number | null; baseLatency: number | null; outputLatency: number | null } {
+    const c = this.ctx as (AudioContext & { outputLatency?: number }) | null;
+    if (!c) return { state: null, sampleRate: null, baseLatency: null, outputLatency: null };
+    return {
+      state: c.state ?? null,
+      sampleRate: c.sampleRate ?? null,
+      baseLatency: typeof c.baseLatency === 'number' ? c.baseLatency : null,
+      outputLatency: typeof c.outputLatency === 'number' ? c.outputLatency : null,
+    };
+  }
 
   public unlock(): void {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
-      this.ctx = new AudioCtx();
+      this.ctx = new AudioCtx({ latencyHint: 'interactive' });
       this.bgmGain = this.ctx.createGain();
       this.bgmGain.gain.value = this.muted ? 0 : 0.34;
       this.bgmGain.connect(this.ctx.destination);
@@ -120,9 +182,7 @@ export class SoundManager {
     const buf = this.buffers.get(key);
     if (!buf) return;
     try {
-      if (this.ctx.state === 'suspended') {
-        void this.ctx.resume();
-      }
+      if (this.ctx.state === 'suspended') this.resumeIfSuspended();
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
       if (detuneCents !== 0 && src.detune) {
@@ -155,3 +215,4 @@ export class SoundManager {
 }
 
 export const soundManager = new SoundManager();
+soundManager.installResumeHooks();

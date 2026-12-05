@@ -49,6 +49,8 @@ if (SKIP_PAD) {
   const st = () => page.evaluate(() => window.game.state);
   await press(0, 250); await sleep(500);
   check('pad A starts game from title', (await st()).screen === 'playing');
+  const au = await page.evaluate(() => window.game.debug.audio());
+  check('debug.audio() reports context info', au && typeof au.sampleRate === 'number' && typeof au.state === 'string', JSON.stringify(au));
   // movement with left stick (screen right => iso world +x,-z)
   await page.evaluate(() => { window.game.debug.holdWave(true); window.game.debug.clearEnemies(); window.game.debug.teleportPlayer(0, 0); });
   const p0 = (await st()).player;

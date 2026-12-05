@@ -782,6 +782,7 @@ export class Game3D {
         self.startGame();
       },
       debug: {
+        audio: () => soundManager.getDebugInfo(),
         enemies: () => self.enemies.map((e) => ({ id: e.id, kind: e.kind, x: e.x, z: e.z, hp: e.hp, alive: e.alive })),
         spawnEnemy: (kind: EnemyKind, x: number, z: number) => self.debugSpawn(kind, x, z),
         clearEnemies: () => {
