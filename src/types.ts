@@ -55,8 +55,11 @@ export interface GameHandle {
     enemies: () => { id: number; kind: EnemyKind; x: number; z: number; hp: number; alive: boolean }[];
     spawnEnemy: (kind: EnemyKind, x: number, z: number) => void;
     audio: () => { state: string | null; sampleRate: number | null; baseLatency: number | null; outputLatency: number | null };
+    haptics: () => { available: string; lastPath: string; nativeFired: number; actuatorFired: number };
+    diag: () => { visible: boolean; text: string };
     clearEnemies: () => void;
     holdWave: (on: boolean) => void;
+    setHp: (hp: number) => void;
     teleportPlayer: (x: number, z: number) => void;
   };
 }

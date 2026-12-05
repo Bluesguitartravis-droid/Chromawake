@@ -43,17 +43,29 @@ Screenshots from tests are written to `evidence/` (committed on purpose; not a w
 ## Controls
 
 Gamepad (primary): left stick / D-pad move, **A** jump, **B / RB / LT** dash, **X / Y / RT** strike (hold to repeat),
-**Start** pause. Menus: stick/D-pad to move focus, **A** to confirm.
+**Start** pause, **Select** toggle diagnostics overlay. Menus: stick/D-pad to move focus, **A** to confirm.
 Keyboard: WASD/arrows, Space, Shift/K/L, J/Z, P/Esc. Mouse: click ground to strike toward the cursor.
 
 ### Strike aim (gamepad)
 Aim = right stick if pushed, else left stick, else current facing. Then a mild aim-assist cone (38 deg half-angle, reach + 2.2 range)
 pulls the aim 65% toward the best enemy (more weight on closeness to the aim line). Tunables: `src/input/aim.ts` `AIM_ASSIST`.
 
+### Android Back, Select, and the diagnostics overlay
+- **Hardware/system Back** never quits from the wrapper. A short press sends a `chromawake-back` event to the page: in combat it
+  pauses (again = resume); on the title it exits only on a second press within 2 s (toast "Press Back again to exit", exit goes through
+  the `NativeApp.exit()` bridge); boon pick and game over ignore it.
+- **Select** toggles the diagnostics overlay (fps smoothed, frame avg/worst over the last second, draw calls + peak/s and triangles from `renderer.info.render` read right after render, enemy count, pad source, haptics path,
+  audio base/output latency). Off by default; also toggled by **F3**. Text refreshes ~4x/s and costs nothing while hidden.
+- Select arrives either as standard button 8 (Gamepad API / native mirror) or, on some devices, as `KEYCODE_BACK`. The wrapper treats a
+  BACK key whose source or device is a gamepad/joystick as Select (sends `chromawake-select`, never Back). A BACK from the nav bar/system
+  (no gamepad device) is Back. Double deliveries are debounced 250 ms. **Not verifiable without the Odin:** how the built-in controls
+  report Select; if it comes as KEYCODE_BACK from a non-gamepad device it will pause instead of toggling the overlay (use F3 or a paired pad then).
+
 ### Rumble
 `src/haptics.ts`: hit dealt (light), kill, damage taken (strong), shield break, snare. Uses the Gamepad `vibrationActuator` when present.
-Otherwise calls `window.NativeHaptics.vibrate(ms, amp)` provided by the Android wrapper, which vibrates the attached gamepad's motors
-if exposed, else the device vibrator.
+If the Android wrapper's `window.NativeHaptics` bridge exists it is always used (a WebView can expose a stub actuator that does nothing);
+the web actuator is used only without the bridge. The wrapper vibrates the attached gamepad's motors if exposed, else the device vibrator.
+`window.game.debug.haptics()` and the overlay show which path fired.
 
 ## Android wrapper notes
 - Build toolchain paths default to `/workspace/tools/android-sdk` (build-tools 34.0.0, android-34) and `/workspace/tools/jdk`; override with `ANDROID_SDK`, `KEYSTORE`.

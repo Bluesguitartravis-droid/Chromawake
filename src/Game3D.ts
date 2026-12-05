@@ -3,7 +3,8 @@ import { soundManager } from './audio';
 import { ARENA_HALF_D, ARENA_HALF_W, BOON_POOL, getWaveSpawns, PALETTE, PLAYER_CONFIG } from './constants';
 import { Enemy3D, RopeProjectile3D } from './entities/Enemy3D';
 import { Player3D } from './entities/Player3D';
-import { Rumble } from './haptics';
+import { DiagOverlay } from './diagnostics';
+import { getHapticsInfo, Rumble } from './haptics';
 import { GamepadInput } from './input/GamepadInput';
 import { PadMenu } from './input/PadMenu';
 import { resolveAim, stickToWorld } from './input/aim';
@@ -57,6 +58,9 @@ export class Game3D {
   private camBaseDist = 23.5;
 
   // Input state
+  private diag = new DiagOverlay();
+  private lastTitleBackAt = -1e9;
+  private backToast: HTMLDivElement | null = null;
   private pad = new GamepadInput();
   private padMenu = new PadMenu();
   private keysDown = new Set<string>();
@@ -121,7 +125,14 @@ export class Game3D {
       this.rafId = window.requestAnimationFrame(tick);
       this.timer.update(now);
       this.pad.poll();
+      if (this.pad.consume('select')) this.diag.toggle();
       this.padMenu.update(this.pad, now);
+      this.diag.frame(now);
+      this.diag.update(now, () => ({
+        enemies: this.enemies.length + this.pendingSpawns.length,
+        padConnected: this.pad.connected,
+        audio: soundManager.getDebugInfo(),
+      }));
       const dt = Math.min(0.05, Math.max(0.001, this.timer.getDelta()));
       this.stepSimulation(dt);
       this.renderFrame(dt);
@@ -158,8 +169,17 @@ export class Game3D {
       ev.preventDefault();
     });
 
+    // Events from the Android wrapper (MainActivity): hardware Back, and Select arriving as KEYCODE_BACK.
+    window.addEventListener('chromawake-back', () => this.handleBack());
+    window.addEventListener('chromawake-select', () => this.diag.toggle());
+
     window.addEventListener('keydown', (ev) => {
       const code = ev.code;
+      if (code === 'F3') {
+        ev.preventDefault();
+        if (!ev.repeat) this.diag.toggle();
+        return;
+      }
       if (!this.keysDown.has(code)) {
         this.keysJustPressed.add(code);
       }
@@ -661,6 +681,42 @@ export class Game3D {
     this.player.tryStrike(this.player.x + Math.sin(aim.angle) * 2, this.player.z + Math.cos(aim.angle) * 2);
   }
 
+  /**
+   * Android hardware Back. Combat: pause / resume. Title: only exits (via the wrapper) on a second press within 2 s.
+   * Boon pick and game over: ignored (a mandatory choice / no accidental restart).
+   */
+  private handleBack(): void {
+    if (this.screenState === 'playing') {
+      this.paused = !this.paused;
+      return;
+    }
+    if (this.screenState !== 'title') return;
+    const bridge = (window as unknown as { NativeApp?: { exit(): void } }).NativeApp;
+    if (!bridge) return;
+    const now = performance.now();
+    if (now - this.lastTitleBackAt < 2000) {
+      this.lastTitleBackAt = -1e9;
+      bridge.exit();
+      return;
+    }
+    this.lastTitleBackAt = now;
+    if (!this.backToast) {
+      const t = document.createElement('div');
+      t.style.cssText =
+        'position:fixed;left:50%;bottom:12%;transform:translateX(-50%);z-index:70;pointer-events:none;' +
+        'background:rgba(28,26,23,.92);color:#E5E1D8;border:1px solid rgba(229,225,216,.7);padding:8px 14px;' +
+        "font:14px 'Spectral',Georgia,serif;display:none;";
+      t.textContent = 'Press Back again to exit';
+      document.body.appendChild(t);
+      this.backToast = t;
+    }
+    const toast = this.backToast;
+    toast.style.display = 'block';
+    window.setTimeout(() => {
+      toast.style.display = 'none';
+    }, 2000);
+  }
+
   private triggerShake(duration: number, intensity: number): void {
     this.shakeTimer = Math.max(this.shakeTimer, duration);
     this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
@@ -711,6 +767,8 @@ export class Game3D {
 
   private renderFrame(dt: number): void {
     this.renderer.render(this.scene, this.camera);
+    const ri = this.renderer.info.render; // autoReset is on (default): values are the frame just rendered
+    this.diag.sampleRender(performance.now(), ri.calls, ri.triangles);
     const enemyProjections = this.enemies.map((e) => ({
       id: e.id,
       x: e.x,
@@ -782,12 +840,17 @@ export class Game3D {
         self.startGame();
       },
       debug: {
+        haptics: () => getHapticsInfo(),
+        diag: () => ({ visible: self.diag.isVisible, text: self.diag.text }),
         audio: () => soundManager.getDebugInfo(),
         enemies: () => self.enemies.map((e) => ({ id: e.id, kind: e.kind, x: e.x, z: e.z, hp: e.hp, alive: e.alive })),
         spawnEnemy: (kind: EnemyKind, x: number, z: number) => self.debugSpawn(kind, x, z),
         clearEnemies: () => {
           self.clearEntities();
           self.pendingSpawns = [];
+        },
+        setHp: (hp: number) => {
+          self.player.hp = Math.max(1, Math.min(self.player.maxHp, hp));
         },
         holdWave: (on: boolean) => {
           self.debugHoldWave = on;

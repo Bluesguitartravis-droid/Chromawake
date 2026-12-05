@@ -53,6 +53,9 @@ public class MainActivity extends Activity {
     web.addJavascriptInterface(new Object() {
       @JavascriptInterface public void vibrate(int ms, int amplitude) { MainActivity.this.buzz(ms, amplitude); }
     }, "NativeHaptics");
+    web.addJavascriptInterface(new Object() {
+      @JavascriptInterface public void exit() { runOnUiThread(new Runnable() { public void run() { finish(); } }); }
+    }, "NativeApp");
     web.setWebViewClient(new WebViewClient() {
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
         if (!HOST.equals(r.getUrl().getHost())) {
@@ -82,7 +85,7 @@ public class MainActivity extends Activity {
       Vibrator v = null;
       for (int id : InputDevice.getDeviceIds()) {
         InputDevice d = InputDevice.getDevice(id);
-        if (d != null && (d.getSources() & (InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK)) != 0) {
+        if (d != null && isPadSource(d.getSources())) {
           Vibrator dv = d.getVibrator();
           if (dv != null && dv.hasVibrator()) { v = dv; break; }
         }
@@ -134,17 +137,62 @@ public class MainActivity extends Activity {
     return -1;
   }
 
+  // True only for real gamepad sources. NOTE: SOURCE_GAMEPAD includes the generic button-class bit that keyboards
+  // share, so a plain "& != 0" test would match any keyboard; compare against the full mask instead.
+  static boolean isPadSource(int src) {
+    return (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+        || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+        || (src & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
+  }
+
+  // Built-in controls (e.g. Odin) may report Select as KEYCODE_BACK with a keyboard-ish source, so also look at the device.
+  static boolean fromPadDevice(KeyEvent e) {
+    if (isPadSource(e.getSource())) return true;
+    InputDevice d = e.getDevice();
+    if (d == null) return false;
+    int ds = d.getSources();
+    return (ds & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (ds & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+  }
+
+  void sendToPage(final String eventName) {
+    runOnUiThread(new Runnable() { public void run() {
+      if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('" + eventName + "'))", null);
+    } });
+  }
+
+  long backDownAt = 0;
+
   @Override public boolean dispatchKeyEvent(KeyEvent e) {
-    if ((e.getSource() & (InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_DPAD | InputDevice.SOURCE_JOYSTICK)) != 0) {
-      int i = map(e.getKeyCode());
+    int kc = e.getKeyCode();
+    if (kc == KeyEvent.KEYCODE_BACK) {
+      if (fromPadDevice(e)) {
+        // Select reported as BACK by a gamepad device -> diagnostics toggle (index 8), never Back.
+        padSeen = true;
+        btn[8] = e.getAction() == KeyEvent.ACTION_DOWN;
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) sendToPage("chromawake-select");
+        return true;
+      }
+      // Hardware / system Back: short press -> page ("chromawake-back"); never finish() from here.
+      if (e.getAction() == KeyEvent.ACTION_DOWN) {
+        if (e.getRepeatCount() == 0) backDownAt = e.getEventTime();
+      } else if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled() && e.getEventTime() - backDownAt < 600) {
+        sendToPage("chromawake-back");
+      }
+      return true;
+    }
+    if (isPadSource(e.getSource())) {
+      int i = map(kc);
       if (i >= 0) { padSeen = true; btn[i] = e.getAction() == KeyEvent.ACTION_DOWN; }
-      if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
     }
     return super.dispatchKeyEvent(e);
   }
 
+  // Fallback for system back paths that bypass dispatchKeyEvent (minSdk 26: onBackPressed is the right hook).
+  @SuppressWarnings("deprecation")
+  @Override public void onBackPressed() { sendToPage("chromawake-back"); }
+
   @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
-    if ((e.getSource() & InputDevice.SOURCE_JOYSTICK) != 0 && e.getAction() == MotionEvent.ACTION_MOVE) {
+    if ((e.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && e.getAction() == MotionEvent.ACTION_MOVE) {
       padSeen = true;
       ax[0] = e.getAxisValue(MotionEvent.AXIS_X); ax[1] = e.getAxisValue(MotionEvent.AXIS_Y);
       ax[2] = e.getAxisValue(MotionEvent.AXIS_Z); ax[3] = e.getAxisValue(MotionEvent.AXIS_RZ);
