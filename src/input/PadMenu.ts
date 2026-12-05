@@ -1,0 +1,53 @@
+// Gamepad navigation for the DOM menus (title / boon pick / pause / game over).
+// Left stick or D-pad moves focus, A confirms. Menu presses are ignored for a short grace period after
+// an overlay opens so a combat button-mash can't instantly pick a boon.
+import type { GamepadInput } from './GamepadInput';
+
+const GRACE_MS = 280;
+
+export class PadMenu {
+  private activeOverlay: HTMLElement | null = null;
+  private openedAt = 0;
+
+  private static visibleOverlay(): HTMLElement | null {
+    const list = document.querySelectorAll<HTMLElement>('.overlay-backdrop.show');
+    return list.length ? list[list.length - 1] : null;
+  }
+
+  public get isMenuOpen(): boolean {
+    return this.activeOverlay !== null;
+  }
+
+  /** Call every frame after pad.poll(). Returns true if the menu consumed input this frame. */
+  public update(pad: GamepadInput, nowMs: number): boolean {
+    const overlay = PadMenu.visibleOverlay();
+    if (overlay !== this.activeOverlay) {
+      this.activeOverlay = overlay;
+      this.openedAt = nowMs;
+    }
+    if (!overlay) return false;
+    if (nowMs - this.openedAt < GRACE_MS) {
+      pad.clearEdges();
+      return true;
+    }
+
+    const buttons = Array.from(overlay.querySelectorAll<HTMLButtonElement>('button'));
+    if (buttons.length === 0) return true;
+    let idx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+
+    const prev = pad.consume('left') || pad.consume('up');
+    const next = pad.consume('right') || pad.consume('down');
+    if (prev) idx = idx <= 0 ? buttons.length - 1 : idx - 1;
+    else if (next) idx = idx + 1 >= buttons.length ? 0 : idx + 1;
+    if (prev || next) buttons[idx].focus();
+
+    if (pad.consume('a')) {
+      const target = idx >= 0 ? buttons[idx] : overlay.querySelector<HTMLButtonElement>('.cta-btn') ?? buttons[0];
+      target.click();
+    } else if (pad.consume('start') && overlay.id === 'pause-overlay') {
+      document.getElementById('btn-resume')?.click();
+    }
+    pad.clearEdges();
+    return true;
+  }
+}

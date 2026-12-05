@@ -50,6 +50,13 @@ export interface GameHandle {
   pause: () => void;
   resume: () => void;
   startGame?: () => void;
+  /** Test/debug hooks (headless tests, tuning). */
+  debug?: {
+    enemies: () => { id: number; kind: EnemyKind; x: number; z: number; hp: number; alive: boolean }[];
+    spawnEnemy: (kind: EnemyKind, x: number, z: number) => void;
+    clearEnemies: () => void;
+    teleportPlayer: (x: number, z: number) => void;
+  };
 }
 
 declare global {

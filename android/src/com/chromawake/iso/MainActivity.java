@@ -1,7 +1,11 @@
 package com.chromawake.iso;
 
 import android.app.Activity;
+import android.content.Context;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -46,6 +50,9 @@ public class MainActivity extends Activity {
         return sb.toString();
       }
     }, "NativePad");
+    web.addJavascriptInterface(new Object() {
+      @JavascriptInterface public void vibrate(int ms, int amplitude) { MainActivity.this.buzz(ms, amplitude); }
+    }, "NativeHaptics");
     web.setWebViewClient(new WebViewClient() {
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
         if (!HOST.equals(r.getUrl().getHost())) {
@@ -63,6 +70,31 @@ public class MainActivity extends Activity {
     });
     web.loadUrl("https://" + HOST + "/index.html");
     immersive();
+  }
+
+  // Rumble: prefer the attached gamepad's own motors (Odin built-in controls / paired pads), else the device vibrator.
+  @SuppressWarnings("deprecation")
+  void buzz(int ms, int amp) {
+    try {
+      if (ms < 1) return;
+      ms = Math.min(ms, 400);
+      amp = Math.max(1, Math.min(255, amp));
+      Vibrator v = null;
+      for (int id : InputDevice.getDeviceIds()) {
+        InputDevice d = InputDevice.getDevice(id);
+        if (d != null && (d.getSources() & (InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK)) != 0) {
+          Vibrator dv = d.getVibrator();
+          if (dv != null && dv.hasVibrator()) { v = dv; break; }
+        }
+      }
+      if (v == null) v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+      if (v == null || !v.hasVibrator()) return;
+      if (Build.VERSION.SDK_INT >= 26) {
+        v.vibrate(VibrationEffect.createOneShot(ms, v.hasAmplitudeControl() ? amp : VibrationEffect.DEFAULT_AMPLITUDE));
+      } else {
+        v.vibrate(ms);
+      }
+    } catch (Exception ignored) { }
   }
 
   static String mime(String p) {

@@ -3,6 +3,10 @@ import { soundManager } from './audio';
 import { ARENA_HALF_D, ARENA_HALF_W, BOON_POOL, getWaveSpawns, PALETTE, PLAYER_CONFIG } from './constants';
 import { Enemy3D, RopeProjectile3D } from './entities/Enemy3D';
 import { Player3D } from './entities/Player3D';
+import { Rumble } from './haptics';
+import { GamepadInput } from './input/GamepadInput';
+import { PadMenu } from './input/PadMenu';
+import { resolveAim, stickToWorld } from './input/aim';
 import { loadRecords, saveRecords, SaveRecord, setTouchControls } from './platform';
 import { resolveArenaObstacles } from './systems/ArenaPhysics';
 import { DomHud } from './systems/DomHud';
@@ -52,6 +56,8 @@ export class Game3D {
   private camBaseDist = 23.5;
 
   // Input state
+  private pad = new GamepadInput();
+  private padMenu = new PadMenu();
   private keysDown = new Set<string>();
   private keysJustPressed = new Set<string>();
   private raycaster = new THREE.Raycaster();
@@ -113,6 +119,8 @@ export class Game3D {
     const tick = (now: number) => {
       this.rafId = window.requestAnimationFrame(tick);
       this.timer.update(now);
+      this.pad.poll();
+      this.padMenu.update(this.pad, now);
       const dt = Math.min(0.05, Math.max(0.001, this.timer.getDelta()));
       this.stepSimulation(dt);
       this.renderFrame(dt);
@@ -254,7 +262,12 @@ export class Game3D {
     this.spawnNextFromQueue();
   }
 
-  private spawnNextFromQueue(): void {
+  private debugSpawn(kind: EnemyKind, x: number, z: number): void {
+    this.pendingSpawns.unshift(kind);
+    this.spawnNextFromQueue(x, z);
+  }
+
+  private spawnNextFromQueue(forceX?: number, forceZ?: number): void {
     const kind = this.pendingSpawns.shift();
     if (!kind) return;
 
@@ -273,6 +286,10 @@ export class Game3D {
       if (Math.hypot(sx - this.player.x, sz - this.player.z) >= 5.2) break;
     }
 
+    if (forceX !== undefined && forceZ !== undefined) {
+      sx = forceX;
+      sz = forceZ;
+    }
     const waveScale = 1 + (this.wave - 1) * 0.14;
     const enemy = new Enemy3D(this.scene, this.models, kind, sx, sz, waveScale);
 
@@ -300,10 +317,12 @@ export class Game3D {
 
       const outcome = this.player.takeHit(dirX, dirZ);
       if (outcome === 'shield_blocked') {
+        Rumble.shieldBreak();
         this.triggerShake(0.18, 0.35);
         this.hud.spawnFloatingText(this.player.x, this.player.y + 2.5, this.player.z, 'SHIELD BLOCKED!', '#F4A261');
         this.arena.splashPaint(this.player.x, this.player.z, 1.35, PALETTE.GOLD);
       } else if (outcome === 'damaged') {
+        Rumble.hurt();
         this.combo = 0;
         this.comboTimer = 0;
         this.shieldChargeCounter = 0;
@@ -401,7 +420,7 @@ export class Game3D {
       return;
     }
 
-    if (this.consumeJustPressed('KeyP') || this.consumeJustPressed('Escape')) {
+    if (this.consumeJustPressed('KeyP') || this.consumeJustPressed('Escape') || this.pad.consume('start')) {
       this.paused = !this.paused;
     }
     if (this.paused) {
@@ -418,12 +437,15 @@ export class Game3D {
       return;
     }
 
-    const { moveX, moveZ, jumpPressed, dashPressed, strikePressed } = this.readInputs();
+    const { moveX, moveZ, jumpPressed, dashPressed, strikePressed, strikeFromPad } = this.readInputs();
     this.keysJustPressed.clear();
 
     if (jumpPressed) this.player.queueJump();
     if (dashPressed) this.player.tryDash(moveX, moveZ);
-    if (strikePressed) this.player.tryStrike();
+    if (strikePressed) {
+      if (strikeFromPad) this.padStrike();
+      else this.player.tryStrike();
+    }
 
     this.player.update(dt, this.simTime, moveX, moveZ);
 
@@ -518,6 +540,8 @@ export class Game3D {
       }
     }
 
+    if (res.killed) Rumble.kill();
+    else Rumble.hit();
     soundManager.play('hit', 0.88, (Math.random() - 0.5) * 140);
     soundManager.play('paint_splash', 0.72, (Math.random() - 0.5) * 180);
 
@@ -548,6 +572,7 @@ export class Game3D {
       if (distXZ <= PLAYER_CONFIG.radius + 0.35 && distY <= 1.2) {
         const snared = this.player.applySnare(1.1);
         if (snared) {
+          Rumble.snare();
           this.hud.spawnFloatingText(this.player.x, this.player.y + 2.4, this.player.z, 'SNARED!', '#FF9F1C');
         }
         this.scene.remove(r.mesh);
@@ -573,6 +598,7 @@ export class Game3D {
     jumpPressed: boolean;
     dashPressed: boolean;
     strikePressed: boolean;
+    strikeFromPad: boolean;
   } {
     let screenX = 0;
     let screenY = 0;
@@ -589,25 +615,24 @@ export class Game3D {
       this.consumeJustPressed('KeyL');
     let strikePressed = this.consumeJustPressed('KeyJ') || this.consumeJustPressed('KeyZ');
 
-    // Hardware gamepad support
-    try {
-      const pads = navigator.getGamepads?.();
-      const pad = pads?.[0];
-      if (pad) {
-        const ax = pad.axes[0] ?? 0;
-        const ay = pad.axes[1] ?? 0;
-        if (Math.abs(ax) > 0.25) screenX = ax;
-        if (Math.abs(ay) > 0.25) screenY = ay;
-        if (pad.buttons[14]?.pressed) screenX = -1;
-        if (pad.buttons[15]?.pressed) screenX = 1;
-        if (pad.buttons[12]?.pressed) screenY = -1;
-        if (pad.buttons[13]?.pressed) screenY = 1;
-        if (pad.buttons[0]?.pressed) jumpPressed = true;
-        if (pad.buttons[1]?.pressed || pad.buttons[5]?.pressed) dashPressed = true;
-        if (pad.buttons[2]?.pressed || pad.buttons[3]?.pressed) strikePressed = true;
+    // Hardware gamepad support (see input/GamepadInput.ts)
+    let strikeFromPad = false;
+    if (this.pad.connected) {
+      if (this.pad.left.mag > 0) {
+        screenX = this.pad.left.x;
+        screenY = this.pad.left.y;
       }
-    } catch {
-      // Ignore gamepad errors
+      const dp = this.pad.dpadAxis();
+      if (dp.x !== 0 || dp.y !== 0) {
+        screenX = dp.x;
+        screenY = dp.y;
+      }
+      if (this.pad.consume('a')) jumpPressed = true;
+      if (this.pad.consume('b') || this.pad.consume('rb') || this.pad.consume('lt')) dashPressed = true;
+      if (this.pad.isDown('x') || this.pad.isDown('y') || this.pad.isDown('rt')) {
+        strikePressed = true;
+        strikeFromPad = true;
+      }
     }
 
     // Convert isometric screen-relative axes into 3D world XZ
@@ -620,7 +645,19 @@ export class Game3D {
       moveZ /= len;
     }
 
-    return { moveX, moveZ, jumpPressed, dashPressed, strikePressed };
+    return { moveX, moveZ, jumpPressed, dashPressed, strikePressed, strikeFromPad };
+  }
+
+  /** Gamepad strike: aim with right stick, else left stick, else facing; then a mild aim-assist cone. */
+  private padStrike(): void {
+    const stick = this.pad.right.mag > 0 ? this.pad.right : this.pad.left.mag > 0 ? this.pad.left : null;
+    let base = this.player.facingAngle;
+    if (stick) {
+      const w = stickToWorld(stick.x, stick.y);
+      base = Math.atan2(w.x, w.z);
+    }
+    const aim = resolveAim(this.player.x, this.player.z, base, stick !== null, this.enemies);
+    this.player.tryStrike(this.player.x + Math.sin(aim.angle) * 2, this.player.z + Math.cos(aim.angle) * 2);
   }
 
   private triggerShake(duration: number, intensity: number): void {
@@ -742,6 +779,18 @@ export class Game3D {
       },
       startGame() {
         self.startGame();
+      },
+      debug: {
+        enemies: () => self.enemies.map((e) => ({ id: e.id, kind: e.kind, x: e.x, z: e.z, hp: e.hp, alive: e.alive })),
+        spawnEnemy: (kind: EnemyKind, x: number, z: number) => self.debugSpawn(kind, x, z),
+        clearEnemies: () => {
+          self.clearEntities();
+          self.pendingSpawns = [];
+        },
+        teleportPlayer: (x: number, z: number) => {
+          self.player.x = x;
+          self.player.z = z;
+        },
       },
     };
   }
