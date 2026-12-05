@@ -9,6 +9,7 @@ const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? proces
 const ROOT = path.resolve(arg('--root', '.'));
 const OUT = path.resolve(arg('--out', 'evidence'));
 const SKIP_PAD = process.argv.includes('--no-pad');
+const ROOM_ONLY = process.argv.includes('--room-only'); // dev: skip the arena section, run only the test-room checks
 fs.mkdirSync(OUT, { recursive: true });
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.wav': 'audio/wav', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
 const server = http.createServer((q, r) => {
@@ -44,7 +45,7 @@ if (SKIP_PAD) {
   await page.click('#btn-start'); await sleep(3000);
   await page.keyboard.down('ArrowRight'); await sleep(1500); await page.keyboard.up('ArrowRight'); await sleep(5000);
   await page.screenshot({ path: `${OUT}/play.png` });
-} else {
+} else if (!ROOM_ONLY) {
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const st = () => page.evaluate(() => window.game.state);
   // Android Back on the title: first press only toasts, second within 2 s exits via the wrapper bridge.
@@ -255,6 +256,158 @@ if (SKIP_PAD) {
   check('D-pad moves focus onto a boon card', /boon-card/.test(focused), focused);
   await press(0, 450); await sleep(900);
   check('pad A picks boon and resumes play', (await st()).screen === 'playing', (await st()).screen);
+}
+
+if (!SKIP_PAD) {
+  // ---- Platforming test room ----
+  const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
+  const R = () => page.evaluate(() => window.game.debug.room());
+  await page.evaluate(() => { window.game.debug.clearDashAim(); window.game.debug.loadTestRoom(); window.game.debug.setHp(5); }); await sleep(2500);
+  const r0 = await R();
+  check('room: loadTestRoom enters test room at spawn on ground', r0.mode === 'testroom' && r0.grounded && r0.y === 0 && Math.abs(r0.x + 22) < 0.5, JSON.stringify({ m: r0.mode, x: r0.x, y: r0.y, g: r0.grounded }));
+  check('room: two platform enemies spawned on raised ledges', r0.enemies.length === 2 && r0.enemies.every((e) => e.baseY === 1.2 && e.confine), JSON.stringify(r0.enemies.map((e) => e.baseY)));
+  // Room overview: pull the camera back temporarily.
+  await page.evaluate(() => { window.game.debug.setCamDist(58); window.game.debug.teleportPlayer(1.5, -3); }); await sleep(2500);
+  await page.screenshot({ path: `${OUT}/testroom_overview.png` });
+  await page.evaluate(() => window.game.debug.setCamDist(null));
+  // Draw calls in the room (sampled right after render) at the spawn view.
+  await page.evaluate(() => window.game.debug.teleportPlayer(-22, 0)); await sleep(1500);
+  const rc = await page.evaluate(() => window.game.debug.render());
+  check('room: draw calls stay low', rc.calls > 0 && rc.calls <= 80, JSON.stringify(rc));
+
+  // Real-time charge indicator over the gap.
+  await page.evaluate(() => { window.game.debug.teleportPlayer(-8.6, 4); window.game.debug.setDashAim(1, 0); }); await sleep(1500);
+  await page.evaluate(() => window.game.debug.setCamDist(34));
+  await page.keyboard.down('ShiftLeft'); await sleep(3000);
+  await page.screenshot({ path: `${OUT}/testroom_gap_charge.png` });
+  await page.keyboard.up('ShiftLeft'); await sleep(2500);
+  await page.evaluate(() => window.game.debug.setCamDist(null));
+
+  // Deterministic traversal runs: synthetic keys + game.sim() in one JS task.
+  const roomRun = (opts) => page.evaluate((o) => {
+    const g = window.game; const d = g.debug; d.setHp(5); g.sim(0.6);
+    d.teleportPlayer(o.x, o.z); g.sim(0.1);
+    const key = (t, code) => window.dispatchEvent(new KeyboardEvent(t, { code }));
+    const out = { trace: [] };
+    out.pitBefore = d.room().pitFalls; out.hpBefore = d.room().hp;
+    if (o.dashHold !== undefined) {
+      d.setDashAim(o.ax ?? 1, o.az ?? 0); g.sim(0.05);
+      key('keydown', 'ShiftLeft'); g.sim(o.dashHold); out.planned = d.dash().chargeDistance ?? null; key('keyup', 'ShiftLeft');
+    }
+    if (o.walk) { for (const c of o.walk) key('keydown', c); }
+    const steps = Math.round((o.t ?? 1.5) * 60);
+    for (let i = 0; i < steps; i++) {
+      g.sim(1 / 60); const r = d.room();
+      if (i % 3 === 0) out.trace.push([+r.x.toFixed(2), +r.y.toFixed(2)]);
+      out.minY = Math.min(out.minY ?? 99, r.y);
+      if (r.pitFalls > out.pitBefore && out.respawn === undefined) out.respawn = { ...r };
+    }
+    if (o.walk) { for (const c of o.walk) key('keyup', c); }
+    d.clearDashAim(); g.sim(0.05);
+    out.end = d.room(); out.dash = d.dash();
+    return out;
+  }, opts);
+  const hi = await roomRun({ x: -8.6, z: 4, dashHold: 0.8, t: 1.5 });
+  check('room: full-charge dash clears the gap', hi.end.x > 0.3 && hi.end.y === 0 && hi.end.grounded && hi.end.pitFalls === hi.pitBefore, `end x ${hi.end.x.toFixed(2)} y ${hi.end.y} planned ${hi.dash.lastPlanned}`);
+  const lo = await roomRun({ x: -8.6, z: 4, dashHold: 0.375, t: 2.0 });
+  check('room: low-charge dash falls short into the pit', lo.respawn !== undefined && lo.dash.lastPlanned < 8.0, `planned ${lo.dash.lastPlanned} minY ${lo.minY.toFixed(2)} pit ${lo.pitBefore}->${lo.end.pitFalls}`);
+  check('room: pit fall = small damage, respawn on last safe ground, brief i-frames',
+    lo.respawn && lo.respawn.hp === lo.hpBefore - 1 && lo.respawn.y === 0 && lo.respawn.x < -8 && lo.respawn.invuln > 0.8 && lo.end.grounded,
+    JSON.stringify(lo.respawn && { hp: `${lo.hpBefore}->${lo.respawn.hp}`, x: lo.respawn.x.toFixed(2), y: lo.respawn.y, inv: lo.respawn.invuln.toFixed(2) }));
+  // Threshold window: from 0.6 u behind the edge the gap needs ~82% charge (frac = (hold-0.15)/0.45).
+  const c90 = await roomRun({ x: -8.6, z: 4, dashHold: 0.55, t: 1.5 });
+  const c74 = await roomRun({ x: -8.6, z: 4, dashHold: 0.4833, t: 2.0 });
+  check('room: gap threshold sits in the 75-90% charge window (~89% clears, ~74% falls)', c90.end.x > 0 && c90.end.pitFalls === c90.pitBefore && c74.respawn !== undefined,
+    `89%: planned ${c90.dash.lastPlanned} end x ${c90.end.x.toFixed(2)}; 74%: planned ${c74.dash.lastPlanned} pit ${c74.respawn !== undefined}`);
+  const walkWall = await roomRun({ x: -19.5, z: -2.5, walk: ['KeyD', 'KeyS'], t: 1.5 });
+  check('room: walking into a raised step is blocked', walkWall.end.y === 0 && walkWall.end.x < -17 && walkWall.end.x > -18, `x ${walkWall.end.x.toFixed(2)} y ${walkWall.end.y}`);
+  const up = await roomRun({ x: -19.5, z: -2.5, dashHold: 0.1, t: 1.0 });
+  check('room: tap dash climbs one step onto the ledge', Math.abs(up.end.y - 1.2) < 1e-6 && up.end.grounded && up.end.x > -17, `x ${up.end.x.toFixed(2)} y ${up.end.y}`);
+  const up2 = await roomRun({ x: -24, z: -6.5, dashHold: 0.8, t: 1.2 });
+  check('room: a dash cannot climb two levels from the floor', up2.end.y < 2.4 - 1e-6, `x ${up2.end.x.toFixed(2)} y ${up2.end.y}`);
+  const drop = await roomRun({ x: -14, z: -2.2, walk: ['KeyS', 'KeyA'], t: 0.8 }); // world +z: off the step's front edge
+  check('room: walking off a ledge falls with gravity to the floor below', drop.end.y === 0 && drop.end.grounded && drop.end.z > -0.5 && drop.trace.some(([, y]) => y > 0.05 && y < 1.15) && drop.end.pitFalls === drop.pitBefore, `end (${drop.end.x.toFixed(2)},${drop.end.z.toFixed(2)}) trace y ${JSON.stringify(drop.trace.map((t) => t[1]))}`);
+  const walkPit = await roomRun({ x: -9.5, z: 4, walk: ['KeyD', 'KeyS'], t: 1.2 });
+  check('room: walking off into the pit respawns on safe ground', walkPit.respawn !== undefined && walkPit.respawn.x < -8 && walkPit.respawn.y === 0, `minY ${walkPit.minY.toFixed(2)} respawn ${JSON.stringify(walkPit.respawn && [walkPit.respawn.x, walkPit.respawn.y])} pit ${walkPit.pitBefore}->${walkPit.end.pitFalls} trace ${JSON.stringify(walkPit.trace)}`);
+
+  // Camera dead-zone follow across the room keeps the iso angles.
+  const cam = await page.evaluate(() => {
+    const g = window.game; const d = g.debug;
+    d.teleportPlayer(-22, 0); g.sim(3);
+    const c0 = d.camera();
+    d.teleportPlayer(-21, 0.5); g.sim(1); const cSmall = d.camera(); // inside dead zone
+    d.teleportPlayer(18, 4); g.sim(4); const c1 = d.camera(); const p = d.room();
+    return { c0, cSmall, c1, p: { x: p.x, z: p.z } };
+  });
+  const offX = cam.c1.pos.x - cam.c1.target.x, offZ = cam.c1.pos.z - cam.c1.target.z, offY = cam.c1.pos.y - cam.c1.target.y;
+  const yaw = Math.atan2(offX, offZ) * 180 / Math.PI;
+  check('room: camera follows the player (dead-zone) across the room', Math.abs(cam.cSmall.target.x - cam.c0.target.x) < 0.01 && Math.hypot(cam.c1.target.x - cam.p.x, cam.c1.target.z - cam.p.z) < 3.8 && cam.c1.target.x - cam.c0.target.x > 30,
+    `t0 x ${cam.c0.target.x.toFixed(1)} small ${cam.cSmall.target.x.toFixed(2)} t1 (${cam.c1.target.x.toFixed(1)},${cam.c1.target.z.toFixed(1)}) player (${cam.p.x},${cam.p.z})`);
+  check('room: camera keeps the fixed iso angle (yaw 45, FOV 34)', Math.abs(yaw - 45) < 0.5 && cam.c1.fov === 34 && offY > 0, `yaw ${yaw.toFixed(2)} fov ${cam.c1.fov}`);
+
+  // Enemies chase but never leave their platforms.
+  const conf = await page.evaluate(() => {
+    const g = window.game; const d = g.debug; let worst = 0; let seen = 0;
+    d.teleportPlayer(14.5, 4.5);
+    for (let i = 0; i < 600; i++) {
+      if (i % 30 === 0) d.setHp(5);
+      if (i === 300) d.teleportPlayer(20, 1);
+      g.sim(1 / 60);
+      for (const e of d.room().enemies) {
+        if (!e.confine) continue; seen++;
+        const c = e.confine;
+        worst = Math.max(worst, c.minX - e.x, e.x - c.maxX, c.minZ - e.z, e.z - c.maxZ);
+      }
+    }
+    return { worst, seen, en: d.room().enemies.map((e) => [e.x.toFixed(1), e.z.toFixed(1)]), screen: g.state.screen };
+  });
+  check('room: enemies stay on their platforms (never walk off ledges)', conf.seen > 600 && conf.worst <= 0, JSON.stringify(conf));
+
+  // Mid-fall drop shadow: hop off the front (+z, camera-facing) edge of the 1.2 step, freeze airborne over the floor, screenshot.
+  await page.evaluate(() => {
+    const g = window.game; const d = g.debug; d.setHp(5);
+    d.teleportPlayer(-14, -2.2); g.sim(0.3); // on the step (1.2), near its front edge
+    const key = (t, code) => window.dispatchEvent(new KeyboardEvent(t, { code }));
+    key('keydown', 'KeyS'); key('keydown', 'KeyA'); // world +z
+    key('keydown', 'Space'); g.sim(1 / 60); key('keyup', 'Space');
+    let seenPeak = false;
+    for (let i = 0; i < 120; i++) {
+      g.sim(1 / 60); const r = d.room();
+      if (r.vy < 0) seenPeak = true;
+      if (seenPeak && r.groundY === 0 && r.y > 1.0 && r.y < 1.8 && r.z > 0) break;
+    }
+    key('keyup', 'KeyS'); key('keyup', 'KeyA');
+    d.freeze(true);
+  });
+  const midFall = await R();
+  await sleep(1500);
+  await page.screenshot({ path: `${OUT}/testroom_midfall_shadow.png` });
+  await page.evaluate(() => window.game.debug.freeze(false)); await sleep(1500);
+  check('room: mid-fall capture is airborne over lower ground', !midFall.grounded && midFall.y > 0.8 && midFall.groundY === 0, `y ${midFall.y.toFixed(2)} ground ${midFall.groundY}`);
+
+  // Pause menu "LEAVE TEST ROOM" -> title; title D-pad reaches TEST ROOM; A loads it; ENTER HARBOR still starts the arena.
+  await page.evaluate(() => window.game.debug.setHp(5));
+  await press(9, 200); await sleep(800);
+  const leaveVisible = await page.evaluate(() => getComputedStyle(document.getElementById('btn-leave-room')).display !== 'none');
+  let focusLeave = '';
+  for (let i = 0; i < 3 && focusLeave !== 'btn-leave-room'; i++) { await press(13, 200); await sleep(300); focusLeave = await page.evaluate(() => document.activeElement?.id); }
+  await press(0, 300); await sleep(1200);
+  const afterLeave = await page.evaluate(() => ({ s: window.game.state.screen, m: window.game.debug.room().mode }));
+  check('room: pause menu LEAVE TEST ROOM returns to title (arena restored)', leaveVisible && focusLeave === 'btn-leave-room' && afterLeave.s === 'title' && afterLeave.m === 'arena', JSON.stringify({ leaveVisible, focusLeave, afterLeave }));
+  await sleep(500);
+  let fid = '';
+  for (let i = 0; i < 3 && fid !== 'btn-testroom'; i++) { await press(13, 200); await sleep(300); fid = await page.evaluate(() => document.activeElement?.id); }
+  await page.screenshot({ path: `${OUT}/testroom_title_button.png` });
+  await press(0, 300); await sleep(1500);
+  const viaTitle = await page.evaluate(() => ({ s: window.game.state.screen, m: window.game.debug.room().mode }));
+  check('room: title TEST ROOM option is pad-selectable and loads the room', fid === 'btn-testroom' && viaTitle.s === 'playing' && viaTitle.m === 'testroom', JSON.stringify({ fid, viaTitle }));
+  await page.evaluate(() => window.game.debug.leaveTestRoom()); await sleep(800);
+  await page.evaluate(() => window.game.startGame()); await sleep(1500);
+  await page.evaluate(() => { window.game.debug.holdWave(true); window.game.debug.clearEnemies(); window.game.debug.teleportPlayer(0, 0); window.game.debug.spawnEnemy('ash_porter', 4, 3); window.game.debug.spawnEnemy('ash_porter', -4, -3); }); await sleep(1500);
+  const arenaCalls = await page.evaluate(() => window.game.debug.render());
+  console.log(`INFO  draw calls: test room ${JSON.stringify(rc)} vs arena (2 enemies) ${JSON.stringify(arenaCalls)}`);
+  const arenaBack = await page.evaluate(() => { const r = window.game.debug.room(); return { s: window.game.state.screen, m: r.mode, y: r.y, g: r.groundY }; });
+  check('room: arena game still starts normally after the test room', arenaBack.s === 'playing' && arenaBack.m === 'arena' && arenaBack.g === 0, JSON.stringify(arenaBack));
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();

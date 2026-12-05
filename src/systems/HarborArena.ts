@@ -399,6 +399,9 @@ export class HarborArena {
     this.paintParticles = [];
   }
 
+  /** How tightly the sun/shadow frustum tracks the focus point: 0.5 in the arena, 1.0 in the larger test room. */
+  public lightFollow = 0.5;
+
   public update(dt: number, timeSec: number, targetVibrancy: number, focusX: number, focusZ: number): void {
     const rate = targetVibrancy > this.vibrancy ? 3.0 : 1.05;
     this.vibrancy = THREE.MathUtils.lerp(this.vibrancy, targetVibrancy, Math.min(1, dt * rate));
@@ -434,8 +437,9 @@ export class HarborArena {
     this.waterTex.offset.y = (timeSec * 0.012) % 1;
 
     // Follow player slightly with sun shadow frustum so shadows stay crisp across the pier
-    this.sunLight.target.position.set(focusX * 0.5, 0, focusZ * 0.5);
-    this.sunLight.position.set(focusX * 0.5 + 14, 24, focusZ * 0.5 + 10);
+    const lf = this.lightFollow;
+    this.sunLight.target.position.set(focusX * lf, 0, focusZ * lf);
+    this.sunLight.position.set(focusX * lf + 14, 24, focusZ * lf + 10);
 
     // Paint decals saturate with vibrancy
     const decalVis = 0.68 + this.vibrancy * 0.32;

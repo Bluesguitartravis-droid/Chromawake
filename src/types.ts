@@ -83,6 +83,17 @@ export interface GameHandle {
     holdWave: (on: boolean) => void;
     setHp: (hp: number) => void;
     teleportPlayer: (x: number, z: number) => void;
+    loadTestRoom: () => void;
+    freeze: (on: boolean) => void;
+    setCamDist: (d: number | null) => void;
+    leaveTestRoom: () => void;
+    room: () => TestRoomDebug;
+    camera: () => {
+      target: { x: number; y: number; z: number };
+      pos: { x: number; y: number; z: number };
+      fov: number;
+    };
+    render: () => { calls: number; triangles: number };
   };
 }
 
@@ -112,4 +123,25 @@ declare global {
       };
     };
   }
+}
+
+export interface TestRoomDebug {
+  mode: 'arena' | 'testroom';
+  x: number;
+  y: number;
+  z: number;
+  vy: number;
+  grounded: boolean;
+  groundY: number | null;
+  lastSafe: { x: number; y: number; z: number };
+  pitFalls: number;
+  hp: number;
+  invuln: number;
+  enemies: {
+    id: number;
+    x: number;
+    z: number;
+    baseY: number;
+    confine: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
+  }[];
 }

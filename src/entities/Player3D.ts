@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { soundManager } from '../audio';
 import { ARENA_HALF_D, ARENA_HALF_W, DASH_CONFIG, DASH_MAX_DISTANCE, PALETTE, PLAYER_CONFIG } from '../constants';
 import type { DashDebug } from '../types';
-import { resolveArenaObstacles } from '../systems/ArenaPhysics';
+import { ARENA_WORLD, DASH_STEP_UP, PlayerWorld, probeDash, WALK_STEP_UP } from '../systems/World';
 import { ModelLibrary } from '../systems/ModelLibrary';
 
 export interface PlayerBoons {
@@ -63,6 +63,11 @@ export class Player3D {
   public hp = PLAYER_CONFIG.maxHp;
   public maxHp = PLAYER_CONFIG.maxHp;
 
+  /** Collision world (flat arena by default; block world in the platforming test room). */
+  public world: PlayerWorld = ARENA_WORLD;
+  /** Last grounded, non-dashing position (pit respawn point in the test room). */
+  public lastSafe = { x: 0, y: 0, z: 0 };
+  public grounded = true;
   public isDashing = false;
   public isAttacking = false;
   public invulnTimer = 0;
@@ -89,6 +94,9 @@ export class Player3D {
   private aimHead!: THREE.Mesh;
   private aimRing!: THREE.Mesh;
   private aimMat!: THREE.MeshBasicMaterial;
+  private aimRingMat!: THREE.MeshBasicMaterial;
+  private aimDrop!: THREE.Mesh;
+  public lastProbe: { dist: number; endY: number; landY: number | null; blocked: boolean } | null = null;
 
   private dashTimer = 0;
   private dashCooldownTimer = 0;
@@ -233,6 +241,21 @@ export class Player3D {
     this.scene.add(this.group);
   }
 
+  /** Place the player standing at (x, y, z) with no momentum and no dash in flight (pit respawn / debug teleport). */
+  public respawnAt(x: number, y: number, z: number): void {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.cancelDashCharge();
+    this.isDashing = false;
+    this.dashRemaining = 0;
+    this.grounded = true;
+    this.lastSafe = { x, y, z };
+  }
+
   public reset(x = 0, z = 0): void {
     this.x = x;
     this.y = 0;
@@ -269,6 +292,8 @@ export class Player3D {
     this.cancelDashCharge();
     this.isDashing = false;
     this.dashRemaining = 0;
+    this.grounded = true;
+    this.lastSafe = { x, y: 0, z };
     this.clearGhosts();
     this.shieldGroup.visible = false;
     this.snareGroup.visible = false;
@@ -470,8 +495,22 @@ export class Player3D {
     this.aimHead = new THREE.Mesh(head, this.aimMat);
     const ringGeo = new THREE.RingGeometry(0.5, 0.68, 24);
     ringGeo.rotateX(-Math.PI / 2);
-    this.aimRing = new THREE.Mesh(ringGeo, this.aimMat);
-    this.aimGroup.add(this.aimShaft, this.aimHead, this.aimRing);
+    this.aimRingMat = new THREE.MeshBasicMaterial({
+      color: PALETTE.CYAN,
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false,
+      depthTest: false, // landing marker stays readable even when the landing surface is behind a ledge
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    this.aimRing = new THREE.Mesh(ringGeo, this.aimRingMat);
+    this.aimRing.renderOrder = 4;
+    const dropGeo = new THREE.PlaneGeometry(0.1, 1);
+    dropGeo.translate(0, 0.5, 0);
+    this.aimDrop = new THREE.Mesh(dropGeo, this.aimRingMat);
+    this.aimDrop.visible = false;
+    this.aimGroup.add(this.aimShaft, this.aimHead, this.aimRing, this.aimDrop);
     this.aimGroup.position.y = 0.07;
     this.aimGroup.visible = false;
     this.aimGroup.renderOrder = 3;
@@ -495,17 +534,32 @@ export class Player3D {
     const frac = this.chargeFrac;
     const ax = this.hasDashAim ? this.dashAimX : Math.sin(this.facingAngle);
     const az = this.hasDashAim ? this.dashAimZ : Math.cos(this.facingAngle);
-    const len = Math.max(0.6, Math.min(this.dashDistanceFor(frac), this.distToArenaEdge(ax, az)));
+    // Probe the dash through the world: stops at walls/pillars, climbs one step, shows where we land (or a pit).
+    const probe = probeDash(this.world, this.x, this.y, this.z, ax, az, this.dashDistanceFor(frac), PLAYER_CONFIG.radius);
+    this.lastProbe = probe;
+    const len = Math.max(0.6, Math.min(probe.dist, this.distToArenaEdge(ax, az)));
     const headLen = 0.9;
     const shaftLen = Math.max(0.05, len - headLen);
     this.aimGroup.visible = true;
-    this.aimGroup.position.set(this.x, 0.07, this.z);
+    this.aimGroup.position.set(this.x, this.y + 0.07, this.z);
+    // Landing marker: ring sits on the surface the hero will land on; a drop line shows the fall.
+    const endRel = probe.endY - this.y;
+    const landRel = (probe.landY ?? probe.endY - 6) - this.y;
+    this.aimRing.position.y = landRel;
+    this.aimHead.position.y = endRel;
+    const fall = endRel - landRel;
+    this.aimDrop.visible = fall > 0.15;
+    this.aimDrop.position.set(0, landRel, len);
+    this.aimDrop.scale.set(1, Math.max(0.01, fall), 1);
+    this.aimRingMat.color.setHex(probe.landY === null ? PALETTE.INK : PALETTE.CYAN);
+    this.aimRingMat.opacity = probe.landY === null ? 0.75 : 0.55 + 0.35 * frac;
     this.aimGroup.rotation.y = Math.atan2(ax, az);
     this.aimShaft.scale.set(1 + frac * 0.8, 1, shaftLen);
     this.aimHead.position.z = shaftLen;
     this.aimHead.scale.set(1 + frac * 0.6, 1, 1);
     this.aimRing.position.z = len;
     this.aimRing.scale.setScalar(0.7 + frac * 0.6);
+    this.aimShaft.position.y = 0;
     const full = frac >= 1;
     const pulse = full ? 0.5 + 0.5 * Math.sin(timeSec * 22) : 0;
     this.aimMat.opacity = 0.32 + frac * 0.4 + pulse * 0.25;
@@ -624,8 +678,9 @@ export class Player3D {
 
   public update(dt: number, timeSec: number, moveX: number, moveZ: number): void {
     // Grounded & coyote check
-    if (this.y <= 0) {
-      this.y = 0;
+    const g0 = this.world.groundAt(this.x, this.z, this.y, WALK_STEP_UP);
+    if (g0 !== null && this.y <= g0 + 1e-3) {
+      this.y = g0;
       if (this.vy < 0) this.vy = 0;
       this.coyoteTimer = 0.1;
     } else {
@@ -704,19 +759,29 @@ export class Player3D {
       this.vy -= PLAYER_CONFIG.gravity * dt;
     }
 
+    const prevY = this.y;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     this.z += this.vz * dt;
 
-    if (this.y < 0) {
-      this.y = 0;
-      this.vy = 0;
-    }
-
+    // Lateral collision at the height we were at; a dash may climb one step, walking climbs nothing.
+    const stepUp = this.isDashing ? DASH_STEP_UP : WALK_STEP_UP;
     const xz = { x: this.x, z: this.z };
-    resolveArenaObstacles(xz, PLAYER_CONFIG.radius);
+    this.world.resolveLateral(xz, PLAYER_CONFIG.radius, prevY, stepUp);
     this.x = xz.x;
     this.z = xz.z;
+
+    const ground = this.world.groundAt(this.x, this.z, prevY, stepUp);
+    if (ground !== null && this.y < ground) {
+      this.y = ground; // land (or snap up a single step at the end of a dash-up)
+      if (this.vy < 0 || this.isDashing) this.vy = 0;
+    }
+    this.grounded = ground !== null && this.y <= ground + 1e-3;
+    if (this.grounded && !this.isDashing && !dashEnding) {
+      this.lastSafe.x = this.x;
+      this.lastSafe.y = this.y;
+      this.lastSafe.z = this.z;
+    }
 
     if (dashEnding) {
       this.isDashing = false;
@@ -900,8 +965,19 @@ export class Player3D {
   private syncTransform(): void {
     this.group.position.set(this.x, this.y, this.z);
     this.group.rotation.y = this.facingAngle;
-    this.shadowDisc.position.set(this.x, 0.03, this.z);
-    const s = Math.max(0.45, 1 - this.y * 0.14);
-    this.shadowDisc.scale.setScalar(s);
+    // Blob shadow projected onto whatever surface is below (hidden over a pit).
+    const below = this.world.groundAt(this.x, this.z, this.y, WALK_STEP_UP);
+    this.shadowDisc.visible = below !== null;
+    const h = below === null ? 0 : Math.max(0, this.y - below);
+    this.shadowDisc.position.set(this.x, (below ?? 0) + 0.03, this.z);
+    const mat = this.shadowDisc.material as THREE.MeshBasicMaterial;
+    if (this.world.kind === 'blocks') {
+      // Platforming needs a strong read of where you will land: dark, only gently shrinking with height.
+      mat.opacity = Math.max(0.5, 0.78 - h * 0.06);
+      this.shadowDisc.scale.setScalar(Math.max(0.62, 1.05 - h * 0.09));
+    } else {
+      mat.opacity = 0.36;
+      this.shadowDisc.scale.setScalar(Math.max(0.45, 1 - h * 0.14));
+    }
   }
 }

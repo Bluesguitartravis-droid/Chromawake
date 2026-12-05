@@ -13,6 +13,8 @@ import { resolveArenaObstacles } from './systems/ArenaPhysics';
 import { DomHud } from './systems/DomHud';
 import { HarborArena } from './systems/HarborArena';
 import { ModelLibrary } from './systems/ModelLibrary';
+import { TEST_ROOM_ENEMIES, TEST_ROOM_PIT_Y, TEST_ROOM_SPAWN, TestRoom } from './systems/TestRoom';
+import { ARENA_WORLD } from './systems/World';
 import { EnemyKind, GameStateSnapshot, ScreenState } from './types';
 
 const INV_SQRT2 = Math.SQRT1_2;
@@ -52,6 +54,14 @@ export class Game3D {
   private simTime = 0;
   private waveTransitionDelay = 0;
   private debugHoldWave = false;
+  /** 'arena' = the wave game; 'testroom' = platforming sandbox (no waves/boons, pits, dead-zone camera). */
+  private mode: 'arena' | 'testroom' = 'arena';
+  private testRoom: TestRoom | null = null;
+  private pitFalls = 0;
+  /** Debug: stop simulation in the rAF loop (rendering continues) so tests can screenshot exact sim states. */
+  private debugFreeze = false;
+  private camDistOverride: number | null = null;
+  private roomRespawnTimer = 0;
 
   // Camera smoothing state
   private camTarget = new THREE.Vector3(0, 0.85, 0);
@@ -94,6 +104,10 @@ export class Game3D {
 
     this.arena = new HarborArena(this.scene, this.models);
     this.player = new Player3D(this.scene, this.models);
+    document.getElementById('btn-testroom')?.addEventListener('click', () => {
+      if (this.screenState === 'title') this.loadTestRoom();
+    });
+    document.getElementById('btn-leave-room')?.addEventListener('click', () => this.leaveTestRoom());
 
     this.hud = new DomHud({
       onStart: () => this.startGame(),
@@ -142,7 +156,7 @@ export class Game3D {
         audio: soundManager.getDebugInfo(),
       }));
       const dt = Math.min(0.05, Math.max(0.001, this.timer.getDelta()));
-      this.stepSimulation(dt);
+      if (!this.debugFreeze) this.stepSimulation(dt);
       this.renderFrame(dt);
     };
     this.rafId = window.requestAnimationFrame(tick);
@@ -243,7 +257,141 @@ export class Game3D {
     this.beginWave(1);
   }
 
+  // ---------------------------------------------------------------- test room
+  public loadTestRoom(): void {
+    soundManager.unlock();
+    soundManager.play('ui_click', 0.85);
+    if (!this.testRoom) this.testRoom = new TestRoom(this.scene, this.models);
+    this.clearEntities();
+    this.arena.clearPaint();
+    this.hud.clearWorldFx();
+    this.hud.hideBoons();
+    this.mode = 'testroom';
+    this.arena.group.visible = false;
+    this.arena.lightFollow = 1;
+    this.testRoom.group.visible = true;
+    this.player.reset(TEST_ROOM_SPAWN.x, TEST_ROOM_SPAWN.z);
+    this.player.world = this.testRoom.world;
+    this.player.lastSafe = { x: TEST_ROOM_SPAWN.x, y: 0, z: TEST_ROOM_SPAWN.z };
+    this.player.facingAngle = Math.PI * 0.5;
+    this.score = 0;
+    this.wave = 1;
+    this.combo = 0;
+    this.maxCombo = 0;
+    this.comboTimer = 0;
+    this.comboDecayMult = 1;
+    this.shieldChargeCounter = 0;
+    this.splashBurstEnabled = false;
+    this.pitFalls = 0;
+    this.roomRespawnTimer = 0;
+    this.paused = false;
+    this.screenState = 'playing';
+    this.camTarget.set(this.player.x, 0.8, this.player.z);
+    const leave = document.getElementById('btn-leave-room');
+    if (leave) leave.style.display = '';
+    setTouchControls(true);
+    this.spawnRoomEnemies();
+  }
+
+  public leaveTestRoom(): void {
+    if (this.mode !== 'testroom') return;
+    soundManager.play('ui_click', 0.85);
+    this.unloadTestRoom();
+    this.paused = false;
+    this.screenState = 'title';
+    setTouchControls(false);
+  }
+
+  private unloadTestRoom(): void {
+    this.clearEntities();
+    this.mode = 'arena';
+    if (this.testRoom) this.testRoom.group.visible = false;
+    this.arena.group.visible = true;
+    this.arena.lightFollow = 0.5;
+    this.player.world = ARENA_WORLD;
+    this.player.reset(0, 0);
+    const leave = document.getElementById('btn-leave-room');
+    if (leave) leave.style.display = 'none';
+  }
+
+  private spawnRoomEnemies(): void {
+    const room = this.testRoom;
+    if (!room) return;
+    for (const def of TEST_ROOM_ENEMIES) {
+      const b = room.blockByName(def.block);
+      this.debugSpawn(def.kind, def.x, def.z);
+      const e = this.enemies[this.enemies.length - 1];
+      e.baseY = b.top;
+      e.confine = { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ };
+    }
+  }
+
+  /** Pit fall: small damage, respawn at last safe ground (nudged inward), brief i-frames. */
+  private handlePitFall(): void {
+    const room = this.testRoom;
+    if (!room) return;
+    this.pitFalls += 1;
+    const p = this.player;
+    p.cancelDashCharge();
+    p.hp = Math.max(1, p.hp - 1);
+    let { x, y, z } = p.lastSafe;
+    let blk = room.world.blockAt(x, z, y + 0.01);
+    if (!blk) {
+      // lastSafe is not on solid ground (e.g. a debug teleport over a pit): fall back to the room spawn.
+      x = TEST_ROOM_SPAWN.x;
+      z = TEST_ROOM_SPAWN.z;
+      y = 0;
+      blk = room.world.blockAt(x, z, 0.01);
+    }
+    if (blk) {
+      const m = 0.9;
+      x = Math.min(blk.maxX - m, Math.max(blk.minX + m, x));
+      z = Math.min(blk.maxZ - m, Math.max(blk.minZ + m, z));
+      y = blk.top;
+    }
+    p.respawnAt(x, y, z);
+    p.invulnTimer = Math.max(p.invulnTimer, 1.0);
+    this.combo = 0;
+    this.comboTimer = 0;
+    Rumble.hurt();
+    this.triggerShake(0.2, 0.4);
+    this.hud.spawnFloatingText(x, y + 2.4, z, 'PIT  -1', '#E63946');
+  }
+
+  private updateTestRoomCamera(dt: number): void {
+    // Dead-zone follow: the camera target only moves once the player leaves a box around it, then eases.
+    const DEAD_X = 3.0;
+    const DEAD_Z = 2.2;
+    const p = this.player;
+    let gx = this.camTarget.x;
+    let gz = this.camTarget.z;
+    // dead zone in screen-aligned axes (iso yaw 45 deg): u = screen-right, v = screen-depth
+    const dx = p.x - gx;
+    const dz = p.z - gz;
+    const u = (dx - dz) * Math.SQRT1_2;
+    const v = (dx + dz) * Math.SQRT1_2;
+    let cu = 0;
+    let cv = 0;
+    if (u > DEAD_X) cu = u - DEAD_X;
+    else if (u < -DEAD_X) cu = u + DEAD_X;
+    if (v > DEAD_Z) cv = v - DEAD_Z;
+    else if (v < -DEAD_Z) cv = v + DEAD_Z;
+    gx += (cu + cv) * Math.SQRT1_2;
+    gz += (cv - cu) * Math.SQRT1_2;
+    const lerpAmt = Math.min(1, dt * 6);
+    this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, gx, lerpAmt);
+    this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, gz, lerpAmt);
+    const ground = p.world.groundAt(p.x, p.z, p.y, 0.05);
+    const gy = (ground !== null && ground > -1 ? ground : p.lastSafe.y) + 0.8;
+    this.camTarget.y = THREE.MathUtils.lerp(this.camTarget.y, gy, Math.min(1, dt * 3));
+  }
+
   public restartRun(): void {
+    if (this.mode === 'testroom') {
+      this.hud.hideBoons();
+      this.loadTestRoom();
+      return;
+    }
     soundManager.unlock();
     soundManager.play('ui_click', 0.85);
     this.clearEntities();
@@ -483,6 +631,7 @@ export class Game3D {
     }
 
     this.player.update(dt, this.simTime, moveX, moveZ);
+    if (this.mode === 'testroom' && this.player.y < TEST_ROOM_PIT_Y) this.handlePitFall();
 
     if (this.combo > 0) {
       this.comboTimer -= dt;
@@ -495,7 +644,7 @@ export class Game3D {
     const targetVibrancy = this.getTargetVibrancy();
     this.arena.update(dt, this.simTime, targetVibrancy, this.player.x, this.player.z);
 
-    if (this.pendingSpawns.length > 0) {
+    if (this.mode === 'arena' && this.pendingSpawns.length > 0) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0 && this.enemies.length < 6) {
         this.spawnNextFromQueue();
@@ -511,12 +660,12 @@ export class Game3D {
       const knockX = e.x - this.player.x;
       const knockZ = e.z - this.player.z;
 
-      if (this.player.canHitEnemyWithSlash(e.x, e.y, e.z, e.radius) && this.player.markEnemyHit(e.id)) {
+      if (this.player.canHitEnemyWithSlash(e.x, e.y + e.baseY, e.z, e.radius) && this.player.markEnemyHit(e.id)) {
         const dmg = Math.round(
           PLAYER_CONFIG.baseDamage * this.player.boons.damageMult * (1 + Math.min(0.6, this.combo * 0.025))
         );
         this.onHitEnemy(e, dmg, knockX, knockZ);
-      } else if (this.player.canHitEnemyWithDash(e.x, e.y, e.z, e.radius) && this.player.markEnemyHit(e.id)) {
+      } else if (this.player.canHitEnemyWithDash(e.x, e.y + e.baseY, e.z, e.radius) && this.player.markEnemyHit(e.id)) {
         const dmg = Math.round(PLAYER_CONFIG.baseDamage * this.player.dashHitDamageFactor() * this.player.boons.damageMult);
         this.onHitEnemy(e, dmg, knockX, knockZ);
         if (!e.alive) this.onDashKill(e);
@@ -531,7 +680,15 @@ export class Game3D {
 
     this.updateRopes(dt);
 
-    if (!this.debugHoldWave && this.enemies.length === 0 && this.pendingSpawns.length === 0) {
+    if (this.mode === 'testroom') {
+      if (this.enemies.length === 0) {
+        this.roomRespawnTimer += dt;
+        if (this.roomRespawnTimer >= 4) {
+          this.roomRespawnTimer = 0;
+          this.spawnRoomEnemies();
+        }
+      }
+    } else if (!this.debugHoldWave && this.enemies.length === 0 && this.pendingSpawns.length === 0) {
       this.waveTransitionDelay += dt;
       if (this.waveTransitionDelay >= 0.85) {
         this.waveTransitionDelay = 0;
@@ -566,7 +723,7 @@ export class Game3D {
     const dirX = knockX / kLen;
     const dirZ = knockZ / kLen;
     this.arena.splashPaint(enemy.x + dirX * 0.4, enemy.z + dirZ * 0.4, res.killed ? 1.45 : 1.0);
-    this.arena.spawnPaintDroplets(enemy.x, enemy.y + 1.1, enemy.z, dirX, dirZ, res.killed ? 14 : 8);
+    this.arena.spawnPaintDroplets(enemy.x, enemy.y + enemy.baseY + 1.1, enemy.z, dirX, dirZ, res.killed ? 14 : 8);
 
     if (this.splashBurstEnabled) {
       for (const other of this.enemies) {
@@ -583,7 +740,7 @@ export class Game3D {
 
     this.hitstopTimer = res.killed ? 0.068 : 0.042;
     this.triggerShake(res.killed ? 0.16 : 0.09, res.killed ? 0.28 : 0.16);
-    this.hud.spawnFloatingText(enemy.x, enemy.y + enemy.getHpBarHeight(), enemy.z, `${damage}`, '#FF2A3A');
+    this.hud.spawnFloatingText(enemy.x, enemy.y + enemy.baseY + enemy.getHpBarHeight(), enemy.z, `${damage}`, '#FF2A3A');
   }
 
   private onKillEnemy(enemy: Enemy3D): void {
@@ -806,12 +963,16 @@ export class Game3D {
       return;
     }
 
-    const goalX = THREE.MathUtils.clamp(this.player.x * 0.68, -6.5, 6.5);
-    const goalZ = THREE.MathUtils.clamp(this.player.z * 0.68, -5.0, 5.0);
-    const lerpAmt = Math.min(1, dt * 7.5);
-    this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, goalX, lerpAmt);
-    this.camTarget.y = 0.8;
-    this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, goalZ, lerpAmt);
+    if (this.mode === 'testroom') {
+      this.updateTestRoomCamera(dt);
+    } else {
+      const goalX = THREE.MathUtils.clamp(this.player.x * 0.68, -6.5, 6.5);
+      const goalZ = THREE.MathUtils.clamp(this.player.z * 0.68, -5.0, 5.0);
+      const lerpAmt = Math.min(1, dt * 7.5);
+      this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, goalX, lerpAmt);
+      this.camTarget.y = 0.8;
+      this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, goalZ, lerpAmt);
+    }
 
     let sx = 0;
     let sy = 0;
@@ -823,8 +984,9 @@ export class Game3D {
       this.shakeIntensity = 0;
     }
 
-    const isoOff = this.camBaseDist * 0.56;
-    const isoH = this.camBaseDist * 0.70;
+    const camDist = this.camDistOverride ?? this.camBaseDist;
+    const isoOff = camDist * 0.56;
+    const isoH = camDist * 0.70;
     this.camera.position.set(
       this.camTarget.x + isoOff + sx,
       isoH + sy,
@@ -840,7 +1002,7 @@ export class Game3D {
     const enemyProjections = this.enemies.map((e) => ({
       id: e.id,
       x: e.x,
-      y: e.y + e.getHpBarHeight(),
+      y: e.y + e.baseY + e.getHpBarHeight(),
       z: e.z,
       hp: e.hp,
       maxHp: e.maxHp,
@@ -939,7 +1101,54 @@ export class Game3D {
         teleportPlayer: (x: number, z: number) => {
           self.player.x = x;
           self.player.z = z;
+          if (self.mode === 'testroom') {
+            const g = self.player.world.groundAt(x, z, 99, 0);
+            const safe = { ...self.player.lastSafe };
+            self.player.respawnAt(x, g ?? 0, z);
+            if (g === null) {
+              self.player.lastSafe = safe; // teleported over a pit: keep the previous safe ground
+              self.player.grounded = false;
+            }
+          }
         },
+        loadTestRoom: () => self.loadTestRoom(),
+        freeze: (on: boolean) => {
+          self.debugFreeze = on;
+        },
+        setCamDist: (d: number | null) => {
+          self.camDistOverride = d;
+        },
+        leaveTestRoom: () => self.leaveTestRoom(),
+        room: () => {
+          const p = self.player;
+          const g = p.world.groundAt(p.x, p.z, p.y, 0.05);
+          return {
+            mode: self.mode,
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            vy: p.vy,
+            grounded: p.grounded,
+            groundY: g,
+            lastSafe: { ...p.lastSafe },
+            pitFalls: self.pitFalls,
+            hp: p.hp,
+            invuln: p.invulnTimer,
+            enemies: self.enemies.map((e) => ({
+              id: e.id,
+              x: e.x,
+              z: e.z,
+              baseY: e.baseY,
+              confine: e.confine ? { ...e.confine } : null,
+            })),
+          };
+        },
+        camera: () => ({
+          target: { x: self.camTarget.x, y: self.camTarget.y, z: self.camTarget.z },
+          pos: { x: self.camera.position.x, y: self.camera.position.y, z: self.camera.position.z },
+          fov: self.camera.fov,
+        }),
+        render: () => ({ calls: self.renderer.info.render.calls, triangles: self.renderer.info.render.triangles }),
       },
     };
   }

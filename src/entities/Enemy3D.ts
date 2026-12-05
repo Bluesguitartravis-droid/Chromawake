@@ -62,6 +62,10 @@ export class Enemy3D {
   public maxHp: number;
   public phase: EnemyPhase = 'approach';
   public alive = true;
+  /** Height of the surface this enemy stands on (test-room platforms); 0 in the arena. */
+  public baseY = 0;
+  /** If set, the enemy is kept inside this rectangle (so it never walks off a platform). */
+  public confine: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
   public damaged = false;
 
   private phaseTimer = 0;
@@ -384,15 +388,15 @@ export class Enemy3D {
 
       if (!this.attackHitAlready && this.onCheckPlayerHit) {
         if (this.kind === 'ash_porter') {
-          if (this.onCheckPlayerHit(this.x + fx * 0.7, this.y, this.z + fz * 0.7, 1.35, this.kind, fx, fz)) {
+          if (this.onCheckPlayerHit(this.x + fx * 0.7, this.y + this.baseY, this.z + fz * 0.7, 1.35, this.kind, fx, fz)) {
             this.attackHitAlready = true;
           }
         } else if (this.kind === 'gull_drone') {
-          if (this.onCheckPlayerHit(this.x, this.y, this.z, 1.15, this.kind, fx, fz)) {
+          if (this.onCheckPlayerHit(this.x, this.y + this.baseY, this.z, 1.15, this.kind, fx, fz)) {
             this.attackHitAlready = true;
           }
         } else if (this.kind === 'dock_capstan') {
-          if (this.onCheckPlayerHit(this.x, 0, this.z, 3.65, this.kind, fx, fz)) {
+          if (this.onCheckPlayerHit(this.x, this.baseY, this.z, 3.65, this.kind, fx, fz)) {
             this.attackHitAlready = true;
           }
         }
@@ -434,9 +438,9 @@ export class Enemy3D {
 
     if (this.kind !== 'gull_drone') {
       this.y = 0;
-      resolveArenaObstacles(this, this.radius);
+      this.resolveObstacles(this.radius);
     } else {
-      resolveArenaObstacles(this, this.radius * 0.6);
+      this.resolveObstacles(this.radius * 0.6);
       this.y = Math.max(0.5, this.y);
     }
 
@@ -506,7 +510,7 @@ export class Enemy3D {
     const blink = 0.58 + 0.42 * Math.sin(timeSec * 28);
 
     if (this.kind === 'ash_porter') {
-      this.telegraphGroup.position.set(this.x, 0, this.z);
+      this.telegraphGroup.position.set(this.x, this.baseY, this.z);
       this.telegraphGroup.rotation.y = this.facingAngle;
       if (this.lungeStrip) {
         (this.lungeStrip.material as THREE.MeshBasicMaterial).opacity = 0.55 * blink;
@@ -542,7 +546,7 @@ export class Enemy3D {
         pos.needsUpdate = true;
       }
     } else if (this.shockRing) {
-      this.telegraphGroup.position.set(this.x, 0, this.z);
+      this.telegraphGroup.position.set(this.x, this.baseY, this.z);
       const scale = 0.45 + (1 - Math.min(1, this.phaseTimer / 0.86)) * 0.6;
       this.shockRing.scale.setScalar(scale);
       (this.shockRing.material as THREE.MeshBasicMaterial).opacity = 0.72 * blink;
@@ -632,10 +636,36 @@ export class Enemy3D {
     });
   }
 
+  private resolveObstacles(r: number): void {
+    const c = this.confine;
+    if (!c) {
+      resolveArenaObstacles(this, r);
+      return;
+    }
+    const minX = c.minX + r;
+    const maxX = c.maxX - r;
+    const minZ = c.minZ + r;
+    const maxZ = c.maxZ - r;
+    if (this.x < minX) {
+      this.x = minX;
+      if (this.vx < 0) this.vx = 0;
+    } else if (this.x > maxX) {
+      this.x = maxX;
+      if (this.vx > 0) this.vx = 0;
+    }
+    if (this.z < minZ) {
+      this.z = minZ;
+      if (this.vz < 0) this.vz = 0;
+    } else if (this.z > maxZ) {
+      this.z = maxZ;
+      if (this.vz > 0) this.vz = 0;
+    }
+  }
+
   private syncTransform(): void {
-    this.group.position.set(this.x, this.y, this.z);
+    this.group.position.set(this.x, this.y + this.baseY, this.z);
     this.group.rotation.y = this.facingAngle;
-    this.shadowDisc.position.set(this.x, 0.03, this.z);
+    this.shadowDisc.position.set(this.x, this.baseY + 0.03, this.z);
     const scale = Math.max(0.42, 1 - this.y * 0.12);
     this.shadowDisc.scale.setScalar(scale);
   }

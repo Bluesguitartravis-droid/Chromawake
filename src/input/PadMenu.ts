@@ -31,7 +31,9 @@ export class PadMenu {
       return true;
     }
 
-    const buttons = Array.from(overlay.querySelectorAll<HTMLButtonElement>('button'));
+    const buttons = Array.from(overlay.querySelectorAll<HTMLButtonElement>('button')).filter(
+      (b) => b.style.display !== 'none'
+    );
     if (buttons.length === 0) return true;
     let idx = buttons.indexOf(document.activeElement as HTMLButtonElement);
 

@@ -317,6 +317,12 @@
       cursor: pointer;
       transition: background-color 0.15s ease, transform 0.1s ease;
     }
+    .cta-btn.secondary-btn {
+      display: block;
+      margin: 12px auto 0;
+      font-size: 0.82em;
+      opacity: 0.86;
+    }
     .cta-btn:hover {
       background: #FF4D5A;
       transform: translateY(-1px);
@@ -498,6 +504,7 @@
           WASD / Arrows Move &nbsp;•&nbsp; Space Jump &nbsp;•&nbsp; Hold Shift / K Dash (charge) &nbsp;•&nbsp; J / Z / Click Strike
         </div>
         <button id="btn-start" class="cta-btn" type="button">ENTER HARBOR</button>
+        <button id="btn-testroom" class="cta-btn secondary-btn" type="button">TEST ROOM</button>
       </div>
     </div>
 
@@ -512,6 +519,7 @@
       <div class="modal-card" style="max-width:340px;">
         <div class="title-logo" style="font-size:32px; margin-bottom:18px;">PAUSED</div>
         <button id="btn-resume" class="cta-btn" type="button">RESUME</button>
+        <button id="btn-leave-room" class="cta-btn secondary-btn" type="button" style="display:none;">LEAVE TEST ROOM</button>
       </div>
     </div>
 
