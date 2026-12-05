@@ -50,6 +50,7 @@ export class Game3D {
   private paused = false;
   private simTime = 0;
   private waveTransitionDelay = 0;
+  private debugHoldWave = false;
 
   // Camera smoothing state
   private camTarget = new THREE.Vector3(0, 0.85, 0);
@@ -495,7 +496,7 @@ export class Game3D {
 
     this.updateRopes(dt);
 
-    if (this.enemies.length === 0 && this.pendingSpawns.length === 0) {
+    if (!this.debugHoldWave && this.enemies.length === 0 && this.pendingSpawns.length === 0) {
       this.waveTransitionDelay += dt;
       if (this.waveTransitionDelay >= 0.85) {
         this.waveTransitionDelay = 0;
@@ -786,6 +787,9 @@ export class Game3D {
         clearEnemies: () => {
           self.clearEntities();
           self.pendingSpawns = [];
+        },
+        holdWave: (on: boolean) => {
+          self.debugHoldWave = on;
         },
         teleportPlayer: (x: number, z: number) => {
           self.player.x = x;

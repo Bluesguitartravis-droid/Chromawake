@@ -55,6 +55,7 @@ export interface GameHandle {
     enemies: () => { id: number; kind: EnemyKind; x: number; z: number; hp: number; alive: boolean }[];
     spawnEnemy: (kind: EnemyKind, x: number, z: number) => void;
     clearEnemies: () => void;
+    holdWave: (on: boolean) => void;
     teleportPlayer: (x: number, z: number) => void;
   };
 }
