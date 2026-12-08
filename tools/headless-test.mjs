@@ -9,7 +9,8 @@ const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? proces
 const ROOT = path.resolve(arg('--root', '.'));
 const OUT = path.resolve(arg('--out', 'evidence'));
 const SKIP_PAD = process.argv.includes('--no-pad');
-const ROOM_ONLY = process.argv.includes('--room-only'); // dev: skip the arena section, run only the test-room checks
+const ROOM_ONLY = process.argv.includes('--room-only');
+const ISLANDS_ONLY = process.argv.includes('--islands-only'); // dev: run only the ISLANDS checks // dev: skip the arena section, run only the test-room checks
 fs.mkdirSync(OUT, { recursive: true });
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.wav': 'audio/wav', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
 const server = http.createServer((q, r) => {
@@ -45,7 +46,7 @@ if (SKIP_PAD) {
   await page.click('#btn-start'); await sleep(3000);
   await page.keyboard.down('ArrowRight'); await sleep(1500); await page.keyboard.up('ArrowRight'); await sleep(5000);
   await page.screenshot({ path: `${OUT}/play.png` });
-} else if (!ROOM_ONLY) {
+} else if (!ROOM_ONLY && !ISLANDS_ONLY) {
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const st = () => page.evaluate(() => window.game.state);
   // Android Back on the title: first press only toasts, second within 2 s exits via the wrapper bridge.
@@ -53,8 +54,10 @@ if (SKIP_PAD) {
   check('title Back #1 does not exit, shows toast', (await page.evaluate(() => window.__exit)) === 0 && await page.evaluate(() => [...document.querySelectorAll('div')].some((d) => d.textContent === 'Press Back again to exit' && d.style.display === 'block')));
   await page.evaluate(() => window.dispatchEvent(new Event('chromawake-back'))); await sleep(200);
   check('title Back #2 within 2s exits', (await page.evaluate(() => window.__exit)) === 1);
+  // ISLANDS is now the first/default title option, so walk the D-pad to ARENA (#btn-start) before pressing A.
+  for (let i = 0; i < 4 && (await page.evaluate(() => document.activeElement?.id)) !== 'btn-start'; i++) { await press(13, 200); await sleep(250); }
   await press(0, 250); await sleep(500);
-  check('pad A starts game from title', (await st()).screen === 'playing');
+  check('pad A starts game from title', (await st()).screen === 'playing' && (await page.evaluate(() => window.game.debug.room().mode)) === 'arena');
   // ---- Charged dash ----
   await page.evaluate(() => { window.game.debug.holdWave(true); window.game.debug.clearEnemies(); window.game.debug.setHp(5); window.game.debug.teleportPlayer(-4, 0); });
   await sleep(800);
@@ -258,7 +261,7 @@ if (SKIP_PAD) {
   check('pad A picks boon and resumes play', (await st()).screen === 'playing', (await st()).screen);
 }
 
-if (!SKIP_PAD) {
+if (!SKIP_PAD && !ISLANDS_ONLY) {
   // ---- Platforming test room ----
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const R = () => page.evaluate(() => window.game.debug.room());
@@ -396,9 +399,12 @@ if (!SKIP_PAD) {
   check('room: pause menu LEAVE TEST ROOM returns to title (arena restored)', leaveVisible && focusLeave === 'btn-leave-room' && afterLeave.s === 'title' && afterLeave.m === 'arena', JSON.stringify({ leaveVisible, focusLeave, afterLeave }));
   await sleep(500);
   let fid = '';
-  for (let i = 0; i < 3 && fid !== 'btn-testroom'; i++) { await press(13, 200); await sleep(300); fid = await page.evaluate(() => document.activeElement?.id); }
+  for (let i = 0; i < 5 && fid !== 'btn-testroom'; i++) { await press(13, 200); await sleep(300); fid = await page.evaluate(() => document.activeElement?.id); }
   await page.screenshot({ path: `${OUT}/testroom_title_button.png` });
-  await press(0, 300); await sleep(1500);
+  // Hold A until the room loads: the title renders the (paint-heavy) arena at ~3-7 fps headless, so a short press can fall between polls.
+  await page.evaluate(() => window.__btn(0, true));
+  for (let i = 0; i < 30 && (await page.evaluate(() => window.game.debug.room().mode)) !== 'testroom'; i++) await sleep(100);
+  await page.evaluate(() => window.__btn(0, false)); await sleep(1500);
   const viaTitle = await page.evaluate(() => ({ s: window.game.state.screen, m: window.game.debug.room().mode }));
   check('room: title TEST ROOM option is pad-selectable and loads the room', fid === 'btn-testroom' && viaTitle.s === 'playing' && viaTitle.m === 'testroom', JSON.stringify({ fid, viaTitle }));
   await page.evaluate(() => window.game.debug.leaveTestRoom()); await sleep(800);
@@ -408,6 +414,192 @@ if (!SKIP_PAD) {
   console.log(`INFO  draw calls: test room ${JSON.stringify(rc)} vs arena (2 enemies) ${JSON.stringify(arenaCalls)}`);
   const arenaBack = await page.evaluate(() => { const r = window.game.debug.room(); return { s: window.game.state.screen, m: r.mode, y: r.y, g: r.groundY }; });
   check('room: arena game still starts normally after the test room', arenaBack.s === 'playing' && arenaBack.m === 'arena' && arenaBack.g === 0, JSON.stringify(arenaBack));
+}
+if (!SKIP_PAD) {
+  // ---- ISLANDS mode ----
+  const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
+  const IS = () => page.evaluate(() => window.game.debug.getIslandState());
+  const info = (i) => page.evaluate((i) => window.game.debug.islandInfo(i), i);
+  await page.evaluate(() => { window.game.debug.toTitle(); window.game.debug.resetIslands(); document.activeElement?.blur?.(); }); await sleep(800);
+  const firstBtn = await page.evaluate(() => document.querySelector('#title-overlay .cta-btn, .overlay-backdrop.show .cta-btn')?.id);
+  await press(13, 200); await sleep(250);
+  const focusIsl = await page.evaluate(() => document.activeElement?.id);
+  await page.evaluate(() => window.__btn(0, true));
+  for (let i = 0; i < 30 && (await page.evaluate(() => window.game.debug.getIslandState().mode)) !== 'islands'; i++) await sleep(100);
+  await page.evaluate(() => window.__btn(0, false)); await sleep(1500);
+  let s0 = await IS();
+  check('islands: ISLANDS is the first title option and loads with the pad', firstBtn === 'btn-islands' && focusIsl === 'btn-islands' && s0.mode === 'islands' && s0.cur === 0 && s0.home === 0, JSON.stringify({ firstBtn, focusIsl, mode: s0.mode, cur: s0.cur }));
+  await page.evaluate(() => window.game.sim(3)); s0 = await IS();
+  check('islands: home island has no enemies', s0.enemies.length === 0 && s0.cur === 0, `enemies ${s0.enemies.length}`);
+  await sleep(1200);
+  const rHome = await page.evaluate(() => window.game.debug.render());
+
+  // Bank: carry XP onto the shrine -> banked, upgrade menu opens.
+  const home0 = await info(0);
+  const bank = await page.evaluate((c) => {
+    const g = window.game; const d = g.debug; d.giveXp(40);
+    const before = d.getIslandState();
+    d.teleportPlayer(c.x, c.z); g.sim(0.2);
+    return { before, after: d.getIslandState() };
+  }, home0.center);
+  check('islands: stepping on the shrine banks carried XP and opens the upgrade menu', bank.before.carried === 40 && bank.after.carried === 0 && bank.after.banked === 40 && bank.after.menuOpen && bank.after.onShrine, JSON.stringify({ c: [bank.before.carried, bank.after.carried], b: bank.after.banked, menu: bank.after.menuOpen }));
+  await sleep(900);
+  // Pad: D-pad down onto the first upgrade (dash charge speed), A buys it.
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await press(13, 200); await sleep(300);
+  const upFocus = await page.evaluate(() => document.activeElement?.dataset?.upg);
+  await press(0, 250); await sleep(500);
+  const afterBuy = await IS();
+  await page.screenshot({ path: `${OUT}/islands_home_shrine_menu.png` });
+  check('islands: pad buys an upgrade: charge speed tier 1, XP deducted, dash charges faster', upFocus === 'charge' && afterBuy.upgrades.charge === 1 && afterBuy.banked === 15 && afterBuy.dashChargeTime < bank.after.dashChargeTime - 0.05, JSON.stringify({ upFocus, lvl: afterBuy.upgrades.charge, banked: afterBuy.banked, t: [bank.after.dashChargeTime, afterBuy.dashChargeTime] }));
+  await press(1, 250); await sleep(500); // B closes
+  const closed = await IS();
+  await page.evaluate(() => window.game.debug.giveXp(200)); await page.keyboard.press('KeyE'); await sleep(900); // E on the shrine banks + reopens
+  const reopened = await IS();
+  await page.evaluate(() => { for (const id of ['cooldown', 'distance', 'maxHp']) document.querySelector(`[data-upg=${id}]`).click(); });
+  await sleep(300);
+  const bought = await IS();
+  check('islands: B closes the menu; E re-opens it; cooldown / distance / max HP upgrades apply and cost XP',
+    !closed.menuOpen && reopened.menuOpen && reopened.banked === 215 && bought.banked === 215 - 25 - 30 - 40 && bought.dashCooldown < reopened.dashCooldown && bought.dashMaxDistance > reopened.dashMaxDistance && bought.dashMaxDistance <= 11 && bought.maxHp === reopened.maxHp + 1 && bought.hp === bought.maxHp,
+    JSON.stringify({ closed: closed.menuOpen, re: reopened.banked, b: bought.banked, cd: [reopened.dashCooldown, bought.dashCooldown], dist: [reopened.dashMaxDistance, bought.dashMaxDistance], hp: [reopened.maxHp, bought.maxHp] }));
+  await press(1, 250); await sleep(500);
+
+  // Recall interrupted by damage.
+  const rec1 = await page.evaluate(() => {
+    const g = window.game; const d = g.debug; d.islandSpawns(true); d.setHp(9);
+    d.teleportIsland(1); g.sim(0.3);
+    const st0 = d.getIslandState(); const e = st0.enemies.find((q) => q.island === 1);
+    const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'KeyR' }));
+    let sawHold = 0; let blocked = false;
+    key('keydown');
+    for (let i = 0; i < 300 && !blocked; i++) {
+      if (i % 30 === 0) { const en = d.getIslandState().enemies.find((q) => q.island === 1); if (en) d.teleportPlayer(en.x - 1.1, en.z); }
+      g.sim(1 / 60); const st = d.getIslandState();
+      sawHold = Math.max(sawHold, st.recallHeld); blocked = st.recallBlocked;
+    }
+    const st1 = d.getIslandState(); key('keyup'); g.sim(0.05);
+    return { spawned: st0.enemies.length, e: !!e, sawHold, blocked, cur: st1.cur, recalls: [st0.recalls, st1.recalls], hp: st1.hp };
+  });
+  check('islands: recall hold is interrupted by taking damage', rec1.e && rec1.sawHold > 0 && rec1.blocked && rec1.cur === 1 && rec1.recalls[0] === rec1.recalls[1], JSON.stringify(rec1));
+  const rec2 = await page.evaluate(() => {
+    const g = window.game; const d = g.debug; d.islandSpawns(false); d.setHp(9);
+    d.teleportIsland(3); g.sim(0.3); d.giveXp(25);
+    const st0 = d.getIslandState();
+    const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'KeyR' }));
+    key('keydown'); g.sim(1.0); const mid = d.getIslandState(); g.sim(1.2); key('keyup'); g.sim(0.1);
+    const st1 = d.getIslandState();
+    return { from: st0.cur, midCur: mid.cur, midHeld: mid.recallHeld, cur: st1.cur, home: st1.home, carried: [st0.carried, st1.carried], recalls: [st0.recalls, st1.recalls] };
+  });
+  check('islands: holding recall 2 s teleports home with carried XP intact', rec2.from === 3 && rec2.midCur === 3 && rec2.midHeld > 0.9 && rec2.cur === rec2.home && rec2.carried[1] === rec2.carried[0] && rec2.carried[0] > 0 && rec2.recalls[1] === rec2.recalls[0] + 1, JSON.stringify(rec2));
+  // Pad LB hold (real time) also recalls.
+  await page.evaluate(() => { window.game.debug.teleportIsland(2); }); await sleep(800);
+  const r0 = (await IS()).recalls;
+  await page.evaluate(() => window.__btn(4, true));
+  await sleep(1500); await page.screenshot({ path: `${OUT}/islands_recall_bar.png` });
+  for (let i = 0; i < 60 && (await IS()).recalls === r0; i++) await sleep(250);
+  await page.evaluate(() => window.__btn(4, false)); await sleep(400);
+  const r1 = await IS();
+  check('islands: pad LB hold recalls home', r1.recalls === r0 + 1 && r1.cur === r1.home, `recalls ${r0}->${r1.recalls} cur ${r1.cur}`);
+
+  // Death wipes carried XP and returns home with full HP.
+  const death = await page.evaluate(() => {
+    const g = window.game; const d = g.debug; d.islandSpawns(true);
+    d.teleportIsland(2); g.sim(0.3); d.giveXp(33);
+    const st0 = d.getIslandState();
+    for (let i = 0; i < 900 && d.getIslandState().deaths === st0.deaths; i++) {
+      if (i % 40 === 0) { d.setHp(1); const en = d.getIslandState().enemies.find((q) => q.island === 2); if (en) d.teleportPlayer(en.x - 1.1, en.z); }
+      g.sim(1 / 60);
+    }
+    const st1 = d.getIslandState();
+    return { deaths: [st0.deaths, st1.deaths], carried: [st0.carried, st1.carried], cur: st1.cur, home: st1.home, hp: st1.hp, maxHp: st1.maxHp, banked: [st0.banked, st1.banked] };
+  });
+  check('islands: death loses carried XP (banked kept) and respawns at home with full HP', death.deaths[1] === death.deaths[0] + 1 && death.carried[0] > 0 && death.carried[1] === 0 && death.cur === death.home && death.hp === death.maxHp && death.banked[0] === death.banked[1], JSON.stringify(death));
+
+  // Difficulty ramps with island index (table + actual spawns).
+  const dTab = await page.evaluate(() => [1, 3, 5, 9, 13, 21].map((i) => window.game.debug.islandInfo(i).difficulty));
+  const spawnStats = await page.evaluate(() => {
+    const g = window.game; const d = g.debug; d.islandSpawns(true); d.setHp(9);
+    const out = {};
+    for (const i of [1, 9]) {
+      d.teleportIsland(i); g.sim(0.2);
+      const en = d.getIslandState().enemies.filter((q) => q.island === i);
+      const porter = en.find((q) => q.kind === 'ash_porter');
+      out[i] = { count: en.length, porterHp: porter ? porter.maxHp : null, porterXp: porter ? porter.xp : null, kinds: [...new Set(en.map((q) => q.kind))] };
+    }
+    d.teleportIsland(0); g.sim(0.1);
+    return out;
+  });
+  const incr = (k) => dTab.every((x, j) => j === 0 || x[k] >= dTab[j - 1][k]) && dTab[dTab.length - 1][k] > dTab[0][k];
+  check('islands: difficulty increases with island index (HP, damage, count, XP, enemy mix)', incr('hpScale') && incr('damage') && incr('count') && incr('xpScale') && dTab[3].kinds.length > dTab[0].kinds.length &&
+    spawnStats[9].count > spawnStats[1].count && spawnStats[9].porterHp > spawnStats[1].porterHp && spawnStats[9].porterXp > spawnStats[1].porterXp && spawnStats[9].kinds.length > spawnStats[1].kinds.length,
+    JSON.stringify({ tab: dTab.map((x) => [x.level, x.hpScale.toFixed(2), x.damage, x.count, x.xpScale.toFixed(1), x.kinds.length]), spawnStats }));
+
+  // Every generated main-path gap is crossable at base stats (<= ~82% charge, real dash sim) and none needs > 85% by design.
+  const gaps = await page.evaluate(() => {
+    const g = window.game; const d = g.debug; d.islandSpawns(false); d.resetIslands(); g.sim(0.2);
+    const design = []; for (let i = 1; i <= 40; i++) design.push(d.islandInfo(i).link.baseCharge);
+    const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'ShiftLeft' }));
+    const res = [];
+    for (let i = 1; i <= 12; i++) {
+      const L = d.islandInfo(i).link; const top = d.islandInfo(i).top; d.setHp(9);
+      g.sim(0.7); d.teleportPlayer(L.fromX - 0.6, L.laneZ); d.setDashAim(1, 0); g.sim(0.1);
+      const pit0 = d.getIslandState().pitFalls;
+      key('keydown'); g.sim(0.5167); const charge = d.dash().charge; key('keyup'); g.sim(1.4);
+      const st = d.getIslandState();
+      res.push({ i, gap: L.gap, rise: +(L.toTop - L.fromTop).toFixed(1), charge, ok: st.cur === i && st.grounded && Math.abs(st.y - top) < 1e-6 && st.pitFalls === pit0 });
+    }
+    d.clearDashAim(); d.islandSpawns(true);
+    return { maxDesign: Math.max(...design), res };
+  });
+  check('islands: every generated gap (1-12) is crossable at base stats with ~81% charge; design max <= 85%', gaps.res.every((r) => r.ok && r.charge <= 0.85) && gaps.maxDesign <= 0.85,
+    `design max ${gaps.maxDesign.toFixed(2)}; ${JSON.stringify(gaps.res.map((r) => [r.i, r.gap, r.rise, r.ok ? 'ok' : 'FAIL']))}`);
+  // Island chain overview screenshot.
+  await page.evaluate(() => { window.game.debug.setCamDist(64); window.game.debug.islandSpawns(false); window.game.debug.teleportIsland(3); }); await sleep(2500);
+  await page.screenshot({ path: `${OUT}/islands_chain.png` });
+  await page.evaluate(() => { window.game.debug.setCamDist(null); window.game.debug.islandSpawns(true); window.game.debug.teleportIsland(4); window.game.debug.setHp(9); }); await sleep(2500);
+  const rIsland = await page.evaluate(() => window.game.debug.render());
+  const nIsland = (await IS()).enemies.length;
+
+  // Boss on island 10.
+  await page.evaluate(() => { window.game.debug.setHp(9); window.game.debug.teleportIsland(10); window.game.sim(0.3); }); await sleep(2500);
+  const bossSt = await IS();
+  const boss = bossSt.enemies.find((e) => e.boss);
+  const bossBar = await page.evaluate(() => document.getElementById('isl-boss').classList.contains('show'));
+  await page.screenshot({ path: `${OUT}/islands_boss.png` });
+  const rBoss = await page.evaluate(() => window.game.debug.render());
+  check('islands: boss spawns on island 10 with a health bar (scaled-up, much more HP)', bossSt.cur === 10 && !!boss && boss.island === 10 && boss.maxHp > 145 * 4 && bossBar, JSON.stringify({ cur: bossSt.cur, boss, bossBar }));
+  const nh = await page.evaluate(() => {
+    const g = window.game; const d = g.debug; const before = d.getIslandState();
+    const ok = d.killBoss(); g.sim(0.2);
+    const after = d.getIslandState();
+    return { ok, before: { home: before.home, tier: before.tier, carried: before.carried }, after: { home: after.home, tier: after.tier, bosses: after.bossesDefeated, carried: after.carried, enemies: after.enemies.length },
+      banner: document.getElementById('wave-banner-num').textContent, next: d.islandInfo(11).difficulty.level, prevNext: d.islandInfo(1).difficulty.level };
+  });
+  await sleep(600);
+  await page.screenshot({ path: `${OUT}/islands_new_home.png` });
+  check('islands: killing the boss makes island 10 the new home and raises the tier', nh.ok && nh.after.home === 10 && nh.after.tier === nh.before.tier + 1 && nh.after.bosses === 1 && nh.banner === 'NEW HOME' && nh.after.carried > nh.before.carried && nh.next > 10, JSON.stringify(nh));
+  const home10 = await page.evaluate(() => { const g = window.game; const d = g.debug; g.sim(1); const s = d.getIslandState(); const c = d.islandInfo(10).center; d.teleportPlayer(c.x, c.z); g.sim(0.2); const s2 = d.getIslandState(); return { enemies: s.enemies.length, banked: s2.banked, carried: s2.carried, menu: s2.menuOpen }; });
+  check('islands: new home has a working shrine (banks boss XP) and no enemies', home10.enemies === 0 && home10.carried === 0 && home10.menu, JSON.stringify(home10));
+  await sleep(700); await press(1, 250); await sleep(400); // (menu ignores pad input for 280 ms after opening)
+  // Densest slice island: 13 (6 enemies incl. capstan/gull/wight) for the draw budget.
+  await page.evaluate(() => { window.game.debug.setHp(9); window.game.debug.teleportIsland(13); }); await sleep(3000);
+  const rDense = await page.evaluate(() => window.game.debug.render());
+  const nDense = (await IS()).enemies.length;
+  await page.evaluate(() => { window.game.debug.teleportIsland(10); }); await sleep(500);
+
+  // Persistence survives a reload.
+  const saved = await IS();
+  await page.reload(); await sleep(6000);
+  await page.evaluate(() => window.game.debug.loadIslands()); await sleep(800);
+  const loaded = await IS();
+  check('islands: banked XP, upgrades and home tier persist across reload', loaded.banked === saved.banked && JSON.stringify(loaded.upgrades) === JSON.stringify(saved.upgrades) && loaded.home === 10 && loaded.tier === 1 && loaded.cur === 10 && loaded.maxHp === saved.maxHp,
+    JSON.stringify({ saved: [saved.banked, saved.upgrades, saved.home, saved.tier], loaded: [loaded.banked, loaded.upgrades, loaded.home, loaded.tier, loaded.cur] }));
+  await page.evaluate(() => window.game.debug.resetIslands()); await sleep(500);
+  const reset = await IS();
+  check('islands: debug reset wipes progress', reset.banked === 0 && reset.home === 0 && reset.tier === 0 && reset.upgrades.charge === 0 && reset.cur === 0, JSON.stringify([reset.banked, reset.home, reset.tier]));
+
+  console.log(`INFO  islands draw calls: home ${JSON.stringify(rHome)} island4 (${nIsland} enemies) ${JSON.stringify(rIsland)} boss ${JSON.stringify(rBoss)} island13 (${nDense} enemies) ${JSON.stringify(rDense)}`);
+  check('islands: draw calls within budget (home/boss <= 90, 3-enemy island <= 130, 6-enemy island <= 190; arena ~300)', rHome.calls <= 90 && rBoss.calls <= 90 && rIsland.calls <= 130 && rDense.calls <= 190, JSON.stringify({ rHome, rIsland, rBoss, rDense, nDense }));
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();

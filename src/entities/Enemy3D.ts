@@ -26,7 +26,7 @@ let nextEnemyId = 1;
 export class Enemy3D {
   public readonly id: number;
   public readonly kind: EnemyKind;
-  public readonly radius: number;
+  public radius: number;
   private scene: THREE.Scene;
 
   public group = new THREE.Group();
@@ -66,6 +66,13 @@ export class Enemy3D {
   public baseY = 0;
   /** If set, the enemy is kept inside this rectangle (so it never walks off a platform). */
   public confine: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
+  /** Boss placeholder: uniform size multiplier (model, radius, shadow, area attack). */
+  public sizeScale = 1;
+  public isBoss = false;
+  /** ISLANDS mode bookkeeping: which island spawned it, XP on kill, damage per hit. */
+  public islandIndex = -1;
+  public xpValue = 0;
+  public damage = 1;
   public damaged = false;
 
   private phaseTimer = 0;
@@ -234,7 +241,17 @@ export class Enemy3D {
   }
 
   public getHpBarHeight(): number {
-    return this.kind === 'dock_capstan' ? 3.1 : this.kind === 'gull_drone' ? 1.4 : 2.5;
+    return (this.kind === 'dock_capstan' ? 3.1 : this.kind === 'gull_drone' ? 1.4 : 2.5) * this.sizeScale;
+  }
+
+  /** Turn this enemy into a placeholder boss: bigger, much tougher, wider telegraphed area attack. */
+  public makeBoss(sizeScale: number, hpMult: number): void {
+    this.isBoss = true;
+    this.sizeScale = sizeScale;
+    this.model.scale.multiplyScalar(sizeScale);
+    this.radius *= sizeScale;
+    this.maxHp = Math.round(this.maxHp * hpMult);
+    this.hp = this.maxHp;
   }
 
   public takeDamage(amount: number, knockX: number, knockZ: number): EnemyHitResult {
@@ -271,6 +288,7 @@ export class Enemy3D {
 
   public update(dt: number, timeSec: number, playerX: number, playerY: number, playerZ: number, roomVibrancy: number): void {
     if (!this.alive) return;
+    playerY -= this.baseY; // AI works in the enemy's local frame (its platform top = 0)
 
     const vivid = roomVibrancy >= 0.45 || this.paintedLevel >= 0.85;
     this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
@@ -396,7 +414,7 @@ export class Enemy3D {
             this.attackHitAlready = true;
           }
         } else if (this.kind === 'dock_capstan') {
-          if (this.onCheckPlayerHit(this.x, this.baseY, this.z, 3.65, this.kind, fx, fz)) {
+          if (this.onCheckPlayerHit(this.x, this.baseY, this.z, 3.65 * this.sizeScale, this.kind, fx, fz)) {
             this.attackHitAlready = true;
           }
         }
@@ -491,7 +509,7 @@ export class Enemy3D {
         const spd = 14.8;
         this.onSpawnRope(
           this.x + fx * 0.7,
-          sy,
+          sy + this.baseY,
           this.z + fz * 0.7,
           (dx / len) * spd,
           (dy / len) * spd,
@@ -522,32 +540,32 @@ export class Enemy3D {
       this.telegraphGroup.position.set(0, 0, 0);
       this.telegraphGroup.rotation.set(0, 0, 0);
       if (this.targetRing) {
-        this.targetRing.position.set(this.diveTargetX, 0.05, this.diveTargetZ);
+        this.targetRing.position.set(this.diveTargetX, this.baseY + 0.05, this.diveTargetZ);
         this.targetRing.scale.setScalar(0.85 + blink * 0.3);
         (this.targetRing.material as THREE.MeshBasicMaterial).opacity = 0.9 * blink;
       }
       if (this.sightLine) {
         const pos = this.sightLine.geometry.attributes.position as THREE.BufferAttribute;
-        pos.setXYZ(0, this.x, this.y, this.z);
-        pos.setXYZ(1, this.diveTargetX, 0.1, this.diveTargetZ);
+        pos.setXYZ(0, this.x, this.y + this.baseY, this.z);
+        pos.setXYZ(1, this.diveTargetX, this.baseY + 0.1, this.diveTargetZ);
         pos.needsUpdate = true;
       }
     } else if (this.kind === 'rope_wight') {
       this.telegraphGroup.position.set(0, 0, 0);
       this.telegraphGroup.rotation.set(0, 0, 0);
       if (this.targetRing) {
-        this.targetRing.position.set(this.diveTargetX, 0.05, this.diveTargetZ);
+        this.targetRing.position.set(this.diveTargetX, this.baseY + 0.05, this.diveTargetZ);
         (this.targetRing.material as THREE.MeshBasicMaterial).opacity = 0.85 * blink;
       }
       if (this.sightLine) {
         const pos = this.sightLine.geometry.attributes.position as THREE.BufferAttribute;
-        pos.setXYZ(0, this.x, 1.2, this.z);
-        pos.setXYZ(1, this.diveTargetX, 0.45, this.diveTargetZ);
+        pos.setXYZ(0, this.x, this.baseY + 1.2, this.z);
+        pos.setXYZ(1, this.diveTargetX, this.baseY + 0.45, this.diveTargetZ);
         pos.needsUpdate = true;
       }
     } else if (this.shockRing) {
       this.telegraphGroup.position.set(this.x, this.baseY, this.z);
-      const scale = 0.45 + (1 - Math.min(1, this.phaseTimer / 0.86)) * 0.6;
+      const scale = (0.45 + (1 - Math.min(1, this.phaseTimer / 0.86)) * 0.6) * this.sizeScale;
       this.shockRing.scale.setScalar(scale);
       (this.shockRing.material as THREE.MeshBasicMaterial).opacity = 0.72 * blink;
     }
@@ -666,7 +684,7 @@ export class Enemy3D {
     this.group.position.set(this.x, this.y + this.baseY, this.z);
     this.group.rotation.y = this.facingAngle;
     this.shadowDisc.position.set(this.x, this.baseY + 0.03, this.z);
-    const scale = Math.max(0.42, 1 - this.y * 0.12);
+    const scale = Math.max(0.42, 1 - this.y * 0.12) * this.sizeScale;
     this.shadowDisc.scale.setScalar(scale);
   }
 

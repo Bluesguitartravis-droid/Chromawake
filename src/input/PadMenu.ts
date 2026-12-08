@@ -48,6 +48,9 @@ export class PadMenu {
       target.click();
     } else if (pad.consume('start') && overlay.id === 'pause-overlay') {
       document.getElementById('btn-resume')?.click();
+    } else if (pad.consume('b') || pad.consume('start')) {
+      // B (or Start) backs out of overlays that have a [data-back] button (e.g. the Islands shrine menu).
+      overlay.querySelector<HTMLButtonElement>('button[data-back]')?.click();
     }
     pad.clearEdges();
     return true;

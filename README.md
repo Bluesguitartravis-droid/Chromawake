@@ -31,7 +31,7 @@ Screenshots from tests are written to `evidence/` (committed on purpose; not a w
 | `src/input/PadMenu.ts` | Gamepad navigation of the DOM menus (title, boons, pause, game over) |
 | `src/haptics.ts` | Rumble: `vibrationActuator` dual-rumble, else Android `NativeHaptics` bridge |
 | `src/entities/` | `Player3D`, `Enemy3D` (ash porter, gull drone, rope wight, dock capstan) |
-| `src/systems/` | Arena/paint, HUD (DOM), models, obstacles, `World.ts` (ground/step/wall rules), `TestRoom.ts` (platforming test room) |
+| `src/systems/` | Arena/paint, HUD (DOM), models, obstacles, `World.ts` (ground/step/wall rules), `BlockMesh.ts` (merged block geometry), `TestRoom.ts`, `Islands.ts` (seeded chain + difficulty), `IslandSave.ts` (bank/upgrades/persistence), `IslandsHud.ts` |
 | `src/constants.ts` | Tuning: `PLAYER_CONFIG`, palette, waves, boons |
 | `assets/` | GLB models, WAV audio, textures, fonts |
 | `index.html` | Page + CSS + DOM HUD; loads `shim/*.js` then `dist/bundle.js` |
@@ -60,6 +60,41 @@ resets the dash cooldown instantly** ("DASH RESET" pop, rumble, SFX). All number
 New boons: **Rising Tide** (faster charge, 3 stacks: x1.25/1.2/1.15, floor 0.3 s), **Ebb Rhythm** (shorter cooldown, 3 stacks:
 x0.82/0.86/0.9, floor 0.4x), **Far Shore** (+12% charged distance, 2 stacks, still capped). Debug: `window.game.debug.dash()`
 (+ overlay line `dash ready | cd | charge %`).
+
+### ISLANDS mode (first slice of the core loop)
+Default title option (**ISLANDS**, first button; A with no focus, or Enter). ARENA and TEST ROOM are still on the title.
+
+| Action | Pad | Keyboard |
+| --- | --- | --- |
+| Bank carried XP + open shrine menu | walk onto the shrine (home island centre); **LB** re-opens while standing on it | walk on / **E** |
+| Shrine menu | D-pad / stick to move, **A** buy, **B** (or Start) close | Escape closes |
+| Recall home (keeps carried XP) | hold **LB** 2 s anywhere off the home island | hold **R** 2 s |
+| Leave to title | Start, then LEAVE TO TITLE | Esc / P |
+
+Jump (A) and charged dash (B/RB/LT) are both traversal tools.
+
+- **Home island**: no enemies. The shrine banks all carried XP, refills HP, and opens the upgrade menu.
+  Upgrades (4 tiers each, rising cost): SWIFT TIDE (charge rate x1.15/1.32/1.52/1.75, Player3D floor 0.3 s), QUICK EBB
+  (cooldown x0.88/0.77/0.67/0.58, floor 0.4x), LONG REACH (charged distance x1.04..1.16, always clamped by `DASH_MAX_DISTANCE` 11),
+  DEEP HUE (+1 max HP per tier). Costs 25/60/120/220 (reach 30/70/140/250, HP 40/90/170/300). The dash-kill cooldown reset is unchanged.
+- **Island chain** (`src/systems/Islands.ts`): deterministic per (seed, index). Islands run along +x, linked by gaps of 2.5-7.0 u
+  (2.5-5.5 when stepping up 1.2). Every main-path link keeps >= 5 u of z overlap so a straight crossing exists; the worst link needs
+  ~73% charge at base stats from 0.6 u behind the edge (design cap 85%, asserted for the first 40 links). Some islands get a +/-1.2
+  terrace on a side. No optional harder shortcuts yet.
+- **Streaming**: only islands [current-2, current+4] exist. They are merged into ONE top mesh, ONE side mesh and ONE outline
+  (rebuilt when the window moves), plus the shrine (3 draws) and a void plane. Island enemies skip the shadow-map pass (blob disc instead).
+- **Difficulty** = island index (a home at 10 is tier 1, so island 11 is level 11): HP x(1+0.12(d-1)), damage 1 (+1 at 12, 24...),
+  count 2+d/3 (max 6), mix adds gull drones at 3, rope wights at 5, capstans at 7. Kill XP = base (porter 5, gull 6, wight 8, capstan 12)
+  x(1+0.2(d-1)).
+- **Death** loses all carried XP and wakes you at home with full HP (banked XP is safe). **Pits** keep the test-room rule (-1 HP, respawn
+  on last safe ground, 1 s i-frames). **Recall** is interrupted by taking damage (release and hold again).
+- **Boss** every 10th island: placeholder HARBOR COLOSSUS (dock capstan x2 size, x6 HP, +1 damage, telegraphed shockwave scaled x2,
+  bottom-screen health bar). Killing it makes that island the new home (shrine moves there), tier +1, "NEW HOME" banner.
+  `bossesDefeated` is saved; TODO(portal) in `Game3D.onBossDefeated` marks where the post-3rd-boss portal will hook in.
+- **Persistence**: `localStorage['chromawake_islands_v1']` = seed, banked XP, upgrade levels, home index/tier, bosses defeated.
+  Carried XP is not saved.
+- Debug: `debug.loadIslands(seed?)`, `giveXp(n)`, `teleportIsland(i)`, `killBoss()`, `getIslandState()`, `islandInfo(i)`,
+  `islandSpawns(on)`, `resetIslands()`, `toTitle()`.
 
 ### Platforming test room
 Title screen **TEST ROOM** (D-pad down + A) or `window.game.debug.loadTestRoom()`. Pause menu has **LEAVE TEST ROOM** (back to title).
@@ -110,7 +145,9 @@ boot + offline check, A starts, stick moves, un-aimed strike misses an enemy beh
 rumble on hit/damage, aim-assist, Start pause/resume, boon screen D-pad + A, charged dash, then the test room (gap clears at high
 charge and fails at low, threshold window, wall blocks walking, dash up one step but not two, walk-off fall, pit respawn,
 dead-zone camera, enemies stay on ledges, pause LEAVE + title TEST ROOM button, arena still starts). Exit code is non-zero on failure.
-`--room-only` skips the arena section for quick test-room iteration.
+Then the ISLANDS checks (title pad entry, empty home, banking, pad upgrade purchase, all four upgrades, recall + interruption, pad LB
+recall, death penalty, difficulty ramp, real dash crossing of gaps 1-12 at ~81% charge, boss spawn/kill/new home, reload persistence,
+reset, draw budget). `--room-only` / `--islands-only` run just those sections.
 `node tools/headless-test.mjs --no-pad` just boots and plays with the keyboard for a screenshot.
 
 ## Provenance

@@ -317,6 +317,37 @@
       cursor: pointer;
       transition: background-color 0.15s ease, transform 0.1s ease;
     }
+    body:not(.islands-mode) .islands-only { display: none !important; }
+    body.islands-mode .arena-only { display: none !important; }
+    .isl-xp-row { display: flex; gap: 14px; justify-content: center; font-size: 13px; letter-spacing: 0.06em; margin-top: 4px; }
+    .isl-xp-carried b { color: #F4A261; font-size: 15px; }
+    .isl-xp-banked b { color: #8FD6C8; font-size: 15px; }
+    .isl-boss { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); width: min(560px, 70vw); display: none;
+      background: rgba(24,22,20,0.82); border: 2px solid #1a1816; padding: 6px 10px 8px; color: #E5E1D8; text-align: center; pointer-events: none; }
+    .isl-boss.show { display: block; }
+    .isl-boss-name { font-size: 14px; letter-spacing: 0.18em; margin-bottom: 4px; color: #FF2A3A; font-weight: 700; }
+    .isl-boss-track { height: 12px; background: #3a3632; border: 1px solid #000; }
+    .isl-boss-fill { height: 100%; width: 100%; background: #E63946; transition: width 0.12s; }
+    .isl-prompt { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); padding: 6px 14px; display: none;
+      background: rgba(24,22,20,0.8); color: #E5E1D8; font-size: 14px; letter-spacing: 0.08em; pointer-events: none; }
+    .isl-prompt.show { display: block; }
+    .isl-recall { position: absolute; left: 50%; bottom: 80px; transform: translateX(-50%); width: 240px; display: none; text-align: center; pointer-events: none; }
+    .isl-recall.show { display: block; }
+    .isl-recall-label { color: #8FD6C8; font-size: 12px; letter-spacing: 0.16em; margin-bottom: 3px; text-shadow: 0 1px 2px #000; }
+    .isl-recall-track { height: 8px; background: rgba(24,22,20,0.8); border: 1px solid #000; }
+    .isl-recall-fill { height: 100%; width: 0%; background: #8FD6C8; }
+    .upg-card { max-width: 560px; }
+    .upg-bank { color: #8FD6C8; letter-spacing: 0.1em; margin-bottom: 10px; font-size: 15px; }
+    .upg-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+    .upg-btn { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; padding: 10px 14px;
+      background: #2b2825; color: #E5E1D8; border: 2px solid #1a1816; font: inherit; font-size: 14px; letter-spacing: 0.05em; cursor: pointer; }
+    .upg-btn:focus, .upg-btn:hover { outline: 3px solid #F4A261; }
+    .upg-btn.cant { opacity: 0.55; }
+    .upg-btn.maxed { opacity: 0.45; }
+    .upg-btn .upg-name { font-weight: 700; }
+    .upg-btn .upg-desc { font-size: 11px; color: #bdb7ad; display: block; }
+    .upg-btn .upg-cost { color: #F4A261; white-space: nowrap; }
+    .upg-pips { color: #8FD6C8; letter-spacing: 2px; }
     .cta-btn.secondary-btn {
       display: block;
       margin: 12px auto 0;
@@ -469,7 +500,14 @@
             <div class="bar-track"><div id="shield-fill" class="bar-fill"></div></div>
           </div>
         </div>
-        <div class="ink-panel hud-wave">
+        <div class="ink-panel hud-wave islands-only" id="islands-panel">
+          <div id="isl-where" class="wave-title">HOME • TIER 0</div>
+          <div class="isl-xp-row">
+            <span class="isl-xp-carried">CARRIED <b id="isl-carried">0</b> XP</span>
+            <span class="isl-xp-banked">BANKED <b id="isl-banked">0</b> XP</span>
+          </div>
+        </div>
+        <div class="ink-panel hud-wave arena-only">
           <div id="wave-text" class="wave-title">WAVE 1 • 4 FOES</div>
           <div id="score-text" class="score-title">SCORE 0</div>
         </div>
@@ -487,6 +525,9 @@
         </div>
       </div>
 
+      <div id="isl-boss" class="isl-boss"><div id="isl-boss-name" class="isl-boss-name">HARBOR COLOSSUS</div><div class="isl-boss-track"><div id="isl-boss-fill" class="isl-boss-fill"></div></div></div>
+      <div id="isl-prompt" class="isl-prompt"></div>
+      <div id="isl-recall" class="isl-recall"><div class="isl-recall-label">RECALLING HOME</div><div class="isl-recall-track"><div id="isl-recall-fill" class="isl-recall-fill"></div></div></div>
       <div id="wave-banner" class="wave-banner">
         <div id="wave-banner-num" class="wave-banner-num">WAVE 1</div>
         <div id="wave-banner-sub" class="wave-banner-sub">ASH TIDE</div>
@@ -501,9 +542,10 @@
           Carve through the bleached stone harbor. Chain combos to awaken color across the pier and forge your Color Shield.
         </div>
         <div class="controls-line">
-          WASD / Arrows Move &nbsp;•&nbsp; Space Jump &nbsp;•&nbsp; Hold Shift / K Dash (charge) &nbsp;•&nbsp; J / Z / Click Strike
+          WASD / Arrows Move &nbsp;•&nbsp; Space Jump &nbsp;•&nbsp; Hold Shift / K Dash (charge) &nbsp;•&nbsp; J / Z / Click Strike &nbsp;•&nbsp; Islands: E Shrine, hold R Recall
         </div>
-        <button id="btn-start" class="cta-btn" type="button">ENTER HARBOR</button>
+        <button id="btn-islands" class="cta-btn" type="button">ISLANDS</button>
+        <button id="btn-start" class="cta-btn secondary-btn" type="button">ARENA</button>
         <button id="btn-testroom" class="cta-btn secondary-btn" type="button">TEST ROOM</button>
       </div>
     </div>
@@ -512,6 +554,15 @@
       <div class="boon-wrap">
         <div class="boon-header">AWAKEN A CHROMA BOON</div>
         <div id="boon-grid" class="boon-grid"></div>
+      </div>
+    </div>
+
+    <div id="upgrade-overlay" class="overlay-backdrop dim">
+      <div class="modal-card upg-card">
+        <div class="title-logo" style="font-size:28px; margin-bottom:6px;">SHRINE OF HUES</div>
+        <div id="upg-bank" class="upg-bank">BANKED 0 XP</div>
+        <div id="upg-list" class="upg-list"></div>
+        <button id="btn-upg-close" class="cta-btn secondary-btn" data-back type="button">CLOSE</button>
       </div>
     </div>
 

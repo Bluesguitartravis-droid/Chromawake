@@ -93,7 +93,11 @@ export class DomHud {
   }
 
   public showWaveBanner(wave: number, label: string): void {
-    this.waveBannerNum.textContent = `WAVE ${wave}`;
+    this.showBanner(`WAVE ${wave}`, label);
+  }
+
+  public showBanner(title: string, label: string, ms = 1750): void {
+    this.waveBannerNum.textContent = title;
     this.waveBannerSub.textContent = label;
     this.waveBanner.classList.add('show');
     if (this.bannerTimeout !== null) {
@@ -102,7 +106,7 @@ export class DomHud {
     this.bannerTimeout = window.setTimeout(() => {
       this.waveBanner.classList.remove('show');
       this.bannerTimeout = null;
-    }, 1750);
+    }, ms);
   }
 
   public showBoons(boons: BoonDef[]): void {
@@ -252,6 +256,17 @@ export class DomHud {
         `Score: <b>${snap.score}</b> &nbsp;•&nbsp; Best: <b>${snap.bestScore}</b>`;
     }
 
+    if (snap.player.maxHp !== this.hpDiamonds.length) {
+      // Max HP can change (Islands upgrades): rebuild the diamond row.
+      const hpRow = document.getElementById('hp-row')!;
+      while (this.hpDiamonds.length < snap.player.maxHp) {
+        const d = document.createElement('div');
+        d.className = 'hp-diamond active';
+        hpRow.appendChild(d);
+        this.hpDiamonds.push(d);
+      }
+      while (this.hpDiamonds.length > snap.player.maxHp) this.hpDiamonds.pop()!.remove();
+    }
     for (let i = 0; i < this.hpDiamonds.length; i++) {
       this.hpDiamonds[i].classList.toggle('active', i < snap.player.hp);
     }

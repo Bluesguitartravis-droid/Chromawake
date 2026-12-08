@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { soundManager } from './audio';
-import { ARENA_HALF_D, ARENA_HALF_W, BOON_POOL, getWaveSpawns, PALETTE, PLAYER_CONFIG } from './constants';
+import { ARENA_HALF_D, ARENA_HALF_W, BOON_POOL, DASH_CONFIG, getWaveSpawns, PALETTE, PLAYER_CONFIG } from './constants';
 import { Enemy3D, RopeProjectile3D } from './entities/Enemy3D';
 import { Player3D } from './entities/Player3D';
 import { DiagOverlay } from './diagnostics';
@@ -14,7 +14,27 @@ import { DomHud } from './systems/DomHud';
 import { HarborArena } from './systems/HarborArena';
 import { ModelLibrary } from './systems/ModelLibrary';
 import { TEST_ROOM_ENEMIES, TEST_ROOM_PIT_Y, TEST_ROOM_SPAWN, TestRoom } from './systems/TestRoom';
-import { ARENA_WORLD } from './systems/World';
+import { ARENA_WORLD, BlockWorld } from './systems/World';
+import { BlockMeshSet } from './systems/BlockMesh';
+import {
+  BASE_XP,
+  BOSS_EVERY,
+  BOSS_XP,
+  difficultyFor,
+  ISLAND_DEPTH,
+  IslandChain,
+  ISLANDS_PIT_Y,
+} from './systems/Islands';
+import {
+  applyUpgrades,
+  buyUpgrade,
+  clearIslandSave,
+  IslandSaveData,
+  loadIslandSave,
+  saveIslandSave,
+  UpgradeId,
+} from './systems/IslandSave';
+import { IslandsHud } from './systems/IslandsHud';
 import { EnemyKind, GameStateSnapshot, ScreenState } from './types';
 
 const INV_SQRT2 = Math.SQRT1_2;
@@ -55,7 +75,27 @@ export class Game3D {
   private waveTransitionDelay = 0;
   private debugHoldWave = false;
   /** 'arena' = the wave game; 'testroom' = platforming sandbox (no waves/boons, pits, dead-zone camera). */
-  private mode: 'arena' | 'testroom' = 'arena';
+  private mode: 'arena' | 'testroom' | 'islands' = 'arena';
+  // ---- ISLANDS mode state ----
+  private islands: IslandChain | null = null;
+  private islandSave: IslandSaveData = loadIslandSave();
+  private islandMesh: BlockMeshSet | null = null;
+  private islandGroup = new THREE.Group();
+  private shrine = new THREE.Group();
+  private shrineCrystal: THREE.Mesh | null = null;
+  private islandPit: THREE.Mesh | null = null;
+  private islandWin = { a: -1, b: -1, home: -1 };
+  private curIsland = 0;
+  private carriedXp = 0;
+  private spawnedIslands = new Set<number>();
+  private clearedIslands = new Set<number>();
+  private onShrine = false;
+  private recallHeld = 0;
+  private recallBlocked = false;
+  private islandDeaths = 0;
+  private recalls = 0;
+  private debugIslandSpawns = true;
+  private islandsHud!: IslandsHud;
   private testRoom: TestRoom | null = null;
   private pitFalls = 0;
   /** Debug: stop simulation in the rAF loop (rendering continues) so tests can screenshot exact sim states. */
@@ -107,7 +147,14 @@ export class Game3D {
     document.getElementById('btn-testroom')?.addEventListener('click', () => {
       if (this.screenState === 'title') this.loadTestRoom();
     });
-    document.getElementById('btn-leave-room')?.addEventListener('click', () => this.leaveTestRoom());
+    document.getElementById('btn-leave-room')?.addEventListener('click', () => this.leaveMode());
+    document.getElementById('btn-islands')?.addEventListener('click', () => {
+      if (this.screenState === 'title') this.loadIslands();
+    });
+    this.islandsHud = new IslandsHud(
+      (id) => this.buyIslandUpgrade(id),
+      () => this.closeShrineMenu()
+    );
 
     this.hud = new DomHud({
       onStart: () => this.startGame(),
@@ -259,6 +306,7 @@ export class Game3D {
 
   // ---------------------------------------------------------------- test room
   public loadTestRoom(): void {
+    if (this.mode === 'islands') this.unloadIslands();
     soundManager.unlock();
     soundManager.play('ui_click', 0.85);
     if (!this.testRoom) this.testRoom = new TestRoom(this.scene, this.models);
@@ -288,15 +336,24 @@ export class Game3D {
     this.screenState = 'playing';
     this.camTarget.set(this.player.x, 0.8, this.player.z);
     const leave = document.getElementById('btn-leave-room');
-    if (leave) leave.style.display = '';
+    if (leave) {
+      leave.style.display = '';
+      leave.textContent = 'LEAVE TEST ROOM';
+    }
     setTouchControls(true);
     this.spawnRoomEnemies();
   }
 
   public leaveTestRoom(): void {
-    if (this.mode !== 'testroom') return;
+    this.leaveMode();
+  }
+
+  /** Pause-menu "LEAVE": test room / islands back to the title (arena restored underneath). */
+  public leaveMode(): void {
+    if (this.mode === 'arena') return;
     soundManager.play('ui_click', 0.85);
-    this.unloadTestRoom();
+    if (this.mode === 'testroom') this.unloadTestRoom();
+    else this.unloadIslands();
     this.paused = false;
     this.screenState = 'title';
     setTouchControls(false);
@@ -328,20 +385,23 @@ export class Game3D {
 
   /** Pit fall: small damage, respawn at last safe ground (nudged inward), brief i-frames. */
   private handlePitFall(): void {
-    const room = this.testRoom;
-    if (!room) return;
+    const world = this.player.world;
+    if (!(world instanceof BlockWorld)) return;
     this.pitFalls += 1;
+    this.interruptRecall();
     const p = this.player;
     p.cancelDashCharge();
     p.hp = Math.max(1, p.hp - 1);
     let { x, y, z } = p.lastSafe;
-    let blk = room.world.blockAt(x, z, y + 0.01);
+    let blk = world.blockAt(x, z, y + 0.01);
     if (!blk) {
-      // lastSafe is not on solid ground (e.g. a debug teleport over a pit): fall back to the room spawn.
-      x = TEST_ROOM_SPAWN.x;
-      z = TEST_ROOM_SPAWN.z;
-      y = 0;
-      blk = room.world.blockAt(x, z, 0.01);
+      // lastSafe is not on solid ground (e.g. a debug teleport over a pit): fall back to the spawn point.
+      const sp = this.mode === 'islands' ? this.homeSpawn() : { x: TEST_ROOM_SPAWN.x, y: 0, z: TEST_ROOM_SPAWN.z };
+      if (this.mode === 'islands') this.updateIslandWindow(sp.x);
+      x = sp.x;
+      z = sp.z;
+      y = sp.y;
+      blk = (this.player.world as BlockWorld).blockAt(x, z, y + 0.01);
     }
     if (blk) {
       const m = 0.9;
@@ -386,7 +446,338 @@ export class Game3D {
     this.camTarget.y = THREE.MathUtils.lerp(this.camTarget.y, gy, Math.min(1, dt * 3));
   }
 
+  // ---------------------------------------------------------------- ISLANDS mode
+  public loadIslands(seed?: number): void {
+    if (this.mode === 'testroom') this.unloadTestRoom();
+    soundManager.unlock();
+    soundManager.play('ui_click', 0.85);
+    this.islandSave = loadIslandSave();
+    if (seed !== undefined && seed !== this.islandSave.seed) {
+      this.islandSave.seed = seed;
+      saveIslandSave(this.islandSave);
+    }
+    this.islands = new IslandChain(this.islandSave.seed);
+    if (!this.islandMesh) this.buildIslandVisuals();
+    this.clearEntities();
+    this.arena.clearPaint();
+    this.hud.clearWorldFx();
+    this.hud.hideBoons();
+    this.mode = 'islands';
+    this.arena.group.visible = false;
+    this.arena.lightFollow = 1;
+    this.islandGroup.visible = true;
+    this.islandWin = { a: -1, b: -1, home: -1 };
+    this.carriedXp = 0;
+    this.recallHeld = 0;
+    this.recallBlocked = false;
+    this.onShrine = false;
+    this.pitFalls = 0;
+    this.score = 0;
+    this.wave = 1;
+    this.combo = 0;
+    this.maxCombo = 0;
+    this.comboTimer = 0;
+    this.comboDecayMult = 1;
+    this.shieldChargeCounter = 0;
+    this.splashBurstEnabled = false;
+    this.paused = false;
+    this.screenState = 'playing';
+    this.pad.consume('lb');
+    this.player.reset(0, 0);
+    applyUpgrades(this.player, this.islandSave, true);
+    this.respawnAtHome();
+    const leave = document.getElementById('btn-leave-room');
+    if (leave) {
+      leave.style.display = '';
+      leave.textContent = 'LEAVE TO TITLE';
+    }
+    this.islandsHud.setActive(true);
+    setTouchControls(true);
+    this.hud.showBanner('ISLANDS', `HOME • TIER ${this.islandSave.homeTier}`);
+  }
+
+  private unloadIslands(): void {
+    this.clearEntities();
+    this.islandsHud.setActive(false);
+    this.mode = 'arena';
+    this.islandGroup.visible = false;
+    this.arena.group.visible = true;
+    this.arena.lightFollow = 0.5;
+    this.player.world = ARENA_WORLD;
+    this.player.reset(0, 0);
+    const leave = document.getElementById('btn-leave-room');
+    if (leave) leave.style.display = 'none';
+  }
+
+  private buildIslandVisuals(): void {
+    this.islandMesh = new BlockMeshSet(this.models, 'isl');
+    // Shrine / XP bank: stone dais + floating crystal + glow ring (3 draws, shown on the current home only).
+    const dais = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.5, 1.7, 0.36, 18),
+      new THREE.MeshStandardMaterial({ color: 0xd8d2c6, map: this.models.textures.pillarStone, roughness: 0.9 })
+    );
+    dais.position.y = 0.18;
+    dais.castShadow = true;
+    const crystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.62, 0),
+      new THREE.MeshStandardMaterial({ color: 0x8fd6c8, emissive: 0x2f8f80, emissiveIntensity: 0.9, roughness: 0.3, flatShading: true })
+    );
+    crystal.position.y = 1.9;
+    crystal.scale.set(0.8, 1.35, 0.8);
+    this.shrineCrystal = crystal;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(1.75, 2.05, 32),
+      new THREE.MeshBasicMaterial({ color: 0x8fd6c8, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.04;
+    this.shrine.add(dais, crystal, ring);
+    this.shrine.name = 'isl_shrine';
+    this.islandPit = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), new THREE.MeshBasicMaterial({ color: 0x2a2824 }));
+    this.islandPit.rotation.x = -Math.PI / 2;
+    this.islandPit.position.y = ISLANDS_PIT_Y - 4;
+    this.islandPit.name = 'isl_void';
+    this.islandGroup.add(this.islandMesh.group, this.shrine, this.islandPit);
+    this.islandGroup.visible = false;
+    this.scene.add(this.islandGroup);
+  }
+
+  private homeSpawn(): { x: number; y: number; z: number } {
+    const home = this.islands!.get(this.islandSave.homeIndex);
+    return { x: home.center.x - 4, y: home.top, z: home.center.z };
+  }
+
+  /** Stream islands: only [cur-2, cur+4] exist as merged geometry + collision. Rebuilds when that window changes. */
+  private updateIslandWindow(px = this.player.x, force = false): void {
+    const chain = this.islands;
+    if (!chain || !this.islandMesh) return;
+    const c = chain.indexAtX(px);
+    this.curIsland = c;
+    const a = Math.max(0, c - 2);
+    const b = c + 4;
+    const home = this.islandSave.homeIndex;
+    if (!force && a === this.islandWin.a && b === this.islandWin.b && home === this.islandWin.home) return;
+    this.islandWin = { a, b, home };
+    const blocks = chain.blocksInRange(a, b);
+    this.islandMesh.setBlocks(blocks, (blk) => blk.top - ISLAND_DEPTH);
+    const big = 1e5;
+    this.player.world = new BlockWorld(blocks, { minX: -big, maxX: big, minZ: -big, maxZ: big });
+    const h = chain.get(home);
+    this.shrine.visible = home >= a && home <= b;
+    this.shrine.position.set(h.center.x, h.top, h.center.z);
+  }
+
+  private respawnAtHome(): void {
+    const sp = this.homeSpawn();
+    this.updateIslandWindow(sp.x, true);
+    this.player.respawnAt(sp.x, sp.y, sp.z);
+    this.player.facingAngle = Math.PI * 0.5;
+    this.clearEntities();
+    this.spawnedIslands.clear();
+    this.clearedIslands.clear();
+    this.recallHeld = 0;
+    this.onShrine = false;
+    this.camTarget.set(sp.x, sp.y + 0.8, sp.z);
+  }
+
+  private spawnIsland(i: number): void {
+    const chain = this.islands!;
+    const isl = chain.get(i);
+    const diff = difficultyFor(i);
+    const m = isl.main;
+    const confine = { minX: m.minX, maxX: m.maxX, minZ: m.minZ, maxZ: m.maxZ };
+    const add = (kind: EnemyKind, x: number, z: number): Enemy3D => {
+      this.debugSpawn(kind, x, z);
+      const e = this.enemies[this.enemies.length - 1];
+      e.baseY = isl.top;
+      e.confine = confine;
+      e.islandIndex = i;
+      e.damage = diff.damage;
+      e.maxHp = Math.round(e.maxHp * diff.hpScale);
+      e.hp = e.maxHp;
+      e.xpValue = Math.round(BASE_XP[kind] * diff.xpScale);
+      // Draw budget: island enemies rely on their blob shadow disc instead of the shadow-map pass.
+      e.model.traverse((o) => {
+        o.castShadow = false;
+      });
+      return e;
+    };
+    if (i % BOSS_EVERY === 0) {
+      const boss = add('dock_capstan', isl.center.x + 3, isl.center.z);
+      boss.makeBoss(2.0, 6);
+      boss.damage = diff.damage + 1;
+      boss.xpValue = Math.round(BOSS_XP * diff.xpScale);
+      const escorts = Math.floor((i - BOSS_EVERY) / BOSS_EVERY);
+      for (let k = 0; k < Math.min(4, escorts); k++) add('ash_porter', isl.spawnSpots[k].x, isl.spawnSpots[k].z);
+    } else {
+      let capstans = 0;
+      for (let k = 0; k < diff.count; k++) {
+        let kind = diff.kinds[(k * 7 + i * 3) % diff.kinds.length];
+        if (kind === 'dock_capstan' && capstans >= (diff.level >= 15 ? 2 : 1)) kind = 'ash_porter';
+        if (kind === 'dock_capstan') capstans++;
+        const sp = isl.spawnSpots[k % isl.spawnSpots.length];
+        add(kind, sp.x, sp.z);
+      }
+    }
+    this.spawnedIslands.add(i);
+  }
+
+  private updateIslands(dt: number, interactPressed: boolean): void {
+    const chain = this.islands;
+    if (!chain) return;
+    const p = this.player;
+    this.updateIslandWindow();
+    const c = this.curIsland;
+    const home = this.islandSave.homeIndex;
+    const homeIsl = chain.get(home);
+
+    // Enemies: despawn islands we left behind, spawn the island we step onto (never on/behind home).
+    for (let k = this.enemies.length - 1; k >= 0; k--) {
+      const e = this.enemies[k];
+      if (e.islandIndex >= 0 && Math.abs(e.islandIndex - c) > 1) {
+        this.spawnedIslands.delete(e.islandIndex);
+        e.destroy();
+        this.enemies.splice(k, 1);
+      }
+    }
+    for (const idx of [...this.spawnedIslands]) {
+      if (!this.enemies.some((e) => e.islandIndex === idx)) {
+        this.spawnedIslands.delete(idx);
+        this.clearedIslands.add(idx);
+      }
+    }
+    const cur = chain.get(c);
+    if (
+      this.debugIslandSpawns &&
+      c > home &&
+      !this.spawnedIslands.has(c) &&
+      !this.clearedIslands.has(c) &&
+      p.x >= cur.main.minX - 0.2 &&
+      p.grounded
+    ) {
+      this.spawnIsland(c);
+      if (c % BOSS_EVERY === 0) this.hud.showBanner(`ISLAND ${c}`, 'A COLOSSUS STIRS', 2200);
+    }
+
+    // Shrine: stepping on banks carried XP and opens the upgrade menu; LB / E re-opens while standing on it.
+    const lbPressed = this.pad.consume('lb');
+    const ePressed = interactPressed;
+    const onShrine =
+      c === home && p.grounded && Math.abs(p.y - homeIsl.top) < 0.05 && Math.hypot(p.x - homeIsl.center.x, p.z - homeIsl.center.z) < 1.8;
+    if (onShrine && (!this.onShrine || lbPressed || ePressed)) this.useShrine();
+    this.onShrine = onShrine;
+
+    // Recall: hold LB (pad) or R (keyboard) for 2 s away from home. Taking damage interrupts it (release to retry).
+    const holding = this.pad.isDown('lb') || this.keysDown.has('KeyR');
+    if (!holding) this.recallBlocked = false;
+    if (c !== home && holding && !this.recallBlocked) {
+      this.recallHeld += dt;
+      if (this.recallHeld >= 2.0) this.recallHome();
+    } else {
+      this.recallHeld = 0;
+    }
+    this.islandsHud.setRecall(this.recallHeld > 0 ? this.recallHeld / 2.0 : null);
+
+    let prompt: string | null = null;
+    if (onShrine) prompt = 'SHRINE — LB / E: UPGRADES';
+    else if (c === home) prompt = 'STEP ON THE SHRINE TO BANK XP';
+    else if (this.recallBlocked) prompt = 'RECALL INTERRUPTED — RELEASE TO RETRY';
+    this.islandsHud.setPrompt(prompt);
+
+    const boss = this.enemies.find((e) => e.isBoss && e.alive);
+    this.islandsHud.setBoss(boss ? { name: `HARBOR COLOSSUS — ISLAND ${boss.islandIndex}`, hp: boss.hp, maxHp: boss.maxHp } : null);
+    const where = c === home ? `HOME • TIER ${this.islandSave.homeTier}` : `ISLAND ${c} • LV ${difficultyFor(c).level}`;
+    this.islandsHud.sync(where, this.carriedXp, this.islandSave.banked);
+
+    if (this.islandPit) this.islandPit.position.set(p.x, ISLANDS_PIT_Y - 4, p.z);
+    if (this.shrineCrystal) {
+      this.shrineCrystal.rotation.y += dt * 1.4;
+      this.shrineCrystal.position.y = 1.9 + Math.sin(this.simTime * 2.2) * 0.12;
+    }
+  }
+
+  private useShrine(): void {
+    if (this.carriedXp > 0) {
+      const n = this.carriedXp;
+      this.islandSave.banked += n;
+      this.carriedXp = 0;
+      saveIslandSave(this.islandSave);
+      this.hud.spawnFloatingText(this.player.x, this.player.y + 2.6, this.player.z, `+${n} XP BANKED`, '#8FD6C8');
+      soundManager.play('shield_up', 0.7, 300);
+    }
+    this.player.hp = this.player.maxHp; // the shrine also restores you
+    this.player.cancelDashCharge();
+    this.islandsHud.openMenu(this.islandSave);
+  }
+
+  private buyIslandUpgrade(id: UpgradeId): void {
+    if (buyUpgrade(this.islandSave, id)) {
+      saveIslandSave(this.islandSave);
+      applyUpgrades(this.player, this.islandSave, false);
+      soundManager.play('shield_up', 0.8, 600);
+      Rumble.dashReset();
+    } else {
+      soundManager.play('ui_click', 0.5, -600);
+    }
+    this.islandsHud.renderMenu(this.islandSave);
+  }
+
+  private closeShrineMenu(): void {
+    this.islandsHud.closeMenu();
+    // B (dash) is also the menu's back button: treat it as already held so closing never fires a dash.
+    this.dashPrevHeld = true;
+    soundManager.play('ui_click', 0.6);
+  }
+
+  private interruptRecall(): void {
+    if (this.recallHeld > 0) {
+      this.recallHeld = 0;
+      this.recallBlocked = true;
+      this.hud.spawnFloatingText(this.player.x, this.player.y + 2.9, this.player.z, 'RECALL INTERRUPTED', '#E63946');
+    }
+  }
+
+  private recallHome(): void {
+    this.recalls += 1;
+    this.recallHeld = 0;
+    this.recallBlocked = true; // must release before another recall
+    this.respawnAtHome();
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.8);
+    this.hud.showBanner('RECALLED', `${this.carriedXp} XP CARRIED HOME`, 1500);
+    Rumble.dashReset();
+  }
+
+  /** Islands death: carried XP is lost, you wake at home with full HP. */
+  private islandDeath(): void {
+    const lost = this.carriedXp;
+    this.carriedXp = 0;
+    this.islandDeaths += 1;
+    this.player.hp = this.player.maxHp;
+    this.respawnAtHome();
+    this.player.invulnTimer = 1.5;
+    this.hud.showBanner('YOU FELL', lost > 0 ? `${lost} CARRIED XP LOST` : 'BACK AT HOME', 2200);
+  }
+
+  private onBossDefeated(i: number): void {
+    const sv = this.islandSave;
+    sv.bossesDefeated += 1;
+    sv.homeIndex = Math.max(sv.homeIndex, i);
+    sv.homeTier = sv.bossesDefeated;
+    saveIslandSave(sv);
+    // TODO(portal): after the 3rd boss (sv.bossesDefeated >= 3) open a portal to the next level. Deferred by design.
+    this.spawnedIslands.clear();
+    this.clearedIslands.clear();
+    this.updateIslandWindow(this.player.x, true);
+    this.hud.showBanner('NEW HOME', `TIER ${sv.homeTier} • SHRINE AWAKENED`, 2600);
+    this.triggerShake(0.3, 0.5);
+  }
+
   public restartRun(): void {
+    if (this.mode === 'islands') {
+      this.hud.hideBoons();
+      this.loadIslands();
+      return;
+    }
     if (this.mode === 'testroom') {
       this.hud.hideBoons();
       this.loadTestRoom();
@@ -493,6 +884,7 @@ export class Game3D {
       if (distXZ > hitRadius + PLAYER_CONFIG.radius || distY > 2.2) return false;
 
       const outcome = this.player.takeHit(dirX, dirZ);
+      if (outcome !== 'invuln') this.interruptRecall();
       if (outcome === 'shield_blocked') {
         Rumble.shieldBreak();
         this.triggerShake(0.18, 0.35);
@@ -505,8 +897,10 @@ export class Game3D {
         this.shieldChargeCounter = 0;
         this.triggerShake(0.24, 0.52);
         this.hitstopTimer = 0.06;
+        if (enemy.damage > 1) this.player.hp = Math.max(0, this.player.hp - (enemy.damage - 1));
         if (this.player.hp <= 0) {
-          this.triggerGameOver();
+          if (this.mode === 'islands') this.islandDeath();
+          else this.triggerGameOver();
         }
       }
       return true;
@@ -563,7 +957,7 @@ export class Game3D {
       this.player.updateIdleOnly(dt, this.simTime);
       this.arena.update(dt, this.simTime, 0, 0, 0);
       if (this.consumeJustPressed('Enter') || this.consumeJustPressed('Space')) {
-        this.startGame();
+        this.loadIslands(); // ISLANDS is the default title option
       }
       this.keysJustPressed.clear();
       this.updateCamera(dt);
@@ -601,6 +995,16 @@ export class Game3D {
       return;
     }
 
+    if (this.mode === 'islands' && this.islandsHud.menuOpen) {
+      // Shrine menu open: the world waits (PadMenu drives the buttons; Escape closes).
+      if (this.consumeJustPressed('Escape')) this.closeShrineMenu();
+      this.player.cancelDashCharge();
+      this.dashPrevHeld = this.isDashHeld();
+      this.keysJustPressed.clear();
+      this.updateCamera(dt);
+      this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+      return;
+    }
     if (this.consumeJustPressed('KeyP') || this.consumeJustPressed('Escape') || this.pad.consume('start')) {
       this.paused = !this.paused;
     }
@@ -620,6 +1024,7 @@ export class Game3D {
       return;
     }
 
+    const interactPressed = this.consumeJustPressed('KeyE'); // islands shrine (read before readInputs clears just-pressed keys)
     const { moveX, moveZ, jumpPressed, dashHeld, dashAim, strikePressed, strikeFromPad } = this.readInputs();
     this.keysJustPressed.clear();
 
@@ -632,6 +1037,10 @@ export class Game3D {
 
     this.player.update(dt, this.simTime, moveX, moveZ);
     if (this.mode === 'testroom' && this.player.y < TEST_ROOM_PIT_Y) this.handlePitFall();
+    if (this.mode === 'islands') {
+      if (this.player.y < ISLANDS_PIT_Y) this.handlePitFall();
+      this.updateIslands(dt, interactPressed);
+    }
 
     if (this.combo > 0) {
       this.comboTimer -= dt;
@@ -680,7 +1089,9 @@ export class Game3D {
 
     this.updateRopes(dt);
 
-    if (this.mode === 'testroom') {
+    if (this.mode === 'islands') {
+      // no waves / boons: islands spawn their own enemies (updateIslands)
+    } else if (this.mode === 'testroom') {
       if (this.enemies.length === 0) {
         this.roomRespawnTimer += dt;
         if (this.roomRespawnTimer >= 4) {
@@ -744,6 +1155,11 @@ export class Game3D {
   }
 
   private onKillEnemy(enemy: Enemy3D): void {
+    if (this.mode === 'islands' && enemy.xpValue > 0) {
+      this.carriedXp += enemy.xpValue;
+      this.hud.spawnFloatingText(enemy.x, enemy.y + enemy.baseY + enemy.getHpBarHeight() + 0.6, enemy.z, `+${enemy.xpValue} XP`, '#F4A261');
+      if (enemy.isBoss) this.onBossDefeated(enemy.islandIndex);
+    }
     const bonus = enemy.kind === 'dock_capstan' ? 350 : 120;
     this.score += bonus + this.combo * 15;
     this.arena.splashPaint(enemy.x - 0.55, enemy.z - 0.4, 1.35, PALETTE.VERMILION);
@@ -963,7 +1379,7 @@ export class Game3D {
       return;
     }
 
-    if (this.mode === 'testroom') {
+    if (this.mode !== 'arena') {
       this.updateTestRoomCamera(dt);
     } else {
       const goalX = THREE.MathUtils.clamp(this.player.x * 0.68, -6.5, 6.5);
@@ -1101,7 +1517,8 @@ export class Game3D {
         teleportPlayer: (x: number, z: number) => {
           self.player.x = x;
           self.player.z = z;
-          if (self.mode === 'testroom') {
+          if (self.mode === 'islands') self.updateIslandWindow(x);
+          if (self.mode !== 'arena') {
             const g = self.player.world.groundAt(x, z, 99, 0);
             const safe = { ...self.player.lastSafe };
             self.player.respawnAt(x, g ?? 0, z);
@@ -1112,6 +1529,89 @@ export class Game3D {
           }
         },
         loadTestRoom: () => self.loadTestRoom(),
+        loadIslands: (seed?: number) => self.loadIslands(seed),
+        toTitle: () => {
+          if (self.mode === 'testroom') self.unloadTestRoom();
+          else if (self.mode === 'islands') self.unloadIslands();
+          self.clearEntities();
+          self.hud.hideBoons();
+          self.paused = false;
+          self.screenState = 'title';
+          setTouchControls(false);
+        },
+        resetIslands: () => {
+          clearIslandSave();
+          self.islandSave = loadIslandSave();
+          if (self.mode === 'islands') self.loadIslands();
+        },
+        giveXp: (n: number) => {
+          self.carriedXp += Math.max(0, Math.floor(n));
+        },
+        teleportIsland: (i: number) => {
+          if (self.mode !== 'islands' || !self.islands) return;
+          const isl = self.islands.get(i);
+          const x = i === 0 ? isl.center.x - 4 : isl.main.minX + 1.5;
+          const z = isl.linkIn ? isl.linkIn.laneZ : isl.center.z;
+          self.updateIslandWindow(x);
+          self.player.respawnAt(x, isl.top, z);
+          self.camTarget.set(x, isl.top + 0.8, z);
+        },
+        killBoss: () => {
+          const b = self.enemies.find((e) => e.isBoss && e.alive);
+          if (b) self.onHitEnemy(b, b.hp + 1, 1, 0);
+          return !!b;
+        },
+        islandSpawns: (on: boolean) => {
+          self.debugIslandSpawns = on;
+        },
+        islandInfo: (i: number) => {
+          const chain = self.islands ?? new IslandChain(self.islandSave.seed);
+          const isl = chain.get(i);
+          return { index: i, shape: isl.shape, main: { ...isl.main }, top: isl.top, center: { ...isl.center }, link: isl.linkIn ? { ...isl.linkIn } : null, difficulty: difficultyFor(i) };
+        },
+        getIslandState: () => {
+          const p = self.player;
+          const sv = self.islandSave;
+          return {
+            mode: self.mode,
+            seed: sv.seed,
+            cur: self.curIsland,
+            home: sv.homeIndex,
+            tier: sv.homeTier,
+            bossesDefeated: sv.bossesDefeated,
+            carried: self.carriedXp,
+            banked: sv.banked,
+            upgrades: { ...sv.upgrades },
+            hp: p.hp,
+            maxHp: p.maxHp,
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            grounded: p.grounded,
+            onShrine: self.onShrine,
+            menuOpen: self.islandsHud.menuOpen,
+            recallHeld: self.recallHeld,
+            recallBlocked: self.recallBlocked,
+            recalls: self.recalls,
+            deaths: self.islandDeaths,
+            pitFalls: self.pitFalls,
+            dashChargeTime: p.getDashDebug().chargeTimeFull,
+            dashCooldown: PLAYER_CONFIG.dashCooldown * Math.max(DASH_CONFIG.minCooldownMult, p.boons.dashCooldownMult),
+            dashMaxDistance: p.dashDistanceFor(1),
+            enemies: self.enemies.map((e) => ({
+              id: e.id,
+              kind: e.kind,
+              hp: e.hp,
+              maxHp: e.maxHp,
+              island: e.islandIndex,
+              boss: e.isBoss,
+              damage: e.damage,
+              xp: e.xpValue,
+              x: e.x,
+              z: e.z,
+            })),
+          };
+        },
         freeze: (on: boolean) => {
           self.debugFreeze = on;
         },

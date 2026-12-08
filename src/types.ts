@@ -84,6 +84,15 @@ export interface GameHandle {
     setHp: (hp: number) => void;
     teleportPlayer: (x: number, z: number) => void;
     loadTestRoom: () => void;
+    loadIslands: (seed?: number) => void;
+    toTitle: () => void;
+    resetIslands: () => void;
+    giveXp: (n: number) => void;
+    teleportIsland: (i: number) => void;
+    killBoss: () => boolean;
+    islandSpawns: (on: boolean) => void;
+    islandInfo: (i: number) => Record<string, unknown>;
+    getIslandState: () => Record<string, unknown>;
     freeze: (on: boolean) => void;
     setCamDist: (d: number | null) => void;
     leaveTestRoom: () => void;
@@ -126,7 +135,7 @@ declare global {
 }
 
 export interface TestRoomDebug {
-  mode: 'arena' | 'testroom';
+  mode: 'arena' | 'testroom' | 'islands';
   x: number;
   y: number;
   z: number;
