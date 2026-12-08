@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { soundManager } from './audio';
+import type { IslandSfxKey, SfxKey } from './audio';
 import { ARENA_HALF_D, ARENA_HALF_W, BOON_POOL, DASH_CONFIG, getWaveSpawns, PALETTE, PLAYER_CONFIG } from './constants';
 import { Enemy3D, RopeProjectile3D } from './entities/Enemy3D';
 import { Player3D } from './entities/Player3D';
@@ -120,7 +121,11 @@ export class Game3D {
   private nextCreatureCall = 28;
   private lastCallAt = -1e9;
   private lastCallKey = '';
-  private pendingCues: { at: number; key: 'new_home'; vol: number }[] = [];
+  private pendingCues: { at: number; key: SfxKey | IslandSfxKey; vol: number; detune?: number }[] = [];
+  /** v0.2.8: banners queued behind another (MASTERPIECE first, NEW HOME after it). */
+  private pendingBanners: { at: number; title: string; label: string; ms: number }[] = [];
+  /** v0.2.8: what the last boss kill awarded (debug / tests). */
+  private lastBossKill: { awakened: boolean; xp: number; bankedAdded: number; carriedAdded: number; island: number } | null = null;
   private chestsOpened = 0;
   private testRoom: TestRoom | null = null;
   // ---- v0.2.7 vibrance: combo -> world colour ----
@@ -517,6 +522,7 @@ export class Game3D {
     this.runPickups.clear();
     this.beaconIsland = -2;
     this.pendingCues = [];
+    this.pendingBanners = [];
     this.clearEntities();
     this.arena.clearPaint();
     this.hud.clearWorldFx();
@@ -536,7 +542,7 @@ export class Game3D {
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
-    this.vib.reset(HOME_LEVEL);
+    this.vib.reset(this.islandSave.paintedHomes.includes(this.islandSave.homeIndex) ? 1 : HOME_LEVEL);
     this.bloom.clear();
     this.comboHold = false;
     this.comboDecayMult = 1;
@@ -818,7 +824,7 @@ export class Game3D {
     for (let k = this.pendingCues.length - 1; k >= 0; k--) {
       const q = this.pendingCues[k];
       if (t >= q.at) {
-        soundManager.play(q.key, q.vol);
+        soundManager.play(q.key, q.vol, q.detune ?? 0);
         this.pendingCues.splice(k, 1);
       }
     }
@@ -1049,21 +1055,51 @@ export class Game3D {
     this.hud.showBanner('YOU FELL', lost > 0 ? `${lost} CARRIED XP LOST` : 'BACK AT HOME', 2200);
   }
 
-  private onBossDefeated(i: number): void {
+  /** Bigger paint bloom for a MASTERPIECE: a huge centre splash plus a ring of coloured blooms around the boss. */
+  private masterpieceBurst(x: number, z: number, y: number): void {
+    this.bloom.spawn(x, this.groundFor(x, z, y), z, 6.5, this.vib.splashColor(0.5), 1);
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 7) * Math.PI * 2 + 0.4;
+      const bx = x + Math.cos(a) * 3.1;
+      const bz = z + Math.sin(a) * 3.1;
+      this.bloom.spawn(bx, this.groundFor(bx, bz, y), bz, 2.6 + (k % 3) * 0.4, this.vib.splashColor(k / 7), 1);
+    }
+  }
+
+  private onBossDefeated(i: number, masterpiece = false): void {
     const sv = this.islandSave;
     sv.bossesDefeated += 1;
     sv.homeIndex = Math.max(sv.homeIndex, i);
     sv.homeTier = sv.bossesDefeated;
+    if (masterpiece) {
+      sv.masterpieceCount += 1;
+      if (!sv.paintedHomes.includes(i)) sv.paintedHomes.push(i);
+    }
     saveIslandSave(sv);
     soundManager.play('boss_defeat', 0.9);
-    soundManager.duck(3.0 + 1.2 + 3.0);
-    this.pendingCues.push({ at: this.simTime + 1.2, key: 'new_home', vol: 0.95 });
+    soundManager.duck(3.0 + 1.2 + 3.0 + (masterpiece ? 2.2 : 0));
+    // Audio note for Andy: the MASTERPIECE cue stacks EXISTING sounds (shrine_bank + upgrade_buy pitched up, plus a paint_splash)
+    // until a dedicated sting exists; `new_home` is pushed back so it lands under the NEW HOME banner.
+    if (masterpiece) {
+      this.pendingCues.push({ at: this.simTime + 0.15, key: 'paint_splash', vol: 0.85, detune: -250 });
+      this.pendingCues.push({ at: this.simTime + 0.3, key: 'shrine_bank', vol: 0.85, detune: 400 });
+      this.pendingCues.push({ at: this.simTime + 0.7, key: 'upgrade_buy', vol: 0.75, detune: 900 });
+      this.pendingCues.push({ at: this.simTime + 1.1, key: 'shrine_bank', vol: 0.7, detune: 900 });
+    }
+    this.pendingCues.push({ at: this.simTime + (masterpiece ? 3.4 : 1.2), key: 'new_home', vol: 0.95 });
     // TODO(portal): after the 3rd boss (sv.bossesDefeated >= 3) open a portal to the next level. Deferred by design.
     this.spawnedIslands.clear();
     this.clearedIslands.clear();
     this.updateIslandWindow(this.player.x, true);
-    this.hud.showBanner('NEW HOME', `TIER ${sv.homeTier} • SHRINE AWAKENED`, 2600);
-    this.triggerShake(0.3, 0.5);
+    const homeBanner = { title: 'NEW HOME', label: `TIER ${sv.homeTier} • SHRINE AWAKENED`, ms: 2600 };
+    if (masterpiece) {
+      this.hud.showBanner('MASTERPIECE', 'AWAKENED FINISH • DOUBLE XP BANKED', 2600);
+      this.pendingBanners.push({ at: this.simTime + 2.9, ...homeBanner });
+      this.triggerShake(0.4, 0.7);
+    } else {
+      this.hud.showBanner(homeBanner.title, homeBanner.label, homeBanner.ms);
+      this.triggerShake(0.3, 0.5);
+    }
   }
 
   public restartRun(): void {
@@ -1460,9 +1496,23 @@ export class Game3D {
 
   private onKillEnemy(enemy: Enemy3D): void {
     if (this.mode === 'islands' && enemy.xpValue > 0) {
-      this.carriedXp += enemy.xpValue;
-      this.hud.spawnFloatingText(enemy.x, enemy.y + enemy.baseY + enemy.getHpBarHeight() + 0.6, enemy.z, `+${enemy.xpValue} XP`, '#F4A261');
-      if (enemy.isBoss) this.onBossDefeated(enemy.islandIndex);
+      // v0.2.8 MASTERPIECE: the killing blow landed while the vibrance tier read AWAKENED (combo 35+).
+      const masterpiece = enemy.isBoss && this.vib.tier >= 4;
+      const topY = enemy.y + enemy.baseY + enemy.getHpBarHeight() + 0.6;
+      if (masterpiece) {
+        const award = enemy.xpValue * 2;
+        this.islandSave.banked += award; // straight into BANKED: safe from death
+        this.hud.spawnFloatingText(enemy.x, topY, enemy.z, `+${award} XP BANKED`, '#FFD76A');
+        this.lastBossKill = { awakened: true, xp: enemy.xpValue, bankedAdded: award, carriedAdded: 0, island: enemy.islandIndex };
+      } else {
+        this.carriedXp += enemy.xpValue;
+        this.hud.spawnFloatingText(enemy.x, topY, enemy.z, `+${enemy.xpValue} XP`, '#F4A261');
+        if (enemy.isBoss) this.lastBossKill = { awakened: false, xp: enemy.xpValue, bankedAdded: 0, carriedAdded: enemy.xpValue, island: enemy.islandIndex };
+      }
+      if (enemy.isBoss) {
+        if (masterpiece) this.masterpieceBurst(enemy.x, enemy.z, enemy.baseY);
+        this.onBossDefeated(enemy.islandIndex, masterpiece);
+      }
     }
     const bonus = enemy.kind === 'dock_capstan' ? 350 : 120;
     this.score += bonus + this.combo * 15;
@@ -1738,8 +1788,27 @@ export class Game3D {
   /** Combo -> eased vibrance level, then push the shared palette to every consumer (no per-material work). */
   private updateVibrance(dt: number): void {
     const playing = this.screenState === 'playing' || this.screenState === 'boon';
-    const home = this.mode === 'islands' && !!this.islands && this.curIsland === this.islandSave.homeIndex;
-    this.vib.update(dt, this.combo, playing, home);
+    const inIslands = this.mode === 'islands' && !!this.islands;
+    const home = inIslands && this.curIsland === this.islandSave.homeIndex;
+    // v0.2.8: an island a MASTERPIECE painted stays pinned at full vibrance (home or not); a normal home sits at HOME_LEVEL.
+    const painted = inIslands && this.islandSave.paintedHomes.includes(this.curIsland);
+    this.vib.update(dt, this.combo, playing, home || painted, painted ? 1 : HOME_LEVEL);
+    for (let k = this.pendingBanners.length - 1; k >= 0; k--) {
+      if (this.simTime >= this.pendingBanners[k].at) {
+        const b = this.pendingBanners.splice(k, 1)[0];
+        this.hud.showBanner(b.title, b.label, b.ms);
+      }
+    }
+    if (this.decor && inIslands) {
+      this.decor.setGrowth(this.vib.level, { x: this.player.x, z: this.player.z });
+      // foliage ducks around the hero and every live enemy so telegraphs and the hero are never hidden
+      const zones: { x: number; z: number; r: number }[] = [{ x: this.player.x, z: this.player.z, r: 1.9 }];
+      const near = this.enemies
+        .filter((e) => e.alive)
+        .sort((a, b) => Math.hypot(a.x - this.player.x, a.z - this.player.z) - Math.hypot(b.x - this.player.x, b.z - this.player.z));
+      for (const e of near) if (zones.length < 8) zones.push({ x: e.x, z: e.z, r: e.isBoss ? 7 : 3.2 });
+      this.decor.setClear(zones);
+    }
     this.bloom.update(dt);
     this.motes.density = this.mode === 'islands' ? DECOR_DENSITY[this.decorQuality] : 1;
     this.motesCenter.set(this.player.x, this.player.y, this.player.z);
@@ -1898,6 +1967,30 @@ export class Game3D {
           if (b) self.onHitEnemy(b, b.hp + 1, 1, 0);
           return !!b;
         },
+        /** v0.2.8: finish the live boss. awakened=true holds combo 40 (AWAKENED) first; false drops the combo to 0 first. */
+        forceBossKill: (opts?: { awakened?: boolean }) => {
+          const b = self.enemies.find((e) => e.isBoss && e.alive);
+          if (!b) return { found: false, awakened: false, tier: self.vib.tier, combo: self.combo };
+          if (opts && typeof opts.awakened === 'boolean') {
+            const c = opts.awakened ? 40 : 0;
+            self.combo = c;
+            self.maxCombo = Math.max(self.maxCombo, c);
+            self.comboTimer = c > 0 ? PLAYER_CONFIG.comboDecayTime : 0;
+            self.comboHold = c > 0;
+            self.vib.update(0, c, true, false);
+          }
+          const tier = self.vib.tier;
+          self.onHitEnemy(b, b.hp + 1, 1, 0);
+          return { found: true, awakened: tier >= 4, tier, combo: self.combo };
+        },
+        /** v0.2.8: foliage growth state: eased level, per-kind scale ranges, visible counts (CPU replica of the shader), blossoms. */
+        growth: (near?: { x?: number; z?: number; r: number; dense?: boolean }) => ({
+          ...(self.decor ? self.decor.growthStats(near ? { x: near.x ?? self.player.x, z: near.z ?? self.player.z, r: near.r } : undefined, !!near?.dense) : {}),
+          quality: self.decorQuality,
+          tier: self.vib.tier,
+          combo: self.combo,
+          decor: self.decor?.stats() ?? null,
+        }),
         islandSpawns: (on: boolean) => {
           self.debugIslandSpawns = on;
         },
@@ -2009,6 +2102,9 @@ export class Game3D {
             bossesDefeated: sv.bossesDefeated,
             carried: self.carriedXp,
             banked: sv.banked,
+            masterpieceCount: sv.masterpieceCount,
+            paintedHomes: [...sv.paintedHomes],
+            lastBossKill: self.lastBossKill ? { ...self.lastBossKill } : null,
             upgrades: { ...sv.upgrades },
             hp: p.hp,
             maxHp: p.maxHp,

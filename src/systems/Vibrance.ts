@@ -196,8 +196,8 @@ export class Vibrance {
   private lastCombo = 0;
   public breaks = 0;
 
-  /** Advance one frame. `enabled` = false pins the target to bleached; `home` pins it to HOME_LEVEL. */
-  public update(dt: number, combo: number, enabled: boolean, home: boolean): void {
+  /** Advance one frame. `enabled` = false pins the target to bleached; `home` pins it to HOME_LEVEL (or `homeLevel`, 1.0 for a MASTERPIECE-painted home). */
+  public update(dt: number, combo: number, enabled: boolean, home: boolean, homeLevel = HOME_LEVEL): void {
     this.combo = combo;
     this.home = home;
     const tier = tierForCombo(combo);
@@ -207,7 +207,7 @@ export class Vibrance {
     }
     this.lastCombo = combo;
     this.tier = enabled ? tier : 0;
-    this.target = !enabled ? 0 : home ? HOME_LEVEL : VIB_TIER_LEVELS[tier];
+    this.target = !enabled ? 0 : home ? homeLevel : VIB_TIER_LEVELS[tier];
     // critically damped follow (no hard cuts, no overshoot): fast up, a ~1.5 s bleed-out down
     const st = this.target >= this.level ? SMOOTH_UP : SMOOTH_DOWN;
     const w = 2 / st;

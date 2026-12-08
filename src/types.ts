@@ -91,6 +91,10 @@ export interface GameHandle {
     giveXp: (n: number) => void;
     teleportIsland: (i: number) => void;
     killBoss: () => boolean;
+    /** v0.2.8: finish the live boss; awakened true/false sets the combo first. */
+    forceBossKill: (opts?: { awakened?: boolean }) => { found: boolean; awakened: boolean; tier: number; combo: number };
+    /** v0.2.8: foliage growth level/scales/visible counts/blossoms (+ optional foliage height near x,z). */
+    growth: (near?: { x?: number; z?: number; r: number; dense?: boolean }) => Record<string, unknown>;
     islandSpawns: (on: boolean) => void;
     islandInfo: (i: number) => Record<string, unknown>;
     getIslandState: () => Record<string, unknown>;

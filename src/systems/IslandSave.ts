@@ -35,13 +35,17 @@ export interface IslandSaveData {
   bossesDefeated: number;
   /** Ids of secret chests already opened (they stay open forever). */
   chests: string[];
+  /** v0.2.8: bosses finished while AWAKENED (MASTERPIECE). */
+  masterpieceCount: number;
+  /** v0.2.8: home island indices left fully painted by a MASTERPIECE (their home stays at vibrance 1.0). */
+  paintedHomes: number[];
 }
 
 export const ISLAND_SAVE_KEY = 'chromawake_islands_v1';
 export const DEFAULT_SEED = 1337;
 
 export function freshSave(seed = DEFAULT_SEED): IslandSaveData {
-  return { v: 1, seed, banked: 0, upgrades: { charge: 0, cooldown: 0, distance: 0, maxHp: 0 }, homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [] };
+  return { v: 1, seed, banked: 0, upgrades: { charge: 0, cooldown: 0, distance: 0, maxHp: 0 }, homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [] };
 }
 
 export function loadIslandSave(): IslandSaveData {
@@ -57,6 +61,8 @@ export function loadIslandSave(): IslandSaveData {
       f.homeTier = Math.max(0, Math.floor(p.homeTier ?? 0));
       f.bossesDefeated = Math.max(0, Math.floor(p.bossesDefeated ?? 0));
       f.chests = Array.isArray(p.chests) ? p.chests.filter((c): c is string => typeof c === 'string') : [];
+      f.masterpieceCount = Math.max(0, Math.floor(p.masterpieceCount ?? 0));
+      f.paintedHomes = Array.isArray(p.paintedHomes) ? [...new Set(p.paintedHomes.filter((c): c is number => Number.isInteger(c) && c >= 0))] : [];
       return f;
     }
   } catch {

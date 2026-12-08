@@ -1035,6 +1035,130 @@ if (!SKIP_PAD) {
   console.log(`INFO  vibrance arena draw calls: ${JSON.stringify(arenaDraws)}`);
   check('vibrance: arena draw calls grow by <= 3 from combo 0 to 35 (with blooms alive)', arenaDraws.delta <= 3 && arenaDraws.delta >= 0, JSON.stringify(arenaDraws));
   await D(() => { const d = window.game.debug; d.setCombo(0); d.toTitle(); });
+
+  // ---- v0.2.8: foliage grows with vibrance + AWAKENED boss MASTERPIECE ----
+  const GR = (near) => D((near) => { const x = window.game.debug.growth(near); delete x.decor; return x; }, near);
+  const GRD = () => D(() => window.game.debug.growth().decor);
+  await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(false); d.setDecorQuality('high'); d.setCamDist(null); d.teleportIsland(3); window.game.sim(0.5); });
+  const grow = {};
+  for (const c of [0, 5, 10, 20, 35]) { await setC(c, 4); grow[c] = { g: await GR(), d: await GRD() }; }
+  const gk = (c, k) => grow[c].g.kinds[k];
+  const rise = (k, f) => [0, 5, 10, 20, 35].every((c, i, a) => i === 0 || f(gk(c, k)) > f(gk(a[i - 1], k)) - 1e-9);
+  console.log(`INFO  foliage growth (island 3 window): ${JSON.stringify([0, 5, 10, 20, 35].map((c) => ({ c, lvl: grow[c].g.level, grass: [gk(c, 'grass').visible + '/' + gk(c, 'grass').count, gk(c, 'grass').meanScale], bush: gk(c, 'bush').meanScale, tree: gk(c, 'tree').meanScale, blossoms: grow[c].g.blossoms })))}`);
+  check('foliage: grass scale rises with every tier from ~0.6x (BLEACHED) to ~1.4x (AWAKENED); bushes and trees swell a bit (0.8->1.25, 0.92->1.15)',
+    rise('grass', (k) => k.meanScale) && gk(0, 'grass').meanScale > 0.57 && gk(0, 'grass').meanScale < 0.66 && gk(35, 'grass').meanScale > 1.35 && gk(35, 'grass').meanScale <= 1.41 &&
+    rise('bush', (k) => k.meanScale) && gk(0, 'bush').meanScale < 0.85 && gk(35, 'bush').meanScale > 1.2 && rise('tree', (k) => k.meanScale) && gk(0, 'tree').meanScale < 0.96 && gk(35, 'tree').meanScale > 1.1 && gk(35, 'tree').meanScale <= 1.16,
+    JSON.stringify([0, 5, 10, 20, 35].map((c) => [c, gk(c, 'grass').meanScale, gk(c, 'bush').meanScale, gk(c, 'tree').meanScale])));
+  check('foliage: more grass tufts are visible at higher tiers (about half at BLEACHED, all at VIVID+); bushes and trees always stay',
+    rise('grass', (k) => k.visible) && gk(0, 'grass').visible / gk(0, 'grass').count > 0.4 && gk(0, 'grass').visible / gk(0, 'grass').count < 0.7 && gk(20, 'grass').visible > gk(10, 'grass').visible && gk(35, 'grass').visible >= gk(35, 'grass').count * 0.98 &&
+    gk(0, 'bush').visible === gk(0, 'bush').count && gk(0, 'tree').visible === gk(0, 'tree').count,
+    JSON.stringify([0, 5, 10, 20, 35].map((c) => [c, gk(c, 'grass').visible, gk(c, 'grass').count])));
+  const bl = (c) => grow[c].g.blossoms;
+  check('foliage: blossoms stay shut below VIVID, pop open from tier 3 and keep opening up to AWAKENED (one instanced set, hidden when shut)',
+    !bl(0).meshVisible && !bl(10).meshVisible && bl(10).open === 0 && bl(20).meshVisible && bl(20).open > 50 && bl(35).open > bl(20).open && bl(35).open >= bl(35).count * 0.98 && grow[35].d.counts.blossom > 200 && grow[0].d.counts.blossom === grow[35].d.counts.blossom,
+    JSON.stringify([0, 10, 20, 35].map((c) => [c, bl(c)])));
+  // Ripple: at a mid level (combo 5 -> 0.25) the growth wave has reached the grass near the player before the far grass.
+  check('foliage: growth ripples outward from the player (near grass is further grown than far grass while the level is mid-transition, and equal when settled)',
+    grow[5].g.ripple.nearN > 20 && grow[5].g.ripple.farN > 100 && grow[5].g.ripple.nearMean > grow[5].g.ripple.farMean * 1.12 && Math.abs(grow[35].g.ripple.nearMean - grow[35].g.ripple.farMean) < 0.02 && Math.abs(grow[0].g.ripple.nearMean - grow[0].g.ripple.farMean) < 0.03,
+    JSON.stringify([5, 35, 0].map((c) => [c, grow[c].g.ripple])));
+  // Wilt: the same eased level drives it back down on a combo break (monotonic shrink, bleached again after ~2 s).
+  const wilt = await D(() => { const g = window.game; const d = g.debug; d.setCombo(35); g.sim(4); const out = []; d.setCombo(0);
+    for (let i = 0; i < 16; i++) { g.sim(0.15); const x = d.growth(); out.push([x.level, x.kinds.grass.meanScale, x.kinds.grass.visible, x.kinds.tree.meanScale, x.blossoms.open]); }
+    g.sim(3); const x = d.growth(); return { s: out, end: [x.level, x.kinds.grass.meanScale, x.kinds.grass.visible, x.kinds.tree.meanScale, x.blossoms.open] }; });
+  check('foliage: a combo break wilts it back (grass scale, visible count, tree swell and blossoms all fall (within 0.02 of monotonic, the mean is over a shrinking set) with the eased level, bleached by ~2.5 s)',
+    wilt.s.every((r, i) => i === 0 || (r[0] <= wilt.s[i - 1][0] + 1e-9 && r[1] <= wilt.s[i - 1][1] + 0.02 && r[2] <= wilt.s[i - 1][2] && r[3] <= wilt.s[i - 1][3] + 0.005 && r[4] <= wilt.s[i - 1][4])) && wilt.s[0][1] > 1.2 && wilt.s[6][1] < wilt.s[0][1] - 0.3 && wilt.end[0] < 0.01 && wilt.end[1] < 0.66 && wilt.end[2] < gk(35, 'grass').visible * 0.7 && wilt.end[4] === 0,
+    JSON.stringify({ first: wilt.s[0], mid: wilt.s[6], last: wilt.s[15], end: wilt.end }));
+  // Quality: DECOR LOW thins it, OFF removes it (no foliage, no blossoms, nothing drawn); growth still tracks the level on LOW.
+  const quality = await D(() => { const g = window.game; const d = g.debug; const out = {}; d.setCombo(35);
+    for (const q of ['high', 'low', 'off']) { d.setDecorQuality(q); g.sim(3); g.sim(1 / 60); const x = d.growth(); out[q] = { grass: x.kinds.grass.visible, count: x.kinds.grass.count, mean: x.kinds.grass.meanScale, bl: x.blossoms, draws: x.decor.draws, blossomDraw: x.decor.counts.blossom }; }
+    d.setDecorQuality('high'); g.sim(0.5); return out; });
+  check('foliage: DECOR LOW draws ~45% of the foliage (still grown), DECOR OFF draws none (no tufts, no blossoms; only the 6 pickup / beacon draws remain)',
+    quality.low.grass > quality.high.grass * 0.35 && quality.low.grass < quality.high.grass * 0.6 && quality.low.mean > 1.3 && quality.low.bl.meshVisible && quality.off.grass === 0 && quality.off.count === 0 && !quality.off.bl.meshVisible && quality.off.bl.open === 0 && quality.high.draws - quality.off.draws >= 8 && quality.off.blossomDraw === 0,
+    JSON.stringify(quality));
+  // Home keeps its pinned level: foliage there stays at the neutral size at combo 0 and 35, blossoms shut.
+  const homeGrow = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(0); d.setCombo(0); g.sim(3); const a = d.growth(); d.setCombo(35); g.sim(3); const b = d.growth(); return { a: [a.level, a.kinds.grass.meanScale, a.blossoms.meshVisible], b: [b.level, b.kinds.grass.meanScale, b.blossoms.meshVisible] }; });
+  check('foliage: the home island ignores the combo for growth too (same pinned level and grass size at combo 0 and 35, blossoms shut)', Math.abs(homeGrow.a[0] - 0.2) < 0.01 && Math.abs(homeGrow.b[0] - 0.2) < 0.01 && Math.abs(homeGrow.a[1] - homeGrow.b[1]) < 0.01 && !homeGrow.a[2] && !homeGrow.b[2], JSON.stringify(homeGrow));
+  // Draw budget: the blossom set is the only new draw (+1, and only from VIVID); everything else is per-instance maths.
+  const gdraws = await D(() => { const g = window.game; const d = g.debug; const out = {}; d.islandSpawns(false);
+    for (const [name, i] of [['home', 0], ['island4', 4], ['island13', 13], ['boss10', 10]]) {
+      d.teleportIsland(i); d.setCombo(0); g.sim(3); g.sim(1 / 60); const c0 = d.render().calls; const dd0 = d.decoStats().draws;
+      d.setCombo(35); g.sim(3); g.sim(1 / 60); const c35 = d.render().calls; const dd35 = d.decoStats().draws; const v = d.vibrance();
+      out[name] = { c0, c35, delta: c35 - c0, decorDelta: dd35 - dd0, motes: v.motes.draws, blooms: v.blooms.draws };
+    }
+    return out; });
+  console.log(`INFO  foliage draw calls (combo 0 -> 35, no enemies, no blooms): ${JSON.stringify(gdraws)}`);
+  check('foliage: growth adds at most +1 draw (the blossom set; none on home) - total combo 0 -> 35 delta <= motes + 1', Object.values(gdraws).every((r) => r.decorDelta <= 1 && r.delta <= r.motes + r.blooms + 1) && gdraws.home.decorDelta === 0 && gdraws.island4.decorDelta === 1 && gdraws.island13.decorDelta === 1, JSON.stringify(gdraws));
+  // Foliage is decorative only: it never blocks movement, never hides the hero, ducks away from enemies (telegraph cover).
+  const dense = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(4); d.setCombo(0); g.sim(3); return d.growth({ r: 1, dense: true }).dense; });
+  const heroShots = {}; const heroPx = {}; let heroNear = null; let walk = null;
+  await D((x, z) => { const d = window.game.debug; d.setHp(9); d.teleportPlayer(x, z); d.setCamDist(13); window.game.sim(0.6); }, dense.x, dense.z);
+  for (const c of [0, 10, 35]) {
+    await setC(c, 4); await D(() => window.game.debug.freeze(true)); await sleep(1800);
+    const buf = await page.screenshot(); heroShots[c] = buf;
+    const ps = await D(() => window.game.debug.playerScreen());
+    heroPx[c] = (await imgStats(buf, { hero: [Math.round(ps.x - 60), Math.round(ps.y - 90), 120, 150] })).hero;
+    if (c === 35) heroNear = await GR({ r: 1.0 });
+    await D(() => window.game.debug.freeze(false));
+  }
+  fs.writeFileSync(`${OUT}/foliage_c0.png`, heroShots[0]); fs.writeFileSync(`${OUT}/foliage_c10.png`, heroShots[10]); fs.writeFileSync(`${OUT}/foliage_c35.png`, heroShots[35]);
+  await makeStrip([heroShots[0], heroShots[10], heroShots[35]], ['FOLIAGE  COMBO 0 (BLEACHED)', 'COMBO 10 (BLOOMING)', 'COMBO 35+ (AWAKENED)'], `${OUT}/foliage_growth_strip.png`);
+  console.log(`INFO  foliage hero crop (strong red px / max red) at the densest tuft: ${JSON.stringify(heroPx)}; near hero: ${JSON.stringify(heroNear.near)}`);
+  check('foliage: the hero stays fully visible in the densest grass at every tier (vermilion pixels at combo 35 >= 90% of combo 0, max red within 12%)',
+    heroPx[0].strongPx > 150 && heroPx[35].strongPx >= heroPx[0].strongPx * 0.9 && heroPx[10].strongPx >= heroPx[0].strongPx * 0.9 && (Math.max(heroPx[0].maxRed, heroPx[35].maxRed) - Math.min(heroPx[0].maxRed, heroPx[35].maxRed)) / Math.max(heroPx[0].maxRed, heroPx[35].maxRed) <= 0.12,
+    JSON.stringify(heroPx));
+  check('foliage: tufts and bushes duck around the hero (within 1 m of the hero at combo 35 the tallest is <= 0.35 m, vs the unducked size well above that)', heroNear.near.instances >= 15 && heroNear.near.maxHeight <= 0.35 && heroNear.near.rawMaxHeight >= heroNear.near.maxHeight * 2, JSON.stringify(heroNear.near));
+  const enemyDuck = await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(true); d.setHp(9); d.teleportIsland(4); g.sim(0.6); d.setHp(9); d.setCombo(35); g.sim(4); d.setHp(9);
+    const es = d.getIslandState().enemies.filter((e) => !e.boss); const out = [];
+    for (const e of es.slice(0, 3)) { const x = d.growth({ x: e.x, z: e.z, r: 1.4 }); out.push({ kind: e.kind, near: x.near }); }
+    const zones = d.growth().clear; const nEn = es.length;
+    d.teleportIsland(10); for (let i = 0; i < 60 && !d.getIslandState().enemies.some((e) => e.boss); i++) g.sim(0.25); d.setHp(9); d.setCombo(35); g.sim(1); const bz = d.growth().clear;
+    d.islandSpawns(false); return { out, zones, nEn, bossZones: bz }; });
+  check('foliage: every live enemy gets a foliage clearance disc (3.2 m, boss 7 m) next to the hero\'s, so telegraph areas stay readable; nothing taller than 0.6 m within 1.4 m of an enemy',
+    enemyDuck.nEn >= 2 && enemyDuck.zones.length === 1 + enemyDuck.nEn && enemyDuck.zones[0].r === 1.9 && enemyDuck.zones.slice(1).every((z) => z.r === 3.2) && enemyDuck.bossZones.some((z) => z.r === 7) && enemyDuck.out.every((e) => e.near.maxHeight <= 0.6), JSON.stringify(enemyDuck));
+  walk = await D(() => { const g = window.game; const d = g.debug; const key = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c })); d.islandSpawns(false); d.clearEnemies?.();
+    const s = d.getIslandState(); d.setCombo(35); g.sim(3); const x0 = d.getIslandState().x; const z0 = d.getIslandState().z;
+    key('KeyD', 'keydown'); g.sim(0.6); key('KeyD', 'keyup'); g.sim(0.1); const s2 = d.getIslandState(); return { moved: Math.hypot(s2.x - x0, s2.z - z0), grounded: s2.grounded }; });
+  check('foliage: it never blocks movement (the hero walks straight through full-size grass: no colliders, decor is render-only)', walk.moved > 1.5, JSON.stringify(walk));
+  await D(() => window.game.debug.setCamDist(null));
+
+  // ---- AWAKENED boss kill (MASTERPIECE) vs a normal boss kill ----
+  const bossPrep = (awakened) => D((awakened) => { const g = window.game; const d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(true); d.setHp(9); d.setDecorQuality('high'); d.setCamDist(null); d.teleportIsland(10);
+    let found = false; for (let i = 0; i < 60 && !found; i++) { g.sim(0.25); found = d.getIslandState().enemies.some((e) => e.boss); }
+    d.setHp(9); d.clearCueLog(); const b0 = d.getIslandState(); const bl0 = d.vibrance().blooms.spawned; const r = d.forceBossKill({ awakened }); g.sim(0.25);
+    const a = d.getIslandState(); const bl1 = d.vibrance().blooms.spawned;
+    const b1 = { t: document.getElementById('wave-banner-num').textContent, sub: document.getElementById('wave-banner-sub').textContent, shown: document.getElementById('wave-banner').classList.contains('show') };
+    g.sim(3.7); const b2 = { t: document.getElementById('wave-banner-num').textContent };
+    const cues = d.cueLog().map((c) => c.key);
+    return { found, r, b0: { banked: b0.banked, carried: b0.carried, mc: b0.masterpieceCount }, a: { banked: a.banked, carried: a.carried, mc: a.masterpieceCount, painted: a.paintedHomes, home: a.home, bosses: a.bossesDefeated, tier: a.tier, last: a.lastBossKill }, banners: [b1, b2], blooms: bl1 - bl0, cues };
+  }, awakened);
+  const ma = await bossPrep(true);
+  await sleep(100);
+  await D(() => { const g = window.game; const d = g.debug; d.setCombo(40); });
+  // evidence: the MASTERPIECE banner on screen (re-trigger the same kill on a fresh boss so the banner is up for the screenshot)
+  await D(() => { const g = window.game; const d = g.debug; d.resetIslands(); d.loadIslands(); d.islandSpawns(true); d.setHp(9); d.teleportIsland(10); for (let i = 0; i < 60 && !d.getIslandState().enemies.some((e) => e.boss); i++) g.sim(0.25); d.setHp(9); d.setCamDist(20); d.forceBossKill({ awakened: true }); g.sim(0.35); d.freeze(true); window.__bk = setInterval(() => document.getElementById('wave-banner').classList.add('show'), 40); });
+  await sleep(1500);
+  await page.screenshot({ path: `${OUT}/masterpiece_banner.png` });
+  const mbanner = await D(() => ({ t: document.getElementById('wave-banner-num').textContent, shown: document.getElementById('wave-banner').classList.contains('show') }));
+  await D(() => { clearInterval(window.__bk); window.game.debug.freeze(false); window.game.debug.setCamDist(null); });
+  console.log(`INFO  masterpiece kill: ${JSON.stringify(ma)}`);
+  check('boss: an AWAKENED killing blow banks DOUBLE the boss XP straight into BANKED (nothing carried) and tracks the masterpiece', ma.found && ma.r.found && ma.r.awakened && ma.a.last && ma.a.last.awakened && ma.a.last.xp > 0 && ma.a.last.bankedAdded === ma.a.last.xp * 2 && ma.a.banked - ma.b0.banked === ma.a.last.xp * 2 && ma.a.carried === ma.b0.carried && ma.a.mc === 1 && ma.b0.mc === 0, JSON.stringify({ r: ma.r, b0: ma.b0, a: ma.a }));
+  check('boss: MASTERPIECE banner shows first, NEW HOME follows it (~3 s later); the new home is saved as painted', ma.banners[0].t === 'MASTERPIECE' && ma.banners[0].shown && /DOUBLE XP/.test(ma.banners[0].sub) && ma.banners[1].t === 'NEW HOME' && ma.a.home === 10 && ma.a.painted.includes(10) && ma.a.bosses === 1 && ma.a.tier === 1 && mbanner.t === 'MASTERPIECE', JSON.stringify({ banners: ma.banners, painted: ma.a.painted, mbanner }));
+  check('boss: MASTERPIECE adds a bigger paint bloom burst (centre splash + ring: >= 9 blooms vs 1-2 normally) and a layered audio cue (boss_defeat, shrine_bank, upgrade_buy, then new_home last)', ma.blooms >= 9 && ['boss_defeat', 'shrine_bank', 'upgrade_buy', 'new_home'].every((k) => ma.cues.includes(k)) && ma.cues.lastIndexOf('new_home') > ma.cues.lastIndexOf('upgrade_buy') && ma.cues.indexOf('boss_defeat') < ma.cues.indexOf('shrine_bank'), JSON.stringify({ blooms: ma.blooms, cues: ma.cues }));
+  const nm = await bossPrep(false);
+  check('boss: a boss kill below AWAKENED behaves as before (XP carried not banked, NEW HOME banner at once, no masterpiece, not painted)', nm.found && nm.r.found && !nm.r.awakened && nm.a.last && !nm.a.last.awakened && nm.a.carried - nm.b0.carried === nm.a.last.xp && nm.a.banked === nm.b0.banked && nm.a.mc === 0 && nm.a.painted.length === 0 && nm.banners[0].t === 'NEW HOME' && nm.blooms <= 3 && !nm.cues.includes('shrine_bank') && !nm.cues.includes('upgrade_buy') && nm.cues.includes('new_home'), JSON.stringify(nm));
+  const nmHome = await D(() => { const g = window.game; const d = g.debug; const c = d.islandInfo(10).center; d.teleportPlayer(c.x, c.z); d.setCombo(0); g.sim(4); const v = d.vibrance(); const x = d.growth(); return { level: v.level, home: v.home, mean: x.kinds.grass.meanScale, bl: x.blossoms.meshVisible }; });
+  check('boss: an unpainted new home sits at the usual calm level (0.2, blossoms shut)', Math.abs(nmHome.level - 0.2) < 0.01 && nmHome.home && !nmHome.bl, JSON.stringify(nmHome));
+  // The painted home: pinned at full vibrance with the combo at 0, fully grown, blossoms open; survives a reload.
+  await bossPrep(true);
+  const painted = await D(() => { const g = window.game; const d = g.debug; const c = d.islandInfo(10).center; d.setCombo(0); d.teleportPlayer(c.x, c.z); g.sim(4); const v = d.vibrance(); const x = d.growth(); d.islandSpawns(false); g.sim(0.5);
+    return { level: v.level, home: v.home, combo: v.combo, grass: x.kinds.grass.meanScale, vis: x.kinds.grass.visible + '/' + x.kinds.grass.count, open: x.blossoms.open, calls: d.render().calls, decorDraws: d.decoStats().draws, motes: v.motes.draws }; });
+  check('boss: the painted home stays fully painted at combo 0 (vibrance pinned at 1.0, foliage fully grown, blossoms open, within the home draw budget)', Math.abs(painted.level - 1) < 0.01 && painted.home && painted.combo === 0 && painted.grass > 1.35 && painted.open > 200 && painted.calls <= 72, JSON.stringify(painted));
+  const sv0 = await D(() => { const s = window.game.debug.getIslandState(); return { mc: s.masterpieceCount, painted: s.paintedHomes, banked: s.banked }; });
+  await page.reload(); await sleep(6000);
+  await D(() => window.game.debug.loadIslands()); await sleep(800);
+  const sv1 = await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(false); d.setCombo(0); g.sim(4); const s = d.getIslandState(); const v = d.vibrance(); const x = d.growth(); return { mc: s.masterpieceCount, painted: s.paintedHomes, banked: s.banked, cur: s.cur, home: s.home, level: v.level, grass: x.kinds.grass.meanScale, open: x.blossoms.open }; });
+  check('boss: the painted home and masterpiece count persist across a reload (still pinned at 1.0 and blooming at combo 0)', sv0.mc === 1 && sv1.mc === 1 && sv1.painted.includes(10) && sv1.banked === sv0.banked && sv1.home === 10 && Math.abs(sv1.level - 1) < 0.01 && sv1.grass > 1.35 && sv1.open > 200, JSON.stringify({ sv0, sv1 }));
+  await D(() => { const d = window.game.debug; d.resetIslands(); d.toTitle(); });
   await aux.close();
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));

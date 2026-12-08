@@ -179,6 +179,30 @@ The CHROMAWAKE motif is now a rule: **the higher the combo, the more colour the 
   scene colours / blooms / motes / breaks), `heroProbe()`, `bloomBurst(n)`, `playerScreen()`.
 - Cost: +<= 2 draws (blooms only while a bloom is alive, petals from tier 2); no extra pass; a handful of ALU ops per graded fragment.
 
+### Foliage grows with vibrance + the AWAKENED boss bonus (v0.2.8)
+**Foliage** (`IslandDecor.ts`). The existing instanced grass / bush / tree sets follow the same eased vibrance `level` (so they bloom on the
+way up and wilt on a combo break, ~1.5 s). All of it is per-instance maths in the vertex shader, **no new draws** except one instanced
+**blossom** set (+1, only while `level > 0.58`, i.e. from VIVID):
+- Scale (level 0 -> 1): grass x0.6 -> x1.4, bushes x0.8 -> x1.25 (+12% canopy swell), trees x0.92 -> x1.15 (+10% canopy swell). Low level also
+  leans the blades over (wilt) and tints dry / lush (`GROW_SPEC`).
+- Density: a per-instance `aSeed.y` threshold with a soft fade hides ~45% of the grass at BLEACHED and shows all of it by VIVID (bushes / trees always stay).
+- Ripple: each instance's growth is delayed by `0.5 * seed + 0.5 * dist-to-player / 40 m`, so a level change travels outward from the hero instead of popping.
+- Blossoms: ~30% of tufts and two per bush get a 5-petal flower (palette: pinks, white, lilac, sky; no orange / yellow / red) that pops open
+  (with a small overshoot) from level 0.58 and is fully open at AWAKENED. They share the parent's matrix + seeds, so they grow and stagger with it.
+- DECOR: HIGH / LOW (45%) / OFF all respected (OFF draws nothing, blossoms included). Home stays at its pinned level.
+- Never in the way: decor is render-only (no colliders). Grass / bushes **duck** (x0.22 / x0.45) inside clearance discs around the hero (1.9 m) and
+  every live enemy (3.2 m, boss 7 m, up to 8 zones), so the hero and telegraph areas stay readable. Trees are not ducked.
+- Debug: `growth({ x?, z?, r, dense? })` -> eased level, per-kind scale / visible counts (CPU replica of the shader, same seeds), ripple means,
+  blossoms open, foliage height near a point, densest tuft, decor draws.
+
+**MASTERPIECE.** If the boss's killing blow lands while the tier reads AWAKENED (combo 35+): boss XP **x2 straight into BANKED** (nothing carried, safe
+from death), a **MASTERPIECE** banner (then NEW HOME ~3 s later), a bigger bloom burst (huge centre splash + 7 ring blooms) and a layered cue
+(`boss_defeat`, then existing sounds `paint_splash` / `shrine_bank` +400 c / `upgrade_buy` +900 c / `shrine_bank` +900 c, `new_home` pushed back to ~3.4 s).
+**Note for Andy:** the MASTERPIECE sting is built from existing pack sounds; a dedicated one-shot (key `masterpiece`) would replace the stack in
+`onBossDefeated`. The new home island is saved as **painted** and stays pinned at vibrance 1.0 (instead of 0.2) with fully grown foliage, even at combo 0.
+Save v1 gains `masterpieceCount` and `paintedHomes` (older saves load with 0 / []). A kill below AWAKENED is unchanged.
+Debug: `forceBossKill({ awakened: true | false })`, `getIslandState()` now returns `masterpieceCount`, `paintedHomes`, `lastBossKill`.
+
 ### Asset registry (drop-in art and audio)
 `assets/registry.json` is read at boot (`src/assets/registry.ts`). Missing file, `null`, or a load failure = built-in placeholder.
 ```json
@@ -251,7 +275,9 @@ reset, draw budget), then v0.2.6 island life (size, every main route, inner-gap 
 mote XP once, bird scatter, knockback edge guard, decoration quality draw deltas + budgets, pause DECOR button) and the ISLANDS audio
 pack (loops decoded, ambience crossfade / layers, recall loop stop paths, cues fire, boss ducking), then v0.2.7 vibrance (tier thresholds,
 easing, background / fog / void colours, hero red constant, decay on break / timeout, home neutral, blooms spawn + pooled, draw budget,
-HUD meter, ambience swell, amber stays distinct, arena).
+HUD meter, ambience swell, amber stays distinct, arena), then v0.2.8 foliage growth (scale / density / blossoms per tier, ripple, wilt, DECOR
+LOW / OFF, home pinned, +1 draw, hero / enemy clearance, no blocking) and the AWAKENED boss bonus (2x banked XP, MASTERPIECE banner, bloom burst, cues,
+normal kill unchanged, painted home persists across reload).
 `--room-only` / `--islands-only` / `--life-only` run just those sections.
 `node tools/headless-test.mjs --no-pad` just boots and plays with the keyboard for a screenshot.
 
