@@ -285,3 +285,16 @@ and prepared as 44.1 kHz 16-bit PCM mono files by audio-staging/stage_combat_sfx
 No third-party or copyrighted samples are used.
 
 These files are staged only and are not yet part of the live build.
+
+-----------
+The following original assets may be included in this product:
+
+CHROMAWAKE ISLANDS audio pack (audio-staging/islands/**: ambient beds and intensity
+layers, bird and creature calls, traversal, shrine/menu/recall, exploration and boss cues,
+portal hum; 38 files)
+
+Original procedural audio by Andy for CHROMAWAKE, synthesized with numpy from oscillators,
+filtered noise and synthetic reverb by audio-staging/build_islands_audio.py (verified by
+verify_islands_audio.py; loops encoded to Ogg Vorbis with ffmpeg/libvorbis). No samples,
+recordings, or third-party or copyrighted audio are used. Tonal material is an original
+A major pentatonic palette. Staged only and not yet part of the live build.
