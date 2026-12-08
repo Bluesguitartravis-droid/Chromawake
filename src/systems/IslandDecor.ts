@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AssetRegistryLoader, PropId } from '../assets/registry';
 import type { DecorSpot, IslandDef, PickupDef } from './Islands';
 import { PALETTE_COUNT } from './Islands';
+import { applyVibranceTree } from './Vibrance';
 
 export type DecorQuality = 'high' | 'low' | 'off';
 export const DECOR_DENSITY: Record<DecorQuality, number> = { high: 1, low: 0.45, off: 0 };
@@ -319,14 +320,14 @@ export class IslandDecor {
     const pg = new THREE.BufferGeometry();
     pg.setAttribute('position', new THREE.BufferAttribute(seed, 3));
     this.particleMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.time, uCenter: { value: new THREE.Vector3() }, uSize: { value: 5.0 } },
+      uniforms: { uTime: this.time, uCenter: { value: new THREE.Vector3() }, uSize: { value: 5.0 }, uTint: { value: new THREE.Color(1.0, 0.95, 0.75) } },
       vertexShader: `uniform float uTime; uniform vec3 uCenter; uniform float uSize; varying float vA;
         void main(){ vec3 box = vec3(36.0, 12.0, 28.0);
           vec3 p = position * box + vec3(sin(uTime*0.3 + position.y*20.0)*1.5, uTime*(0.25+position.x*0.35), cos(uTime*0.25+position.z*17.0)*1.5);
           p = mod(p - uCenter + box*0.5, box) - box*0.5 + uCenter;
           vA = 0.35 + 0.65*fract(position.x*13.7 + uTime*0.2);
           vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = uSize * (12.0 / max(1.0, -mv.z)) + 1.0; }`,
-      fragmentShader: `varying float vA; void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) discard; gl_FragColor = vec4(1.0, 0.95, 0.75, vA * (1.0 - r*4.0) * 0.8); }`,
+      fragmentShader: `uniform vec3 uTint; varying float vA; void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) discard; gl_FragColor = vec4(uTint, vA * (1.0 - r*4.0) * 0.8); }`,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -335,6 +336,7 @@ export class IslandDecor {
     this.particles.name = 'decor_particles';
     this.particles.frustumCulled = false;
     this.group.add(this.particles);
+    applyVibranceTree(this.group);
     this.applyQuality();
   }
 
@@ -361,6 +363,12 @@ export class IslandDecor {
       sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${body}`);
     };
     mat.customProgramCacheKey = () => `decor_${kind}`;
+  }
+
+  /** Tint of the drifting motes (vibrance palette). */
+  public setParticleTint(c: THREE.Color): void {
+    // raw-output shader: hand it display-space (sRGB) values
+    (this.particleMat.uniforms.uTint.value as THREE.Color).copy(c).convertLinearToSRGB();
   }
 
   public setQuality(q: DecorQuality): void {

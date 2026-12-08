@@ -284,6 +284,8 @@ export class SoundManager {
       loopsPlaying: [...this.ambLoops.keys()],
       ambTargets: { ...this.ambTargets },
       ambGains: gains,
+      vibLevel: Number(this.vibLevel.toFixed(3)),
+      layerTargets: { amb_layer_1: this.ambGainFor('amb_layer_1'), amb_layer_2: this.ambGainFor('amb_layer_2'), amb_layer_3: this.ambGainFor('amb_layer_3') },
       ambBus: this.ambGain ? Number(this.ambGain.gain.value.toFixed(3)) : null,
       bgmBus: this.bgmGain ? Number(this.bgmGain.gain.value.toFixed(3)) : null,
       ducked: this.ctx ? this.ctx.currentTime < this.duckUntil : false,
@@ -297,6 +299,32 @@ export class SoundManager {
    * ISLANDS ambience: amb_island + amb_layer_1..3 start together (pulse grids stay locked) and keep running;
    * only gains move. home = crossfade to amb_home; tier 0..3 stacks layers; null = stop everything.
    */
+  private vibLevel = 0;
+  private vibStep = -1;
+
+  /**
+   * Vibrance -> ambience intensity: amb_layer_1..3 swell from 0.55x (bleached) to 1.45x (richly painted) of their tier gain.
+   * Quantised to 0.05 steps so the gain automation is only re-issued a handful of times per tier change.
+   */
+  public setVibrance(level: number): void {
+    this.vibLevel = level;
+    const step = Math.round(level * 20);
+    if (step === this.vibStep) return;
+    this.vibStep = step;
+    if (!this.ctx || !Object.keys(this.ambTargets).length) return;
+    const t = this.ctx.currentTime;
+    for (const k of ['amb_layer_1', 'amb_layer_2', 'amb_layer_3'] as const) {
+      const h = this.ambLoops.get(k);
+      if (!h || !(this.ambTargets[k])) continue;
+      h.gain.gain.cancelScheduledValues(t);
+      h.gain.gain.setTargetAtTime(this.ambGainFor(k), t, 0.6);
+    }
+  }
+  private ambGainFor(k: LoopKey): number {
+    const base = this.ambTargets[k] ?? 0;
+    return k === 'amb_layer_1' || k === 'amb_layer_2' || k === 'amb_layer_3' ? base * (0.55 + 0.9 * this.vibLevel) : base;
+  }
+
   public setIslandAmbience(state: { home: boolean; tier: number } | null): void {
     if (!state) {
       this.ambTargets = {};
@@ -320,7 +348,7 @@ export class SoundManager {
     const t = this.ctx.currentTime;
     for (const [k, h] of this.ambLoops) {
       h.gain.gain.cancelScheduledValues(t);
-      h.gain.gain.setTargetAtTime(this.ambTargets[k] ?? 0, t, k === 'amb_home' || k === 'amb_island' ? 0.5 : 0.8);
+      h.gain.gain.setTargetAtTime(this.ambGainFor(k), t, k === 'amb_home' || k === 'amb_island' ? 0.5 : 0.8);
     }
   }
 
@@ -333,7 +361,7 @@ export class SoundManager {
       const h = this.makeLoop(k, this.ambGain, 0);
       if (!h) continue;
       h.src.start(t0);
-      h.gain.gain.setTargetAtTime(this.ambTargets[k] ?? 0, t0, 0.5);
+      h.gain.gain.setTargetAtTime(this.ambGainFor(k), t0, 0.5);
       this.ambLoops.set(k, h);
     }
   }

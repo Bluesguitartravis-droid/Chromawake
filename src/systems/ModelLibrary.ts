@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyVibrance, type GradeClass } from './Vibrance';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export type ModelKey =
@@ -96,6 +97,13 @@ export class ModelLibrary {
   public textures!: LoadedTextures;
   private outlineMatChar = createInkOutlineMaterial(0.026);
   private outlineMatProp = createInkOutlineMaterial(0.032);
+
+  /** Which vibrance grade a model's (non-emissive) materials get: the hero is never graded; enemies follow at half strength. */
+  private gradeFor(key: ModelKey): GradeClass | null {
+    if (key === 'huekeeper') return null;
+    if (key === 'ash_porter' || key === 'gull_drone' || key === 'rope_wight' || key === 'dock_capstan' || key === 'harbor_colossus') return 'enemy';
+    return 'world';
+  }
 
   public async loadAll(): Promise<void> {
     const texLoader = new THREE.TextureLoader();
@@ -243,6 +251,8 @@ export class ModelLibrary {
         });
         toon.name = matName;
         toon.userData.baseColor = baseColor.clone();
+        const grade = this.gradeFor(key);
+        if (grade) applyVibrance(toon, grade);
         obj.material = toon;
       }
 
@@ -274,6 +284,9 @@ export class ModelLibrary {
           if (obj.material.userData?.baseColor) {
             clonedMat.userData.baseColor = (obj.material.userData.baseColor as THREE.Color).clone();
           }
+          // Material.clone() drops onBeforeCompile: re-attach the shared-uniform vibrance grade.
+          const vc = obj.material.userData?.vibClass as GradeClass | undefined;
+          if (vc) applyVibrance(clonedMat, vc);
           obj.material = clonedMat;
         }
       });

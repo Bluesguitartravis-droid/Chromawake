@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { PALETTE } from '../constants';
 import type { ModelLibrary } from './ModelLibrary';
 import type { Block } from './World';
+import { applyVibrance } from './Vibrance';
 
 /** Bottom of a block's side faces when nothing is under it. */
 export type BottomFn = (b: Block) => number;
@@ -24,6 +25,8 @@ export class BlockMeshSet {
       roughness: 0.95,
       metalness: 0,
     });
+    applyVibrance(topMat);
+    applyVibrance(sideMat);
     this.tops = new THREE.Mesh(new THREE.BufferGeometry(), topMat);
     this.tops.receiveShadow = true;
     this.tops.name = `${namePrefix}_tops`;

@@ -38,6 +38,7 @@ export interface GameStateSnapshot {
   combo: number;
   maxCombo: number;
   vibrancy: number;
+  vibTier: number;
   shieldActive: boolean;
   shieldCharge: number;
   enemiesAlive: number;
@@ -102,6 +103,11 @@ export interface GameHandle {
     /** v0.2.6 art: kit / model files / registry status / boss model. */
     artInfo: () => Record<string, unknown>;
     setDecorQuality: (q: string) => void;
+    setCombo: (n: number, hold?: boolean) => void;
+    vibrance: () => Record<string, unknown> & { level: number; tier: number };
+    heroProbe: () => unknown;
+    bloomBurst: (n: number) => void;
+    playerScreen: () => { x: number; y: number; w: number; h: number };
     islandPickups: () => Record<string, unknown>[];
     knockPlayer: (kx: number, kz: number) => { stops: number };
     knockStops: () => number;

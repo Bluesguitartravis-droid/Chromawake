@@ -63,7 +63,6 @@ export const PLAYER_CONFIG = {
   baseDamage: 24,
   shieldComboThreshold: 8,
   comboDecayTime: 4.8,
-  maxVibrancyCombo: 20,
 };
 
 /**

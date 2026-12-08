@@ -176,16 +176,28 @@
       color: #C8C4BC;
     }
     .hue-track {
+      position: relative;
       height: 10px;
       margin: 5px 0 3px;
       background: #4A463F;
       border: 1px solid rgba(229, 225, 216, 0.7);
     }
+    /* tier ticks at 25 / 50 / 75 % (combo 5 / 10 / 20; full at 35) */
+    .hue-track::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        linear-gradient(90deg, transparent calc(25% - 1px), rgba(28, 26, 23, 0.85) calc(25% - 1px), rgba(28, 26, 23, 0.85) calc(25% + 1px), transparent calc(25% + 1px)),
+        linear-gradient(90deg, transparent calc(50% - 1px), rgba(28, 26, 23, 0.85) calc(50% - 1px), rgba(28, 26, 23, 0.85) calc(50% + 1px), transparent calc(50% + 1px)),
+        linear-gradient(90deg, transparent calc(75% - 1px), rgba(28, 26, 23, 0.85) calc(75% - 1px), rgba(28, 26, 23, 0.85) calc(75% + 1px), transparent calc(75% + 1px));
+    }
     .hue-fill {
       height: 100%;
       width: 0%;
       background: #C8C4BC;
-      transition: width 0.12s linear, background-color 0.2s ease;
+      transition: width 0.25s ease-out, background-color 0.35s ease;
     }
     .hue-caption {
       font-size: 10px;

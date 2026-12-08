@@ -3,6 +3,7 @@
 // island in the window is merged into ONE geometry: 1 toon draw + 1 ink hull + the shadow pass, no matter the island count.
 // Per-island geometry is cached, so moving the window only concatenates arrays. Collision stays on the gameplay blocks.
 import * as THREE from 'three';
+import { applyVibrance } from './Vibrance';
 import type { LoadedProp } from '../assets/registry';
 import type { Block, } from './World';
 import type { IslandDef } from './Islands';
@@ -141,6 +142,7 @@ export class IslandKit {
     }
     const mat = new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: gradient });
     mat.name = 'Mat_EnvPalette_kit';
+    applyVibrance(mat);
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
     this.mesh.name = 'isl_kit';
     // No shadow-map pass for the kit (it would re-render every kit triangle); islands still receive shadows.

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ARENA_CRATES, ARENA_HALF_D, ARENA_HALF_W, ARENA_PILLARS, PALETTE } from '../constants';
 import { ModelLibrary } from './ModelLibrary';
+import { applyVibrance, palette } from './Vibrance';
 
 interface PaintDecal3D {
   mesh: THREE.Mesh;
@@ -53,13 +54,9 @@ export class HarborArena {
 
   // Bleached vs Vivid color endpoints for progressive harbor restoration
   private readonly bleachedFog = new THREE.Color(0xc9c5bd);
-  private readonly vividFog = new THREE.Color(0xe3cfc8);
   private readonly bleachedFloorTint = new THREE.Color(0xeae6dd);
-  private readonly vividFloorTint = new THREE.Color(0xfff1eb);
   private readonly bleachedWaterTint = new THREE.Color(0x8e8b84);
   private readonly vividWaterTint = new THREE.Color(0x47868a);
-  private readonly bleachedSun = new THREE.Color(0xf4f0e8);
-  private readonly vividSun = new THREE.Color(0xffd7c2);
 
   constructor(scene: THREE.Scene, models: ModelLibrary) {
     this.scene = scene;
@@ -67,6 +64,9 @@ export class HarborArena {
     this.buildTextures();
     this.buildLighting();
     this.buildArenaGeometry();
+    applyVibrance(this.floorMat);
+    applyVibrance(this.waterMat);
+    applyVibrance(this.trimMat);
     this.scene.add(this.group);
   }
 
@@ -402,35 +402,24 @@ export class HarborArena {
   /** How tightly the sun/shadow frustum tracks the focus point: 0.5 in the arena, 1.0 in the larger test room. */
   public lightFollow = 0.5;
 
-  public update(dt: number, timeSec: number, targetVibrancy: number, focusX: number, focusZ: number): void {
-    const rate = targetVibrancy > this.vibrancy ? 3.0 : 1.05;
-    this.vibrancy = THREE.MathUtils.lerp(this.vibrancy, targetVibrancy, Math.min(1, dt * rate));
-
-    // Progressive color restoration across fog, sky, floor, pillars & sea
-    const fogColor = this.bleachedFog.clone().lerp(this.vividFog, this.vibrancy);
-    if (this.scene.background instanceof THREE.Color) {
-      this.scene.background.copy(fogColor);
-    }
+  /**
+   * `level` is the already-eased shared vibrance level (see Vibrance): the arena no longer smooths it itself, so the
+   * arena, islands, enemies and HUD all read exactly the same value. Colours come from the shared palette.
+   */
+  public update(dt: number, timeSec: number, level: number, focusX: number, focusZ: number): void {
+    this.vibrancy = level;
+    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(palette.background);
     if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.copy(fogColor);
-      this.scene.fog.density = 0.015 - this.vibrancy * 0.004;
+      this.scene.fog.color.copy(palette.fog);
+      this.scene.fog.density = palette.fogDensity;
     }
+    this.hemiLight.color.copy(palette.hemiSky);
+    this.hemiLight.groundColor.copy(palette.hemiGround);
+    this.sunLight.color.copy(palette.sun);
+    this.sunLight.intensity = palette.sunIntensity;
 
-    this.floorMat.color.copy(this.bleachedFloorTint).lerp(this.vividFloorTint, this.vibrancy);
+    // The floor / pillars / crates are graded in their shaders (shared uniforms); only the sea keeps a hand-tuned tint.
     this.waterMat.color.copy(this.bleachedWaterTint).lerp(this.vividWaterTint, this.vibrancy);
-    this.sunLight.color.copy(this.bleachedSun).lerp(this.vividSun, this.vibrancy);
-
-    // Subtle pillar warmth as combo rises
-    for (const p of this.pillarGroups) {
-      p.group.traverse((obj) => {
-        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshToonMaterial) {
-          const base = obj.material.userData.baseColor as THREE.Color | undefined;
-          if (base) {
-            obj.material.color.copy(base).lerp(new THREE.Color(0xffdfd9), this.vibrancy * 0.35);
-          }
-        }
-      });
-    }
 
     // Animate sea surface scroll
     this.waterTex.offset.x = (timeSec * 0.018) % 1;

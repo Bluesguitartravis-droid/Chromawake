@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VIB_TIER_NAMES } from './Vibrance';
 import { BoonDef, GameStateSnapshot } from '../types';
 
 export interface HudCallbacks {
@@ -15,6 +16,9 @@ interface FloatingTextItem {
   age: number;
   duration: number;
 }
+
+/** Meter colour per vibrance tier (never red: that stays the hero's). */
+const HUD_TIER_COLORS = ['#C8C4BC', '#D9A5B3', '#5CC8C8', '#B07CFF', '#FF4FB0'];
 
 export class DomHud {
   private cb: HudCallbacks;
@@ -297,21 +301,14 @@ export class DomHud {
     }
     this.lastCombo = snap.combo;
 
+    // Harbor saturation meter = the live vibrance level (same value that colours the world), named by tier.
     const pct = Math.round(snap.vibrancy * 100);
+    const tier = Math.max(0, Math.min(VIB_TIER_NAMES.length - 1, snap.vibTier));
+    const tierColor = HUD_TIER_COLORS[tier];
     this.hueFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
-    if (pct >= 75) {
-      this.hueState.textContent = `AWAKENED ${pct}%`;
-      this.hueState.style.color = '#FF2A3A';
-      this.hueFill.style.backgroundColor = '#FF2A3A';
-    } else if (pct >= 35) {
-      this.hueState.textContent = `BLOOMING ${pct}%`;
-      this.hueState.style.color = '#F4A261';
-      this.hueFill.style.backgroundColor = '#F4A261';
-    } else {
-      this.hueState.textContent = `BLEACHED ${pct}%`;
-      this.hueState.style.color = '#C8C4BC';
-      this.hueFill.style.backgroundColor = '#C8C4BC';
-    }
+    this.hueState.textContent = `${VIB_TIER_NAMES[tier]} ${pct}%`;
+    this.hueState.style.color = tierColor;
+    this.hueFill.style.backgroundColor = tierColor;
 
     this.muteBtn.textContent = snap.muted ? 'MUTE' : 'SFX';
     this.muteBtn.classList.toggle('muted', snap.muted);

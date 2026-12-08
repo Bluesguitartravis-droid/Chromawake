@@ -30,6 +30,9 @@ import {
 import { DecorQuality, IslandDecor, loadDecorQuality, PALETTES, PickupState, saveDecorQuality } from './systems/IslandDecor';
 import { assetRegistry } from './assets/registry';
 import { IslandKit } from './systems/IslandKit';
+import { HOME_LEVEL, palette, Vibrance } from './systems/Vibrance';
+import { PaintBloom, PaintMotes } from './systems/PaintFx';
+import { DECOR_DENSITY } from './systems/IslandDecor';
 import {
   applyUpgrades,
   buyUpgrade,
@@ -120,6 +123,14 @@ export class Game3D {
   private pendingCues: { at: number; key: 'new_home'; vol: number }[] = [];
   private chestsOpened = 0;
   private testRoom: TestRoom | null = null;
+  // ---- v0.2.7 vibrance: combo -> world colour ----
+  private vib = new Vibrance();
+  private bloom = new PaintBloom();
+  private motes = new PaintMotes();
+  /** Debug: keep the combo timer pinned so screenshots / checks can hold a tier. */
+  private comboHold = false;
+  private lastKillDash = false;
+  private motesCenter = new THREE.Vector3();
   private pitFalls = 0;
   /** Debug: stop simulation in the rAF loop (rendering continues) so tests can screenshot exact sim states. */
   private debugFreeze = false;
@@ -167,6 +178,7 @@ export class Game3D {
 
     this.arena = new HarborArena(this.scene, this.models);
     this.player = new Player3D(this.scene, this.models);
+    this.scene.add(this.bloom.mesh, this.motes.points);
     document.getElementById('btn-testroom')?.addEventListener('click', () => {
       if (this.screenState === 'title') this.loadTestRoom();
     });
@@ -329,6 +341,9 @@ export class Game3D {
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
+    this.vib.reset();
+    this.bloom.clear();
+    this.comboHold = false;
     this.shieldChargeCounter = 0;
     this.comboDecayMult = 1;
     this.splashBurstEnabled = false;
@@ -362,6 +377,9 @@ export class Game3D {
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
+    this.vib.reset();
+    this.bloom.clear();
+    this.comboHold = false;
     this.comboDecayMult = 1;
     this.shieldChargeCounter = 0;
     this.splashBurstEnabled = false;
@@ -518,6 +536,9 @@ export class Game3D {
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
+    this.vib.reset(HOME_LEVEL);
+    this.bloom.clear();
+    this.comboHold = false;
     this.comboDecayMult = 1;
     this.shieldChargeCounter = 0;
     this.splashBurstEnabled = false;
@@ -1067,6 +1088,9 @@ export class Game3D {
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
+    this.vib.reset();
+    this.bloom.clear();
+    this.comboHold = false;
     this.comboDecayMult = 1;
     this.shieldChargeCounter = 0;
     this.splashBurstEnabled = false;
@@ -1225,10 +1249,11 @@ export class Game3D {
       this.dashPrevHeld = this.isDashHeld();
     }
     this.simTime += dt;
+    this.updateVibrance(dt);
 
     if (this.screenState === 'title') {
       this.player.updateIdleOnly(dt, this.simTime);
-      this.arena.update(dt, this.simTime, 0, 0, 0);
+      this.arena.update(dt, this.simTime, this.vib.level, 0, 0);
       if (this.consumeJustPressed('Enter') || this.consumeJustPressed('Space')) {
         this.loadIslands(); // ISLANDS is the default title option
       }
@@ -1240,7 +1265,7 @@ export class Game3D {
 
     if (this.screenState === 'boon') {
       this.player.updateIdleOnly(dt, this.simTime);
-      this.arena.update(dt, this.simTime, this.getTargetVibrancy(), this.player.x, this.player.z);
+      this.arena.update(dt, this.simTime, this.vib.level, this.player.x, this.player.z);
       if (this.consumeJustPressed('Digit1')) {
         const b = this.hud.getCurrentBoonIdByIndex(0);
         if (b) this.selectBoon(b);
@@ -1321,13 +1346,14 @@ export class Game3D {
 
     if (this.combo > 0) {
       this.comboTimer -= dt;
+      if (this.comboHold) this.comboTimer = PLAYER_CONFIG.comboDecayTime;
       if (this.comboTimer <= 0) {
         this.combo = 0;
         this.shieldChargeCounter = 0;
       }
     }
 
-    const targetVibrancy = this.getTargetVibrancy();
+    const targetVibrancy = this.vib.level;
     this.arena.update(dt, this.simTime, targetVibrancy, this.player.x, this.player.z);
 
     if (this.mode === 'arena' && this.pendingSpawns.length > 0) {
@@ -1412,6 +1438,7 @@ export class Game3D {
     const dirZ = knockZ / kLen;
     this.arena.splashPaint(enemy.x + dirX * 0.4, enemy.z + dirZ * 0.4, res.killed ? 1.45 : 1.0);
     this.arena.spawnPaintDroplets(enemy.x, enemy.y + enemy.baseY + 1.1, enemy.z, dirX, dirZ, res.killed ? 14 : 8);
+    if (!res.killed && this.vib.visualTier >= 1) this.spawnBloom(enemy.x + dirX * 0.5, enemy.z + dirZ * 0.5, enemy.baseY, 0.75);
 
     if (this.splashBurstEnabled) {
       for (const other of this.enemies) {
@@ -1439,6 +1466,9 @@ export class Game3D {
     }
     const bonus = enemy.kind === 'dock_capstan' ? 350 : 120;
     this.score += bonus + this.combo * 15;
+    const dashKill = this.lastKillDash;
+    this.lastKillDash = false;
+    this.spawnBloom(enemy.x, enemy.z, enemy.baseY, dashKill ? 3.5 : 2.1, dashKill ? 1 : 0);
     this.arena.splashPaint(enemy.x - 0.55, enemy.z - 0.4, 1.35, PALETTE.VERMILION);
     this.arena.splashPaint(enemy.x + 0.55, enemy.z + 0.4, 1.25, PALETTE.CRIMSON);
   }
@@ -1591,6 +1621,7 @@ export class Game3D {
   }
 
   private onDashKill(enemy: Enemy3D): void {
+    this.lastKillDash = true;
     this.player.resetDashCooldown();
     this.player.killResets++;
     this.hud.spawnFloatingText(this.player.x, this.player.y + 2.9, this.player.z, 'DASH RESET', '#00E5FF');
@@ -1704,8 +1735,36 @@ export class Game3D {
     this.hud.updateWorldProjections(dt, this.camera, this.viewW, this.viewH, enemyProjections);
   }
 
-  private getTargetVibrancy(): number {
-    return THREE.MathUtils.clamp(this.combo / PLAYER_CONFIG.maxVibrancyCombo, 0, 1);
+  /** Combo -> eased vibrance level, then push the shared palette to every consumer (no per-material work). */
+  private updateVibrance(dt: number): void {
+    const playing = this.screenState === 'playing' || this.screenState === 'boon';
+    const home = this.mode === 'islands' && !!this.islands && this.curIsland === this.islandSave.homeIndex;
+    this.vib.update(dt, this.combo, playing, home);
+    this.bloom.update(dt);
+    this.motes.density = this.mode === 'islands' ? DECOR_DENSITY[this.decorQuality] : 1;
+    this.motesCenter.set(this.player.x, this.player.y, this.player.z);
+    this.motes.update(this.simTime, this.vib.level, this.motesCenter);
+    if (this.islandPit) (this.islandPit.material as THREE.MeshBasicMaterial).color.copy(palette.voidColor);
+    const roomPit = this.testRoom?.group.getObjectByName('room_pit') as THREE.Mesh | undefined;
+    if (roomPit) (roomPit.material as THREE.MeshBasicMaterial).color.copy(palette.voidColor);
+    this.decor?.setParticleTint(palette.mote);
+    if (this.mode === 'islands') soundManager.setVibrance(this.vib.level);
+  }
+
+  private arenaHemiHex(): string {
+    const h = this.scene.children.find((o) => o instanceof THREE.HemisphereLight) as THREE.HemisphereLight | undefined;
+    return h ? h.color.getHexString() : '';
+  }
+
+  /** Ground height under a kill (arena floor is 0; islands / test room use the block world). */
+  private groundFor(x: number, z: number, y: number): number {
+    if (this.mode === 'arena') return 0;
+    return this.player.world.groundAt(x, z, y + 1.2, 1.6) ?? y;
+  }
+
+  /** Paint bloom on the ground; colour follows the current vibrance tier, size follows the tier and the kind of hit. */
+  private spawnBloom(x: number, z: number, y: number, radius: number, big = 0): void {
+    this.bloom.spawn(x, this.groundFor(x, z, y), z, radius * (1 + 0.12 * this.vib.visualTier), this.vib.splashColor(Math.random()), big);
   }
 
   private getSnapshot(): GameStateSnapshot {
@@ -1717,7 +1776,8 @@ export class Game3D {
       wave: this.wave,
       combo: this.combo,
       maxCombo: this.maxCombo,
-      vibrancy: Number(this.arena.getVibrancy().toFixed(3)),
+      vibrancy: Number(this.vib.level.toFixed(3)),
+      vibTier: this.vib.tier,
       shieldActive: this.player.shieldActive,
       shieldCharge: this.shieldChargeCounter / this.player.boons.shieldThreshold,
       enemiesAlive: this.enemies.length + this.pendingSpawns.length,
@@ -1766,7 +1826,7 @@ export class Game3D {
         haptics: () => getHapticsInfo(),
         diag: () => ({ visible: self.diag.isVisible, text: self.diag.text }),
         audio: () => soundManager.getDebugInfo(),
-        enemies: () => self.enemies.map((e) => ({ id: e.id, kind: e.kind, x: e.x, z: e.z, hp: e.hp, alive: e.alive })),
+        enemies: () => self.enemies.map((e) => ({ id: e.id, kind: e.kind, x: e.x, z: e.z, hp: e.hp, alive: e.alive, phase: e.phase })),
         spawnEnemy: (kind: EnemyKind, x: number, z: number) => self.debugSpawn(kind, x, z),
         clearEnemies: () => {
           self.clearEntities();
@@ -1879,6 +1939,33 @@ export class Game3D {
           if (s0.branch) self.player.facingAngle = Math.atan2(s0.branch.dir.x, s0.branch.dir.z);
           self.camTarget.set(x, y + 0.8, z);
           return { x, y, z, island: s0.island, where: s0.where };
+        },
+        setCombo: (n: number, hold = true) => {
+          const c = Math.max(0, Math.floor(n));
+          self.combo = c;
+          self.maxCombo = Math.max(self.maxCombo, c);
+          self.comboTimer = c > 0 ? PLAYER_CONFIG.comboDecayTime : 0;
+          self.comboHold = hold && c > 0;
+          if (c === 0) self.shieldChargeCounter = 0;
+        },
+        vibrance: () => ({
+          ...self.vib.snapshot(),
+          sceneBackground: self.scene.background instanceof THREE.Color ? '#' + self.scene.background.getHexString() : null,
+          sceneFog: self.scene.fog ? '#' + (self.scene.fog as THREE.FogExp2).color.getHexString() : null,
+          voidActual: self.islandPit ? '#' + (self.islandPit.material as THREE.MeshBasicMaterial).color.getHexString() : null,
+          hemiActual: '#' + self.arenaHemiHex(),
+          blooms: { last: { hex: '#' + self.bloom.lastHex.toString(16).padStart(6, '0'), radius: Number(self.bloom.lastRadius.toFixed(2)), big: self.bloom.lastBig }, alive: self.bloom.alive, spawned: self.bloom.spawned, capacity: self.bloom.capacity, instances: self.bloom.mesh.count, draws: self.bloom.mesh.visible ? 1 : 0 },
+          motes: { shown: self.motes.shown, draws: self.motes.points.visible ? 1 : 0 },
+          breaks: self.vib.breaks,
+          comboHold: self.comboHold,
+        }),
+        bloomBurst: (n: number) => {
+          for (let i = 0; i < n; i++) self.spawnBloom(self.player.x + (i % 8) * 0.7, self.player.z + Math.floor(i / 8) * 0.7, self.player.y, 1.2);
+        },
+        heroProbe: () => self.player.vibranceProbe(),
+        playerScreen: () => {
+          const v = new THREE.Vector3(self.player.x, self.player.y + 1.0, self.player.z).project(self.camera);
+          return { x: (v.x * 0.5 + 0.5) * self.viewW, y: (-v.y * 0.5 + 0.5) * self.viewH, w: self.viewW, h: self.viewH };
         },
         decoStats: () => ({ ...(self.decor?.stats() ?? {}), chestsOpened: self.chestsOpened, registry: { ...assetRegistry.status } }),
         artInfo: () => ({

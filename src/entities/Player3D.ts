@@ -458,6 +458,26 @@ export class Player3D {
     return true;
   }
 
+  /** v0.2.7 debug: the hero's materials (they must never be vibrance-graded; blade / eyes / sash stay vermilion). */
+  public vibranceProbe(): { name: string; color: string; emissive: string; emissiveIntensity: number; graded: boolean }[] {
+    const out: { name: string; color: string; emissive: string; emissiveIntensity: number; graded: boolean }[] = [];
+    const seen = new Set<THREE.Material>();
+    this.model.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o.name.endsWith('_outline')) return;
+      const m = o.material as THREE.MeshToonMaterial;
+      if (!m || seen.has(m)) return;
+      seen.add(m);
+      out.push({
+        name: m.name,
+        color: '#' + m.color.getHexString(),
+        emissive: m.emissive ? '#' + m.emissive.getHexString() : '#000000',
+        emissiveIntensity: m.emissiveIntensity ?? 0,
+        graded: !!m.userData.vibClass,
+      });
+    });
+    return out;
+  }
+
   public getDashDebug(): DashDebug {
     return {
       charging: this.isDashCharging,

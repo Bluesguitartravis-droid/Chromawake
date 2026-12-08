@@ -10,7 +10,7 @@ const ROOT = path.resolve(arg('--root', '.'));
 const OUT = path.resolve(arg('--out', 'evidence'));
 const SKIP_PAD = process.argv.includes('--no-pad');
 const ROOM_ONLY = process.argv.includes('--room-only');
-const LIFE_ONLY = process.argv.includes('--life-only'); // dev: run only the v0.2.6 island-life checks
+const LIFE_ONLY = process.argv.includes('--life-only'); // dev: run only the v0.2.6 island-life + v0.2.7 vibrance checks
 const ISLANDS_ONLY = process.argv.includes('--islands-only') || LIFE_ONLY; // dev: run only the ISLANDS checks // dev: skip the arena section, run only the test-room checks
 fs.mkdirSync(OUT, { recursive: true });
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.json': 'application/json', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
@@ -23,7 +23,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = []; const check = (name, ok, info = '') => { results.push({ name, ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${info}`); };
 
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: 'new',
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: 'new', protocolTimeout: 240000,
   args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const page = await browser.newPage(); await page.setViewport({ width: 1280, height: 720 });
 const errors = []; const origins = new Set();
@@ -244,17 +244,17 @@ if (SKIP_PAD) {
   check('damage taken triggers strong rumble', hp1 < hp0 && rum2.some((r) => r.strongMagnitude >= 0.9), `hp ${hp0}->${hp1}, rumble ${rum2.length}`);
   await page.screenshot({ path: `${OUT}/pad_after_damage.png` });
   await page.evaluate(() => window.game.debug.setHp(5));
-  // Pad menus: Start pauses, Start resumes (after grace), wave clear -> boon screen -> D-pad + A picks a boon.
+  // Pad menus (presses held 450 ms: software GL runs the arena at ~6 fps): Start pauses, Start resumes (after grace), wave clear -> boon screen -> D-pad + A picks a boon.
   await page.evaluate(() => { window.game.debug.clearEnemies(); window.game.debug.teleportPlayer(0, 0); }); await sleep(300);
-  await press(9, 200); await sleep(500);
+  await press(9, 450); await sleep(500);
   check('pad Start pauses', (await st()).paused === true);
   await page.screenshot({ path: `${OUT}/pad_pause.png` });
-  await sleep(400); await press(9, 200); await sleep(400);
+  await sleep(400); await press(9, 450); await sleep(400);
   check('pad Start resumes', (await st()).paused === false);
   await page.evaluate(() => window.game.debug.holdWave(false)); // enemies already 0 -> boon opens
   for (let i = 0; i < 30 && (await st()).screen !== 'boon'; i++) await sleep(200);
   check('wave clear opens boon screen', (await st()).screen === 'boon');
-  await sleep(500); await press(15, 200); await sleep(200); // D-pad right moves focus to 2nd card
+  await sleep(500); await press(15, 450); await sleep(200); // D-pad right moves focus to 2nd card
   await page.screenshot({ path: `${OUT}/pad_boon.png` });
   const focused = await page.evaluate(() => document.activeElement?.className || '');
   check('D-pad moves focus onto a boon card', /boon-card/.test(focused), focused);
@@ -423,7 +423,7 @@ if (!SKIP_PAD && !LIFE_ONLY) {
   const info = (i) => page.evaluate((i) => window.game.debug.islandInfo(i), i);
   await page.evaluate(() => { window.game.debug.toTitle(); window.game.debug.resetIslands(); document.activeElement?.blur?.(); }); await sleep(800);
   const firstBtn = await page.evaluate(() => document.querySelector('#title-overlay .cta-btn, .overlay-backdrop.show .cta-btn')?.id);
-  await press(13, 200); await sleep(250);
+  await press(13, 450); await sleep(250);
   const focusIsl = await page.evaluate(() => document.activeElement?.id);
   await page.evaluate(() => window.__btn(0, true));
   for (let i = 0; i < 30 && (await page.evaluate(() => window.game.debug.getIslandState().mode)) !== 'islands'; i++) await sleep(100);
@@ -838,6 +838,204 @@ if (!SKIP_PAD) {
     JSON.stringify({ missing, steps, fired: [...keys] }));
   check('audio: ambience + music duck under the boss stingers', duck.ducked === true && duck.ambBus !== null && duck.ambBus < 0.25, JSON.stringify({ ducked: duck.ducked, ambBus: duck.ambBus, bgmBus: duck.bgmBus }));
   await D(() => { const d = window.game.debug; d.setCamDist(null); d.resetIslands(); d.toTitle(); });
+
+  // ---- v0.2.7: combo-driven vibrance (the world's colour follows the combo) ----
+  const aux = await browser.newPage();
+  const imgStats = (buf, spec) => aux.evaluate(async (b64, spec) => {
+    const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+    const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    const lab = (r, g, b) => { const R = lin(r), G = lin(g), B = lin(b);
+      let X = (0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047, Y = 0.2126 * R + 0.7152 * G + 0.0722 * B, Z = (0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883;
+      const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116); return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))]; };
+    const dE = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const out = {};
+    if (spec.floor) {
+      const [x0, y0, w, h] = spec.floor; const d = x.getImageData(x0, y0, w, h).data; const amber = lab(255, 159, 28);
+      let r = 0, g = 0, b = 0, near = 0, n = 0, minE = 1e9;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; const e = dE(lab(d[i], d[i + 1], d[i + 2]), amber); if (e < 25) near++; if (e < minE) minE = e; }
+      const m = [r / n, g / n, b / n]; out.floor = { mean: m.map((v) => Math.round(v)), meanE: +dE(lab(m[0], m[1], m[2]), amber).toFixed(1), nearFrac: +(near / n).toFixed(4), minE: +minE.toFixed(1) };
+    }
+    if (spec.hero) {
+      const [x0, y0, w, h] = spec.hero; const X0 = Math.max(0, x0), Y0 = Math.max(0, y0); const d = x.getImageData(X0, Y0, w, h).data;
+      let best = 0, cnt = 0; for (let i = 0; i < d.length; i += 4) { const rd = d[i] - Math.max(d[i + 1], d[i + 2]); if (rd > best) best = rd; if (rd > 120) cnt++; }
+      out.hero = { maxRed: best, strongPx: cnt };
+      const W = img.width, H = img.height; const all = x.getImageData(0, 90, W, H - 90).data; let wb = 0;
+      for (let p = 0; p < all.length; p += 4) { const px = (p / 4) % W, py = Math.floor(p / 4 / W) + 90; if (px >= X0 && px < X0 + w && py >= Y0 && py < Y0 + h) continue; const rd = all[p] - Math.max(all[p + 1], all[p + 2]); if (rd > wb) wb = rd; }
+      out.world = { maxRed: wb };
+    }
+    return out;
+  }, buf.toString('base64'), spec);
+  const makeStrip = async (bufs, labels, file) => {
+    const url = await aux.evaluate(async (b64s, labels) => {
+      const imgs = await Promise.all(b64s.map(async (b) => { const i = new Image(); i.src = 'data:image/png;base64,' + b; await i.decode(); return i; }));
+      const w = 640, h = 360; const c = document.createElement('canvas'); c.width = w * imgs.length; c.height = h; const x = c.getContext('2d');
+      imgs.forEach((im, k) => { x.drawImage(im, k * w, 0, w, h); x.fillStyle = 'rgba(20,18,16,.78)'; x.fillRect(k * w, h - 30, w, 30); x.fillStyle = '#f2eee6'; x.font = 'bold 16px sans-serif'; x.fillText(labels[k], k * w + 12, h - 9); });
+      return c.toDataURL('image/png');
+    }, bufs.map((b) => b.toString('base64')), labels);
+    fs.writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
+  };
+  const V = () => D(() => window.game.debug.vibrance());
+  const setC = (n, secs = 3) => D((n, secs) => { window.game.debug.setCombo(n); window.game.sim(secs); }, n, secs);
+  const hex2 = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const rgbDist = (a, b) => { const A = hex2(a), B = hex2(b); return Math.abs(A[0] - B[0]) + Math.abs(A[1] - B[1]) + Math.abs(A[2] - B[2]); };
+
+  await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(false); d.setDecorQuality('high'); d.setCamDist(null); d.teleportIsland(3); window.game.sim(0.5); });
+  // Tier thresholds: 0 / 5 / 10 / 20 / 35 -> levels 0 / .25 / .5 / .75 / 1, flat inside a tier, strictly more saturated per tier.
+  const tierRows = [];
+  for (const c of [0, 4, 5, 9, 10, 19, 20, 34, 35, 80]) { await setC(c); const v = await V(); tierRows.push({ c, tier: v.tier, level: v.level, sat: v.sat, fog: v.fog }); }
+  const wantLevel = (c) => (c >= 35 ? 1 : c >= 20 ? 0.75 : c >= 10 ? 0.5 : c >= 5 ? 0.25 : 0);
+  const tierOf = (c) => (c >= 35 ? 4 : c >= 20 ? 3 : c >= 10 ? 2 : c >= 5 ? 1 : 0);
+  const sats = [0, 5, 10, 20, 35].map((c) => tierRows.find((r) => r.c === c).sat);
+  check('vibrance: level steps up at combo 5 / 10 / 20 / 35 (0, .25, .5, .75, 1), flat inside a tier, saturation strictly rising', tierRows.every((r) => Math.abs(r.level - wantLevel(r.c)) < 0.006 && r.tier === tierOf(r.c)) && sats.every((v, i) => i === 0 || v > sats[i - 1]) && sats[0] < 0.6 && sats[4] > 1.4,
+    JSON.stringify({ rows: tierRows.map((r) => [r.c, r.tier, r.level, r.sat]), sats }));
+  // Smooth easing: 0 -> 35 climbs without a jump (no hard cut), monotonic, arrives within ~1 s.
+  await setC(0);
+  const ease = await D(() => { const g = window.game; const d = g.debug; d.setCombo(35); const s = []; for (let i = 0; i < 24; i++) { g.sim(0.05); s.push(d.vibrance().level); } return s; });
+  const easeSteps = ease.map((v, i) => (i ? v - ease[i - 1] : v));
+  check('vibrance: the rise is eased (monotonic, small steps, no hard cut) and settles within ~1 s', ease[0] < 0.2 && ease.every((v, i) => i === 0 || v >= ease[i - 1] - 1e-9) && Math.max(...easeSteps) < 0.2 && ease[11] > 0.8 && ease[23] > 0.97, JSON.stringify(ease.map((v) => +v.toFixed(3))));
+
+  // Background / fog / void / light colours follow the level (clear colour + fog + void plane + hemisphere light), at the same island.
+  await setC(0, 3); await sleep(2200);
+  const v0 = await V(); const shotI0 = await page.screenshot(); fs.writeFileSync(`${OUT}/vibrance_islands_c0.png`, shotI0);
+  await setC(10, 3); await sleep(2200);
+  const v10 = await V(); const shotI10 = await page.screenshot(); fs.writeFileSync(`${OUT}/vibrance_islands_c10.png`, shotI10);
+  await setC(35, 3); await sleep(2200);
+  const v35 = await V(); const shotI35 = await page.screenshot(); fs.writeFileSync(`${OUT}/vibrance_islands_c35.png`, shotI35);
+  await makeStrip([shotI0, shotI10, shotI35], ['COMBO 0  -  BLEACHED', 'COMBO 10  -  BLOOMING', 'COMBO 35+  -  AWAKENED'], `${OUT}/vibrance_islands_strip.png`);
+  const bgKeys = ['sceneBackground', 'sceneFog', 'voidActual', 'hemiActual'];
+  check('vibrance: clear colour, fog, void plane and hemisphere light all change with the level (and match the palette)', bgKeys.every((k) => rgbDist(v0[k], v35[k]) > 24 && rgbDist(v0[k], v10[k]) > 8 && rgbDist(v10[k], v35[k]) > 8) && v35.sceneBackground === v35.fog.slice(0, 7) && v35.sceneFog === v35.fog && v35.voidActual === v35.voidColor && v0.sceneFog === v0.fog && v35.sunIntensity > v0.sunIntensity && v35.fogDensity < v0.fogDensity,
+    JSON.stringify(Object.fromEntries(bgKeys.map((k) => [k, [v0[k], v10[k], v35[k]]]))));
+  // Enemies follow at half strength (their silhouettes / telegraph reads stay stable): satEnemy sits between 1 and the world's saturation.
+  check('vibrance: enemies are graded moderately (half strength), the world fully', v0.sat < v0.satEnemy && v0.satEnemy < 1 && v35.sat > v35.satEnemy && v35.satEnemy > 1 && Math.abs((v35.satEnemy - 1) - (v35.sat - 1) * 0.5) < 0.01, JSON.stringify({ v0: [v0.sat, v0.satEnemy], v35: [v35.sat, v35.satEnemy] }));
+  // Particles: motes appear / multiply with the level (and cost one draw only once visible).
+  check('vibrance: painted motes appear from the middle tier and multiply towards the top', v0.motes.shown === 0 && v0.motes.draws === 0 && v10.motes.shown > 0 && v35.motes.shown > v10.motes.shown && v35.motes.draws === 1 && v35.mote !== v0.mote, JSON.stringify({ m0: v0.motes, m10: v10.motes, m35: v35.motes, c: [v0.mote, v35.mote] }));
+
+  // Hero vermilion constant: materials untouched at both extremes, no vibrance grade on any hero material.
+  const heroLo = await D(() => window.game.debug.heroProbe());
+  await setC(35, 1);
+  const heroHi = await D(() => window.game.debug.heroProbe());
+  const blade = heroHi.find((m) => m.name.includes('Blade'));
+  check('vibrance: hero materials are identical at combo 0 and 35 and never graded (blade / eyes / sash stay vermilion)', JSON.stringify(heroLo) === JSON.stringify(heroHi) && heroHi.every((m) => !m.graded) && blade && blade.emissive === '#ff2a3a', JSON.stringify(heroHi.map((m) => [m.name, m.color, m.emissive, m.graded])));
+
+  // Decay: combo break bleeds the colour out over ~1-2 s (not a cut), with a brief drain dip; breaks are counted.
+  await setC(35, 3);
+  const dec = await D(() => { const g = window.game; const d = g.debug; const b0 = d.vibrance().breaks; d.setCombo(0); const s = [];
+    for (let i = 0; i < 44; i++) { g.sim(0.05); const v = d.vibrance(); s.push([+v.level.toFixed(3), v.drain]); }
+    return { s, breaks: d.vibrance().breaks - b0 }; });
+  const dl = dec.s.map((r) => r[0]);
+  check('vibrance: a combo break bleeds colour out over ~1-2 s (monotonic, no hard cut, drain dip), fully bleached by 2 s', dl[0] > 0.8 && dl.every((v, i) => i === 0 || v <= dl[i - 1] + 1e-9) && dl[9] > 0.3 && dl[9] < 0.9 && dl[29] < 0.06 && dl[43] < 0.01 && dec.s[0][1] > 0.5 && dec.s[43][1] === 0 && dec.breaks === 1, JSON.stringify({ dl: dl.filter((_, i) => i % 4 === 0), drain0: dec.s[0][1], breaks: dec.breaks }));
+  // Real timeout path (no debug hold): tier 2 holds, then the 4.8 s combo timer expires and the colour drains.
+  const tout = await D(() => { const g = window.game; const d = g.debug; d.setCombo(12, false); g.sim(1.5); const mid = d.vibrance(); g.sim(4.6); const end = d.vibrance(); g.sim(2.2); const done = d.vibrance(); return { mid: [mid.combo, mid.level], end: [end.combo, end.level], done: [done.combo, done.level], breaks: done.breaks }; });
+  check('vibrance: a combo timeout also drains (combo 12 holds tier 2, then 0 and bleached)', tout.mid[0] === 12 && Math.abs(tout.mid[1] - 0.5) < 0.01 && tout.end[0] === 0 && tout.done[1] < 0.02 && tout.breaks >= 1, JSON.stringify(tout));
+  { // drain frame evidence: 0.3 s after a break from the top tier
+    await setC(35, 3); await D(() => { window.game.debug.setCombo(0); window.game.sim(0.3); window.game.debug.freeze(true); }); await sleep(1800);
+    await page.screenshot({ path: `${OUT}/vibrance_drain.png` }); await D(() => window.game.debug.freeze(false));
+  }
+
+  // Home stays calm / neutral: the combo is ignored there and the colour is pinned to a low, fixed level.
+  const homeRes = await D(() => { const g = window.game; const d = g.debug; d.setCombo(0); d.teleportIsland(0); g.sim(3); const a = d.vibrance(); d.setCombo(35); g.sim(3); const b = d.vibrance(); d.teleportIsland(3); d.setCombo(35); g.sim(3); const away = d.vibrance(); return { a, b, away }; });
+  check('vibrance: home island ignores the combo (same neutral level at 0 and 35, no motes), other islands go to the top tier', homeRes.a.home && homeRes.b.home && Math.abs(homeRes.a.level - 0.2) < 0.01 && Math.abs(homeRes.b.level - homeRes.a.level) < 0.005 && homeRes.b.fog === homeRes.a.fog && homeRes.b.motes.draws === 0 && !homeRes.away.home && homeRes.away.level > 0.99,
+    JSON.stringify({ homeLo: [homeRes.a.level, homeRes.a.fog], homeHi: [homeRes.b.level, homeRes.b.fog], away: homeRes.away.level }));
+
+  // Splashes: real kills spawn blooms (slash, dash = bigger), the colour follows the tier, and the pool is a fixed ring buffer (1 draw).
+  const kills = await D(() => {
+    const g = window.game; const d = g.debug; d.islandSpawns(true); d.setHp(9);
+    const key = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c }));
+    const slash = (isl, combo) => { d.teleportIsland(isl); g.sim(0.6); d.setHp(9); d.setCombo(combo); g.sim(3); d.setHp(9);
+      const en = d.getIslandState().enemies.find((q) => q.island === isl); if (!en) return null; d.setEnemyHp(en.id, 1);
+      const b0 = d.vibrance().blooms.spawned; const set = d.vibrance().splash; d.teleportPlayer(en.x - 1.0, en.z); g.sim(0.05);
+      key('KeyD', 'keydown'); g.sim(0.05); key('KeyD', 'keyup'); g.sim(0.02); key('KeyJ', 'keydown'); g.sim(0.05); key('KeyJ', 'keyup'); g.sim(0.25);
+      const b = d.vibrance().blooms; return { spawned: b.spawned - b0, last: b.last, set, killed: !d.getIslandState().enemies.some((q) => q.id === en.id) }; };
+    const lo = slash(4, 0); const hi = slash(5, 35);
+    d.islandSpawns(false);
+    return { lo, hi };
+  });
+  const inSet = (k) => k && k.set.includes(k.last.hex);
+  check('vibrance: kills in ISLANDS spawn paint blooms whose colour comes from the current tier palette (palettes differ between tiers) and grow with the tier', kills.lo && kills.hi && kills.lo.killed && kills.hi.killed && kills.lo.spawned >= 1 && kills.hi.spawned >= 1 && inSet(kills.lo) && inSet(kills.hi) && kills.lo.set.every((c) => !kills.hi.set.includes(c)) && kills.hi.last.radius > kills.lo.last.radius * 1.3,
+    JSON.stringify(kills));
+  const pool = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(3); d.islandSpawns(false); g.sim(0.4); d.setCombo(20); g.sim(3);
+    const a = d.vibrance().blooms; d.bloomBurst(120); g.sim(0.05); const b = d.vibrance().blooms; const calls = d.render().calls; g.sim(2.5); const c = d.vibrance().blooms; return { a, b, c, calls }; });
+  check('vibrance: blooms are pooled (120 spawns -> never more than 48 live instances, one draw, all gone ~1.5 s later)', pool.b.spawned - pool.a.spawned === 120 && pool.b.alive <= pool.b.capacity && pool.b.instances === pool.b.capacity && pool.b.draws === 1 && pool.c.alive === 0 && pool.c.draws === 0, JSON.stringify(pool));
+  await D(() => { const g = window.game; const d = g.debug; d.setCombo(20); g.sim(3); d.bloomBurst(0); });
+  { // splash evidence: a few fresh blooms at tier 3 around the hero
+    await D(() => { const g = window.game; const d = g.debug; d.setCamDist(14); d.teleportIsland(3); g.sim(0.3); d.setCombo(20); g.sim(3); d.bloomBurst(10); g.sim(0.25); d.freeze(true); }); await sleep(1800);
+    await page.screenshot({ path: `${OUT}/vibrance_splash.png` }); await D(() => { window.game.debug.freeze(false); window.game.debug.setCamDist(null); });
+  }
+
+  // Draw budget: vibrance adds at most one blooms draw + one motes draw (2 <= 3), on top of the v0.2.6 numbers; measured with no enemies
+  // so telegraph meshes cannot add noise, with a bloom burst alive (worst case).
+  const vdraws = await D(() => { const g = window.game; const d = g.debug; const out = {}; d.islandSpawns(false);
+    for (const [name, i] of [['home', 0], ['island4', 4], ['island13', 13], ['boss10', 10]]) {
+      d.teleportIsland(i); d.setCombo(0); g.sim(3); g.sim(1 / 60); const c0 = d.render().calls;
+      d.setCombo(35); g.sim(3); d.bloomBurst(12); g.sim(0.05); const c35 = d.render().calls; const v = d.vibrance();
+      out[name] = { c0, c35, delta: c35 - c0, vibDraws: v.blooms.draws + v.motes.draws, level: v.level };
+    }
+    return out; });
+  console.log(`INFO  vibrance draw calls (combo 0 -> 35 with bloom burst, no enemies): ${JSON.stringify(vdraws)}`);
+  check('vibrance: draw calls grow by <= 3 (blooms + motes only) from combo 0 to 35 everywhere in ISLANDS; home adds none', Object.values(vdraws).every((r) => r.delta <= 3 && r.vibDraws <= 2) && vdraws.home.delta <= 1 && vdraws.home.vibDraws <= 1, JSON.stringify(vdraws));
+  const live = await D(() => { const g = window.game; const d = g.debug; const out = {}; d.islandSpawns(true); d.setHp(9);
+    for (const [name, i] of [['home', 0], ['island4', 4], ['island13', 13], ['boss10', 10]]) { d.teleportIsland(i); g.sim(0.4); for (let k = 0; k < 3; k++) { d.setHp(9); d.setCombo(35); g.sim(0.2); } out[name] = d.render().calls; }
+    d.islandSpawns(false); return out; });
+  console.log(`INFO  vibrance live draw calls at combo 35 (with enemies): ${JSON.stringify(live)}`);
+  check('vibrance: top-tier draw budgets still within v0.2.5 + 15 (home <= 72, island 4 <= 129, island 13 <= 192, boss <= 81)', live.home <= 72 && live.island4 <= 129 && live.island13 <= 192 && live.boss10 <= 81, JSON.stringify(live));
+
+  // Frame cost (software GL here, so only the relative number matters): one sim step + one render of the same island at combo 0 and 35.
+  const cost = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(3); d.islandSpawns(false); g.sim(0.4); const N = 10; const run = () => { for (let i = 0; i < 4; i++) g.sim(1 / 60); const p = performance.now(); for (let i = 0; i < N; i++) g.sim(1 / 60); return (performance.now() - p) / N; };
+    d.setCombo(0); g.sim(3); const lo = run(); d.setCombo(35); g.sim(3); const hi = run(); d.setCombo(0); g.sim(3); const lo2 = run(); d.setCombo(35); g.sim(3); const hi2 = run();
+    return { loMs: +((lo + lo2) / 2).toFixed(1), hiMs: +((hi + hi2) / 2).toFixed(1) }; });
+  console.log(`INFO  vibrance CPU-side frame cost (ms per sim step + submit; not GPU time): ${JSON.stringify(cost)}`);
+  check('vibrance: top-tier CPU-side frame cost (sim step + draw submit) stays close to bleached; GPU fill cost is NOT measurable in software GL', cost.hiMs <= cost.loMs * 1.25 + 4, JSON.stringify(cost));
+
+  // HUD: the harbor saturation meter reads the same level, named by tier.
+  const hud = [];
+  for (const c of [0, 5, 10, 20, 35]) { await setC(c, 3); hud.push(await D(() => ({ t: document.getElementById('hue-state').textContent, w: document.getElementById('hue-fill').style.width }))); }
+  check('vibrance: HARBOR SATURATION meter shows BLEACHED / STIRRING / BLOOMING / VIVID / AWAKENED with the live level', hud.map((h) => h.t.split(' ')[0]).join(',') === 'BLEACHED,STIRRING,BLOOMING,VIVID,AWAKENED' && hud[4].w === '100%' && hud[0].w === '0%' && hud[2].w === '50%', JSON.stringify(hud));
+
+  // Audio: amb_layer intensity swells with the level (0.55x bleached -> 1.45x top).
+  await D(() => window.game.debug.loadIslandAudio());
+  const aud = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(12); g.sim(0.3); d.setCombo(0); g.sim(3); const a = d.islandAudio(); d.setCombo(35); g.sim(3); const b = d.islandAudio(); return { lo: a.layerTargets, hi: b.layerTargets, tg: b.ambTargets, v: [a.vibLevel, b.vibLevel] }; });
+  check('vibrance: ambience layers swell with vibrance (amb_layer gains x2.6 from bleached to top, tier gating unchanged)', aud.tg.amb_layer_1 > 0 && aud.lo.amb_layer_1 > 0 && aud.hi.amb_layer_1 / aud.lo.amb_layer_1 > 2.4 && aud.v[1] > 0.99 && aud.v[0] < 0.01, JSON.stringify(aud));
+
+  // ARENA: grey -> painted at the same spot; hero red stays the strongest red; amber telegraph stays distinct at every tier.
+  await D(() => { const d = window.game.debug; d.setCamDist(null); d.toTitle(); window.game.startGame(); d.holdWave(true); d.clearEnemies(); d.teleportPlayer(0, 0); window.game.sim(0.5); });
+  await sleep(800);
+  const arena = []; const arenaShots = {};
+  for (const c of [0, 5, 10, 20, 35]) {
+    await setC(c, 3); await sleep(2000);
+    const buf = await page.screenshot(); arenaShots[c] = buf;
+    const ps = await D(() => window.game.debug.playerScreen()); const v = await V();
+    const st = await imgStats(buf, { floor: [760, 430, 420, 240], hero: [Math.round(ps.x - 60), Math.round(ps.y - 90), 120, 150] });
+    arena.push({ c, tier: v.tier, level: v.level, bg: v.sceneBackground, ...st });
+  }
+  fs.writeFileSync(`${OUT}/vibrance_arena_c0.png`, arenaShots[0]); fs.writeFileSync(`${OUT}/vibrance_arena_c10.png`, arenaShots[10]); fs.writeFileSync(`${OUT}/vibrance_arena_c35.png`, arenaShots[35]);
+  await makeStrip([arenaShots[0], arenaShots[10], arenaShots[35]], ['ARENA  COMBO 0', 'COMBO 10', 'COMBO 35+'], `${OUT}/vibrance_arena_strip.png`);
+  console.log(`INFO  vibrance arena pixels: ${JSON.stringify(arena.map((r) => ({ c: r.c, floor: r.floor, hero: r.hero, world: r.world })))}`);
+  const chroma = (m) => Math.max(...m) - Math.min(...m);
+  check('vibrance: arena floor goes from grey to painted (chroma rises with every tier)', arena.every((r, i) => i === 0 || chroma(r.floor.mean) > chroma(arena[i - 1].floor.mean) - 1) && chroma(arena[4].floor.mean) > chroma(arena[0].floor.mean) + 25 && chroma(arena[0].floor.mean) < 22, JSON.stringify(arena.map((r) => [r.c, r.floor.mean])));
+  const reds = arena.map((r) => r.hero.maxRed);
+  check('vibrance: hero vermilion is constant (pixel red within 12% across tiers) and always the strongest red on screen', Math.min(...reds) >= 150 && (Math.max(...reds) - Math.min(...reds)) / Math.max(...reds) <= 0.12 && arena.every((r) => r.hero.maxRed >= r.world.maxRed + 35), JSON.stringify(arena.map((r) => [r.c, r.hero.maxRed, r.world.maxRed])));
+  check('vibrance: amber telegraph #FF9F1C stays distinct from the ground at every tier (floor mean dE >= 30, no near-amber ground)', arena.every((r) => r.floor.meanE >= 30 && r.floor.nearFrac < 0.01), JSON.stringify(arena.map((r) => [r.c, r.floor.meanE, r.floor.nearFrac, r.floor.minE])));
+  const arenaKills = await D(() => {
+    const g = window.game; const d = g.debug; const key = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c }));
+    d.setHp(5); d.setCombo(20); g.sim(3); d.teleportPlayer(-6, 0); g.sim(0.3);
+    d.spawnEnemy('ash_porter', -4.9, 0); const e1 = d.enemies()[0]; d.setEnemyHp(e1.id, 1);
+    const s0 = d.vibrance().blooms.spawned; key('KeyD', 'keydown'); g.sim(0.05); key('KeyD', 'keyup'); g.sim(0.02); key('KeyJ', 'keydown'); g.sim(0.05); key('KeyJ', 'keyup'); g.sim(0.3);
+    const slash = { killed: !d.enemies().some((q) => q.id === e1.id), spawned: d.vibrance().blooms.spawned - s0, last: d.vibrance().blooms.last, set: d.vibrance().splash };
+    d.clearEnemies(); d.setHp(5); g.sim(1.0); d.teleportPlayer(-4, 0); d.setDashAim(1, 0); g.sim(0.05);
+    key('ShiftLeft', 'keydown'); g.sim(0.8); d.spawnEnemy('ash_porter', 1, 0); const e2 = d.enemies()[0]; d.setEnemyHp(e2.id, 1);
+    const s1 = d.vibrance().blooms.spawned; const kr = d.dash().killResets; key('ShiftLeft', 'keyup');
+    for (let i = 0; i < 120 && d.enemies().some((q) => q.id === e2.id); i++) g.sim(1 / 60);
+    g.sim(0.1); d.clearDashAim();
+    return { slash, dash: { killed: !d.enemies().some((q) => q.id === e2.id), killResets: d.dash().killResets - kr, spawned: d.vibrance().blooms.spawned - s1, last: d.vibrance().blooms.last, set: d.vibrance().splash, combo: d.vibrance().combo } };
+  });
+  check('vibrance: ARENA slash and dash kills spawn blooms in the tier palette, dash kills are bigger (second ring)', arenaKills.slash.killed && arenaKills.slash.spawned >= 1 && inSet(arenaKills.slash) && arenaKills.dash.killed && arenaKills.dash.killResets === 1 && arenaKills.dash.spawned >= 1 && inSet(arenaKills.dash) && arenaKills.dash.last.big === 1 && arenaKills.dash.last.radius > arenaKills.slash.last.radius * 1.3, JSON.stringify(arenaKills));
+  const arenaDraws = await D(() => { const g = window.game; const d = g.debug; d.setCombo(0); g.sim(3); const a = d.render().calls; d.setCombo(35); g.sim(3); d.bloomBurst(12); g.sim(0.05); const b = d.render().calls; return { c0: a, c35: b, delta: b - a, home: d.vibrance().home }; });
+  console.log(`INFO  vibrance arena draw calls: ${JSON.stringify(arenaDraws)}`);
+  check('vibrance: arena draw calls grow by <= 3 from combo 0 to 35 (with blooms alive)', arenaDraws.delta <= 3 && arenaDraws.delta >= 0, JSON.stringify(arenaDraws));
+  await D(() => { const d = window.game.debug; d.setCombo(0); d.toTitle(); });
+  await aux.close();
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();

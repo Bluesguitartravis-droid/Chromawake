@@ -145,6 +145,40 @@ Copied from `/workspace/chromawake-3d-staging` (left untouched) into `assets/mod
 - Boss: `harbor_colossus_v2` model on dock_capstan behaviour; `makeBoss(2.0, 6, false)` keeps radius / AoE x2 but does not scale the model.
   Vivid tints: capstan `0xFFD166`, porter `0x39FF7A`. `level_portal` is a model key only (portal later).
 
+### Vibrance: the combo paints the world (v0.2.7)
+The CHROMAWAKE motif is now a rule: **the higher the combo, the more colour the world has**. Works in ARENA, the test room and ISLANDS.
+`src/systems/Vibrance.ts` owns one eased scalar `level` (0 bleached .. 1 richly painted); `src/systems/PaintFx.ts` owns the splashes / petals.
+
+| Tier | Combo | Level | Name | World saturation | Look |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 0-4 | 0.00 | BLEACHED | x0.45 (+8% lift) | grey bone world, grey void / fog, no petals |
+| 1 | 5-9 | 0.25 | STIRRING | x0.66 | first colour creeps in |
+| 2 | 10-19 | 0.50 | BLOOMING | x1.00 | the v0.2.6 look; purple void, petals start |
+| 3 | 20-34 | 0.75 | VIVID | x1.30 | split-toned (teal shadows / rose highlights), warm light |
+| 4 | 35+ | 1.00 | AWAKENED | x1.65 | peach / rose fog, deep violet void, teal sea, ~96 petals |
+
+- **Easing**: a critically damped follow (no hard cuts, no overshoot): ~0.4 s to climb a tier, ~0.5 s smoothing on the way down, so a full
+  drain 1 -> 0 takes ~1.5 s. A combo break from tier >= 1 also fires a short **drain** pulse (0.9 s of extra grey dip).
+- **No post pass.** `applyVibrance(material, 'world' | 'enemy')` injects a diffuse grade (saturation, bleach lift, warm multiply,
+  split-tone) after `<color_fragment>` through three *shared* uniform objects, so one write per frame recolours every graded material.
+  Emissive is added later in the shader, so blades / eyes / glows / hit flashes / telegraphs are never graded. The hero is **never**
+  graded (vermilion constant); enemies get half strength (`satEnemy = 1 + (sat-1)/2`, no warm) so silhouettes and telegraph reads stay stable.
+  Graded: island kit, plain blocks, decor instances, arena floor / sea / trim, every non-hero model (re-applied in `instantiate`).
+- **Palette** (`palette` in Vibrance.ts, 5 stops per track): clear colour + fog colour + fog density, the island void plane / test-room pit,
+  hemisphere sky / ground, sun colour / intensity, painted-petal tint, decor drift particles tint.
+- **Home island is neutral**: the combo is ignored there; the level is pinned to `HOME_LEVEL` 0.2 (calm, slightly bleached).
+- **Paint blooms** (`PaintBloom`): kills spawn a ground bloom (hit = small dab from tier 1), dash kills are bigger with a second ring.
+  One pooled `InstancedMesh` (48 slots, ring buffer, 1 draw, hidden when empty), procedural shader (wobbly splat + ink rim + droplets,
+  blooms out in ~0.35 s and fades in ~1.15 s). Colour = random pick from the *current tier* palette (`SPLASH_COLORS`: no red - the hero owns
+  red - and no orange / yellow - the telegraph amber `#FF9F1C` stays unique). The old vermilion arena decals are unchanged.
+- **Painted petals** (`PaintMotes`): one `Points` draw, 0 below tier 2, up to 96 at the top; scaled by the DECOR setting in ISLANDS.
+- **HUD**: the HARBOR SATURATION meter is kept and now shows the live level with tier name (BLEACHED / STIRRING / BLOOMING / VIVID /
+  AWAKENED) in a tier colour (never red), with tick marks at the tier steps.
+- **Audio**: `soundManager.setVibrance(level)` scales `amb_layer_1..3` x0.55 (bleached) .. x1.45 (top) on top of their difficulty gating.
+- **Debug**: `setCombo(n, hold = true)` (pins the combo timer; `setCombo(0)` releases), `vibrance()` (level / tier / palette /
+  scene colours / blooms / motes / breaks), `heroProbe()`, `bloomBurst(n)`, `playerScreen()`.
+- Cost: +<= 2 draws (blooms only while a bloom is alive, petals from tier 2); no extra pass; a handful of ALU ops per graded fragment.
+
 ### Asset registry (drop-in art and audio)
 `assets/registry.json` is read at boot (`src/assets/registry.ts`). Missing file, `null`, or a load failure = built-in placeholder.
 ```json
@@ -215,7 +249,9 @@ Then the ISLANDS checks (title pad entry, empty home, banking, pad upgrade purch
 recall, death penalty, difficulty ramp, real dash crossing of gaps 1-12 at ~81% charge, boss spawn/kill/new home, reload persistence,
 reset, draw budget), then v0.2.6 island life (size, every main route, inner-gap and branch dash sims, branch motes, chest / crate /
 mote XP once, bird scatter, knockback edge guard, decoration quality draw deltas + budgets, pause DECOR button) and the ISLANDS audio
-pack (loops decoded, ambience crossfade / layers, recall loop stop paths, cues fire, boss ducking).
+pack (loops decoded, ambience crossfade / layers, recall loop stop paths, cues fire, boss ducking), then v0.2.7 vibrance (tier thresholds,
+easing, background / fog / void colours, hero red constant, decay on break / timeout, home neutral, blooms spawn + pooled, draw budget,
+HUD meter, ambience swell, amber stays distinct, arena).
 `--room-only` / `--islands-only` / `--life-only` run just those sections.
 `node tools/headless-test.mjs --no-pad` just boots and plays with the keyboard for a screenshot.
 
