@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
     if (p.endsWith(".css")) return "text/css";
     if (p.endsWith(".png")) return "image/png";
     if (p.endsWith(".wav")) return "audio/wav";
+    if (p.endsWith(".ogg")) return "audio/ogg";
     if (p.endsWith(".glb")) return "model/gltf-binary";
     if (p.endsWith(".ttf")) return "font/ttf";
     if (p.endsWith(".wasm")) return "application/wasm";

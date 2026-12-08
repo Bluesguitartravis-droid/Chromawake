@@ -254,9 +254,11 @@ export class Player3D {
     this.dashRemaining = 0;
     this.grounded = true;
     this.lastSafe = { x, y, z };
+    this.knockTimer = 0;
   }
 
   public reset(x = 0, z = 0): void {
+    this.knockTimer = 0;
     this.x = x;
     this.y = 0;
     this.z = z;
@@ -638,8 +640,15 @@ export class Player3D {
     return true;
   }
 
+  /** Seconds left of edge-guarded knockback, and the floor height the hit happened on. */
+  private knockTimer = 0;
+  private knockGroundY = 0;
+  /** Debug/telemetry: how many frames the edge guard cancelled knockback motion. */
+  public knockEdgeStops = 0;
+
   public takeHit(knockX: number, knockZ: number): 'shield_blocked' | 'damaged' | 'invuln' {
     if (this.invulnTimer > 0) return 'invuln';
+    this.startKnockGuard();
 
     const kLen = Math.max(0.001, Math.hypot(knockX, knockZ));
     const kx = knockX / kLen;
@@ -670,13 +679,37 @@ export class Player3D {
     return 'damaged';
   }
 
+  /** Knockback must never carry the player off a ledge: remember the floor and guard motion for a moment. */
+  private startKnockGuard(): void {
+    const g = this.world.groundAt(this.x, this.z, this.y, 0.05);
+    this.knockTimer = 0.6;
+    this.knockGroundY = g ?? this.y;
+  }
+
   public updateIdleOnly(dt: number, timeSec: number): void {
     this.animateRig(dt, timeSec, 0);
     this.updateGhosts(dt);
     this.syncTransform();
   }
 
+  /** ISLANDS uses Andy's jump_island; other modes keep the original jump. */
+  public jumpSfx: 'jump' | 'jump_island' = 'jump';
+  /** Called on the frame the player lands after being airborne: drop = fall height, dashDrop = a dash ended over lower ground. */
+  public onLand: ((drop: number, dashDrop: boolean) => void) | null = null;
+  private airPeakY = 0;
+  private airFromDash = false;
+
+  /** Debug: apply a knockback impulse exactly like an enemy hit (ignores i-frames and HP). */
+  public debugKnock(kx: number, kz: number): void {
+    const l = Math.max(0.001, Math.hypot(kx, kz));
+    this.startKnockGuard();
+    this.vx = (kx / l) * 8.5;
+    this.vz = (kz / l) * 8.5;
+    this.vy = 5.6;
+  }
+
   public update(dt: number, timeSec: number, moveX: number, moveZ: number): void {
+    const wasGrounded = this.grounded;
     // Grounded & coyote check
     const g0 = this.world.groundAt(this.x, this.z, this.y, WALK_STEP_UP);
     if (g0 !== null && this.y <= g0 + 1e-3) {
@@ -700,7 +733,7 @@ export class Player3D {
       this.vy = PLAYER_CONFIG.jumpVelocity * this.boons.jumpMult * snarePenalty;
       this.coyoteTimer = 0;
       this.jumpBufferTimer = 0;
-      soundManager.play('jump', 0.72);
+      soundManager.play(this.jumpSfx, 0.72, this.jumpSfx === 'jump_island' ? (Math.random() - 0.5) * 120 : 0);
     }
 
     // Horizontal motion
@@ -760,6 +793,8 @@ export class Player3D {
     }
 
     const prevY = this.y;
+    const prevX = this.x;
+    const prevZ = this.z;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     this.z += this.vz * dt;
@@ -771,12 +806,50 @@ export class Player3D {
     this.x = xz.x;
     this.z = xz.z;
 
+    // Edge guard: while knocked back in a block world, refuse horizontal motion that would leave the floor
+    // the hit happened on (or drop below it). A dash cancels the guard so you can still dash out deliberately.
+    if (this.knockTimer > 0) {
+      this.knockTimer = Math.max(0, this.knockTimer - dt);
+      if (this.isDashing) this.knockTimer = 0;
+      else if (this.world.kind === 'blocks') {
+        const mx = this.x - prevX;
+        const mz = this.z - prevZ;
+        const ml = Math.hypot(mx, mz);
+        if (ml > 1e-6) {
+          const px = this.x + (mx / ml) * PLAYER_CONFIG.radius;
+          const pz = this.z + (mz / ml) * PLAYER_CONFIG.radius;
+          const okAt = (x: number, z: number): boolean => {
+            const g = this.world.groundAt(x, z, this.knockGroundY, 0.05);
+            return g !== null && g >= this.knockGroundY - 0.05;
+          };
+          if (!okAt(this.x, this.z) || !okAt(px, pz)) {
+            this.x = prevX;
+            this.z = prevZ;
+            this.vx = 0;
+            this.vz = 0;
+            this.knockEdgeStops++;
+          }
+        }
+      }
+    }
+
     const ground = this.world.groundAt(this.x, this.z, prevY, stepUp);
     if (ground !== null && this.y < ground) {
       this.y = ground; // land (or snap up a single step at the end of a dash-up)
       if (this.vy < 0 || this.isDashing) this.vy = 0;
     }
     this.grounded = ground !== null && this.y <= ground + 1e-3;
+    if (!this.grounded) {
+      if (wasGrounded) {
+        this.airPeakY = this.y;
+        this.airFromDash = this.isDashing;
+      }
+      this.airPeakY = Math.max(this.airPeakY, this.y);
+      if (this.isDashing) this.airFromDash = true;
+    } else if (!wasGrounded && !this.isDashing) {
+      this.onLand?.(this.airPeakY - this.y, this.airFromDash && this.airPeakY - this.y > 0.6);
+      this.airFromDash = false;
+    }
     if (this.grounded && !this.isDashing && !dashEnding) {
       this.lastSafe.x = this.x;
       this.lastSafe.y = this.y;

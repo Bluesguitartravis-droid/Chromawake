@@ -245,13 +245,28 @@ export class Enemy3D {
   }
 
   /** Turn this enemy into a placeholder boss: bigger, much tougher, wider telegraphed area attack. */
-  public makeBoss(sizeScale: number, hpMult: number): void {
+  public makeBoss(sizeScale: number, hpMult: number, scaleModel = true): void {
     this.isBoss = true;
     this.sizeScale = sizeScale;
-    this.model.scale.multiplyScalar(sizeScale);
+    // A dedicated boss model (harbor_colossus_v2, authored at 4.8 m) keeps its own size; sizeScale still drives radius / AoE.
+    if (scaleModel) this.model.scale.multiplyScalar(sizeScale);
     this.radius *= sizeScale;
     this.maxHp = Math.round(this.maxHp * hpMult);
     this.hp = this.maxHp;
+  }
+
+  /** Replace the visual model (same pivot names), e.g. the boss colossus over dock_capstan behaviour. */
+  public setModel(model: THREE.Group): void {
+    this.group.remove(this.model);
+    this.model = model;
+    this.group.add(model);
+    this.pivotTorso = model.getObjectByName('Pivot_Torso');
+    this.pivotArmL = model.getObjectByName('Pivot_ArmL');
+    this.pivotArmR = model.getObjectByName('Pivot_ArmR');
+    this.pivotLegL = model.getObjectByName('Pivot_LegL');
+    this.pivotLegR = model.getObjectByName('Pivot_LegR');
+    this.pivotWingL = model.getObjectByName('Pivot_WingL');
+    this.pivotWingR = model.getObjectByName('Pivot_WingR');
   }
 
   public takeDamage(amount: number, knockX: number, knockZ: number): EnemyHitResult {
@@ -475,10 +490,12 @@ export class Enemy3D {
     this.diveTargetZ = targetZ;
     this.facingAngle = Math.atan2(targetX - this.x, targetZ - this.z);
     soundManager.play('telegraph', 0.65, (Math.random() - 0.5) * 80);
+    if (this.isBoss) soundManager.play('boss_shock_charge', 0.85);
   }
 
   private beginAttack(): void {
     this.phase = 'attack';
+    if (this.isBoss) soundManager.play('boss_shock_impact', 0.95);
     this.attackHitAlready = false;
     const fx = Math.sin(this.facingAngle);
     const fz = Math.cos(this.facingAngle);
@@ -621,12 +638,12 @@ export class Enemy3D {
     const windupPulse = this.phase === 'windup' && Math.floor(timeSec * 16) % 2 === 0;
     const vividTint =
       this.kind === 'ash_porter'
-        ? 0x9de6c7
+        ? 0x39ff7a
         : this.kind === 'gull_drone'
           ? 0xd8b4fe
           : this.kind === 'rope_wight'
             ? 0xfcd38d
-            : 0x99f6e4;
+            : 0xffd166;
 
     this.model.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh) || !(obj.material instanceof THREE.MeshToonMaterial)) return;

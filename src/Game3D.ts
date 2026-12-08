@@ -24,7 +24,12 @@ import {
   ISLAND_DEPTH,
   IslandChain,
   ISLANDS_PIT_Y,
+  IslandDef,
+  routeReachable,
 } from './systems/Islands';
+import { DecorQuality, IslandDecor, loadDecorQuality, PALETTES, PickupState, saveDecorQuality } from './systems/IslandDecor';
+import { assetRegistry } from './assets/registry';
+import { IslandKit } from './systems/IslandKit';
 import {
   applyUpgrades,
   buyUpgrade,
@@ -82,7 +87,9 @@ export class Game3D {
   private islandMesh: BlockMeshSet | null = null;
   private islandGroup = new THREE.Group();
   private shrine = new THREE.Group();
-  private shrineCrystal: THREE.Mesh | null = null;
+  private shrineCrystal: THREE.Object3D | null = null;
+  private shrineCrystalY = 1.9;
+  private islandKit: IslandKit | null = null;
   private islandPit: THREE.Mesh | null = null;
   private islandWin = { a: -1, b: -1, home: -1 };
   private curIsland = 0;
@@ -96,6 +103,22 @@ export class Game3D {
   private recalls = 0;
   private debugIslandSpawns = true;
   private islandsHud!: IslandsHud;
+  // ---- v0.2.6 island life ----
+  private decor: IslandDecor | null = null;
+  private decorQuality: DecorQuality = loadDecorQuality();
+  /** Crates broken / motes taken since the last return home (they respawn at home). Chests persist in the save. */
+  private runPickups = new Set<string>();
+  private beaconIsland = -2;
+  private stepTimer = 0;
+  private lastStep = 0;
+  private xpLadder = 0;
+  private xpLadderAt = -1e9;
+  private nextBirdCall = 8;
+  private nextCreatureCall = 28;
+  private lastCallAt = -1e9;
+  private lastCallKey = '';
+  private pendingCues: { at: number; key: 'new_home'; vol: number }[] = [];
+  private chestsOpened = 0;
   private testRoom: TestRoom | null = null;
   private pitFalls = 0;
   /** Debug: stop simulation in the rAF loop (rendering continues) so tests can screenshot exact sim states. */
@@ -151,6 +174,18 @@ export class Game3D {
     document.getElementById('btn-islands')?.addEventListener('click', () => {
       if (this.screenState === 'title') this.loadIslands();
     });
+    document.getElementById('btn-decor')?.addEventListener('click', () => this.cycleDecorQuality());
+    this.padMenu.onMove = (dir) => {
+      if (this.mode === 'islands') soundManager.play('menu_move', 0.6, dir * 60 + (Math.random() - 0.5) * 40);
+    };
+    this.padMenu.onConfirm = () => {
+      if (this.mode === 'islands') soundManager.play('menu_confirm', 0.7);
+    };
+    this.player.onLand = (drop, dashDrop) => {
+      if (this.mode !== 'islands') return;
+      if (drop >= 2.5 || dashDrop) soundManager.play('land_hard', 0.85, (Math.random() - 0.5) * 100 - (drop > 5 ? 200 : 0));
+      else if (drop > 0.3) soundManager.play('land_soft', 0.8, (Math.random() - 0.5) * 160);
+    };
     this.islandsHud = new IslandsHud(
       (id) => this.buyIslandUpgrade(id),
       () => this.closeShrineMenu()
@@ -389,6 +424,7 @@ export class Game3D {
     if (!(world instanceof BlockWorld)) return;
     this.pitFalls += 1;
     this.interruptRecall();
+    if (this.mode === 'islands') soundManager.play('pit_fall', 0.8);
     const p = this.player;
     p.cancelDashCharge();
     p.hp = Math.max(1, p.hp - 1);
@@ -458,6 +494,11 @@ export class Game3D {
     }
     this.islands = new IslandChain(this.islandSave.seed);
     if (!this.islandMesh) this.buildIslandVisuals();
+    void soundManager.loadIslandPack();
+    this.player.jumpSfx = 'jump_island';
+    this.runPickups.clear();
+    this.beaconIsland = -2;
+    this.pendingCues = [];
     this.clearEntities();
     this.arena.clearPaint();
     this.hud.clearWorldFx();
@@ -491,6 +532,7 @@ export class Game3D {
       leave.style.display = '';
       leave.textContent = 'LEAVE TO TITLE';
     }
+    this.syncDecorButton(true);
     this.islandsHud.setActive(true);
     setTouchControls(true);
     this.hud.showBanner('ISLANDS', `HOME • TIER ${this.islandSave.homeTier}`);
@@ -498,6 +540,10 @@ export class Game3D {
 
   private unloadIslands(): void {
     this.clearEntities();
+    soundManager.stopRecallChannel();
+    soundManager.setIslandAmbience(null);
+    this.player.jumpSfx = 'jump';
+    this.syncDecorButton(false);
     this.islandsHud.setActive(false);
     this.mode = 'arena';
     this.islandGroup.visible = false;
@@ -511,6 +557,38 @@ export class Game3D {
 
   private buildIslandVisuals(): void {
     this.islandMesh = new BlockMeshSet(this.models, 'isl');
+    // Tim's kit replaces the plain block tops/sides (collision stays on the blocks) when all 13 pieces loaded.
+    if (IslandKit.ready(assetRegistry.kit)) {
+      this.islandKit = new IslandKit(assetRegistry.kit, this.models.textures.toonGradient);
+      this.islandMesh.group.visible = false;
+      this.islandGroup.add(this.islandKit.group);
+    }
+    if (this.models.has('home_shrine')) {
+      // home_shrine.glb: flush dais (r <= 1.78, 4 cm) + waystones + crystal on Pivot_Crystal; the trigger is unchanged.
+      const sh = this.models.instantiate('home_shrine', false);
+      sh.traverse((o) => {
+        o.castShadow = o instanceof THREE.Mesh && !o.name.endsWith('_outline');
+      });
+      this.shrine.add(sh);
+      this.shrineCrystal = sh.getObjectByName('Pivot_Crystal') ?? null;
+      this.shrineCrystalY = this.shrineCrystal?.position.y ?? 1.9;
+      this.shrine.name = 'isl_shrine';
+    } else {
+      this.buildPlaceholderShrine();
+    }
+    this.islandPit = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), new THREE.MeshBasicMaterial({ color: 0x2a2824 }));
+    this.islandPit.rotation.x = -Math.PI / 2;
+    this.islandPit.position.y = ISLANDS_PIT_Y - 4;
+    this.islandPit.name = 'isl_void';
+    this.decor = new IslandDecor(this.models.textures.toonGradient, assetRegistry);
+    this.decor.quality = this.decorQuality;
+    this.decor.onScatter = () => soundManager.playCue('bird_flap', 1, (Math.random() - 0.5) * 300);
+    this.islandGroup.add(this.islandMesh.group, this.shrine, this.islandPit, this.decor.group);
+    this.islandGroup.visible = false;
+    this.scene.add(this.islandGroup);
+  }
+
+  private buildPlaceholderShrine(): void {
     // Shrine / XP bank: stone dais + floating crystal + glow ring (3 draws, shown on the current home only).
     const dais = new THREE.Mesh(
       new THREE.CylinderGeometry(1.5, 1.7, 0.36, 18),
@@ -533,13 +611,6 @@ export class Game3D {
     ring.position.y = 0.04;
     this.shrine.add(dais, crystal, ring);
     this.shrine.name = 'isl_shrine';
-    this.islandPit = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), new THREE.MeshBasicMaterial({ color: 0x2a2824 }));
-    this.islandPit.rotation.x = -Math.PI / 2;
-    this.islandPit.position.y = ISLANDS_PIT_Y - 4;
-    this.islandPit.name = 'isl_void';
-    this.islandGroup.add(this.islandMesh.group, this.shrine, this.islandPit);
-    this.islandGroup.visible = false;
-    this.scene.add(this.islandGroup);
   }
 
   private homeSpawn(): { x: number; y: number; z: number } {
@@ -559,7 +630,18 @@ export class Game3D {
     if (!force && a === this.islandWin.a && b === this.islandWin.b && home === this.islandWin.home) return;
     this.islandWin = { a, b, home };
     const blocks = chain.blocksInRange(a, b);
-    this.islandMesh.setBlocks(blocks, (blk) => blk.top - ISLAND_DEPTH);
+    const tinted: typeof blocks = [];
+    const wins: IslandDef[] = [];
+    for (let i = a; i <= b; i++) {
+      const isl = chain.get(i);
+      wins.push(isl);
+      const tint = PALETTES[isl.decor.palette].tint;
+      for (const blk of isl.blocks) tinted.push({ ...blk, tint });
+    }
+    if (this.islandKit) this.islandKit.setWindow(wins, this.islandSave.seed, (isl) => PALETTES[isl.decor.palette].tint);
+    else this.islandMesh.setBlocks(tinted, (blk) => blk.top - ISLAND_DEPTH);
+    this.decor?.setWindow(wins, this.donePickups());
+    this.beaconIsland = -2;
     const big = 1e5;
     this.player.world = new BlockWorld(blocks, { minX: -big, maxX: big, minZ: -big, maxZ: big });
     const h = chain.get(home);
@@ -567,7 +649,169 @@ export class Game3D {
     this.shrine.position.set(h.center.x, h.top, h.center.z);
   }
 
+  /** Every secret chest on islands 1..n (deterministic per seed), with its branch take-off if it has one. */
+  private secretList(n: number) {
+          const chain = this.islands ?? new IslandChain(this.islandSave.seed);
+          const out: { id: string; island: number; where: string | undefined; x: number; y: number; z: number; baseXp: number; xp: number; opened: boolean; branch: { takeoff: { x: number; y: number; z: number }; dir: { x: number; z: number }; gap: number; baseCharge: number; block: Record<string, unknown> } | null }[] = [];
+          for (let i = 1; i <= n; i++) {
+            const isl = chain.get(i);
+            for (const q of isl.pickups) {
+              if (q.kind !== 'chest') continue;
+              out.push({
+                id: q.id, island: i, where: q.where, x: q.x, y: q.y, z: q.z, baseXp: q.baseXp,
+                xp: Math.max(1, Math.round(q.baseXp * difficultyFor(i).xpScale)),
+                opened: this.islandSave.chests.includes(q.id),
+                branch: q.where === 'branch' && isl.branch ? { takeoff: { ...isl.branch.takeoff }, dir: { ...isl.branch.dir }, gap: isl.branch.gap, baseCharge: isl.branch.baseCharge, block: { ...isl.branch.block } } : null,
+              });
+            }
+          }
+          return out;
+          }
+
+  private donePickups(): Set<string> {
+    return new Set([...this.islandSave.chests, ...this.runPickups]);
+  }
+
+  private syncDecorButton(show: boolean): void {
+    const btn = document.getElementById('btn-decor');
+    if (!btn) return;
+    btn.style.display = show ? '' : 'none';
+    btn.textContent = `DECOR: ${this.decorQuality.toUpperCase()}`;
+  }
+
+  private setDecorQuality(q: DecorQuality): void {
+    this.decorQuality = q;
+    saveDecorQuality(q);
+    this.decor?.setQuality(q);
+    this.syncDecorButton(this.mode === 'islands');
+  }
+
+  private cycleDecorQuality(): void {
+    const order: DecorQuality[] = ['high', 'low', 'off'];
+    this.setDecorQuality(order[(order.indexOf(this.decorQuality) + 1) % order.length]);
+    soundManager.play(this.mode === 'islands' ? 'menu_confirm' : 'ui_click', 0.7);
+  }
+
+  /** Walkable surface for footsteps: the corridor (main path) is stone, everything else on an island top is grass. */
+  private surfaceAt(x: number, z: number, y: number): 'stone' | 'grass' {
+    const chain = this.islands;
+    if (!chain) return 'stone';
+    const isl = chain.get(this.curIsland);
+    if (Math.abs(y - isl.top) > 0.05) return 'grass';
+    if (z > isl.corridor.minZ && z < isl.corridor.maxZ && x >= isl.footprint.minX && x <= isl.footprint.maxX) return 'stone';
+    return 'grass';
+  }
+
+  private grantPickup(p: PickupState): void {
+    if (!this.decor || p.done) return;
+    const xp = Math.max(1, Math.round(p.def.baseXp * difficultyFor(Math.max(1, p.island)).xpScale));
+    this.carriedXp += xp;
+    this.decor.markDone(p);
+    const d = p.def;
+    if (d.kind === 'chest') {
+      this.chestsOpened += 1;
+      if (!this.islandSave.chests.includes(d.id)) this.islandSave.chests.push(d.id);
+      saveIslandSave(this.islandSave);
+      soundManager.playCue('chest_open', 1, d.where === 'branch' ? 200 : 0);
+      this.hud.spawnFloatingText(d.x, d.y + 1.6, d.z, `+${xp} XP`, '#FFD27A');
+      this.hud.showBanner('SECRET CACHE', `+${xp} XP`, 1500);
+      Rumble.dashReset();
+    } else if (d.kind === 'crate') {
+      this.runPickups.add(d.id);
+      soundManager.playCue('crate_break', 1, (Math.random() - 0.5) * 300);
+      this.hud.spawnFloatingText(d.x, d.y + 1.2, d.z, `+${xp}`, '#F4A261');
+      this.triggerShake(0.05, 0.1);
+    } else {
+      this.runPickups.add(d.id);
+      const ladder = [0, 200, 400, 700, 900];
+      this.xpLadder = this.simTime - this.xpLadderAt < 0.6 ? Math.min(ladder.length - 1, this.xpLadder + 1) : this.simTime - this.xpLadderAt > 0.8 ? 0 : this.xpLadder;
+      this.xpLadderAt = this.simTime;
+      soundManager.playCue('mote_pickup', 1, ladder[this.xpLadder]);
+      this.hud.spawnFloatingText(d.x, d.y + 0.8, d.z, `+${xp}`, '#9FE8FF');
+    }
+  }
+
+  private updatePickups(interact: boolean): void {
+    const decor = this.decor;
+    if (!decor) return;
+    const p = this.player;
+    for (const pk of decor.pickups) {
+      if (pk.done) continue;
+      const d = pk.def;
+      const dx = d.x - p.x;
+      const dz = d.z - p.z;
+      const dxz = Math.hypot(dx, dz);
+      if (d.kind === 'chest') {
+        if (Math.abs(p.y - d.y) < 1.0 && (dxz < 1.3 || (dxz < 2.2 && interact))) this.grantPickup(pk);
+      } else if (d.kind === 'crate') {
+        if (dxz < 3.5 && (p.canHitEnemyWithSlash(d.x, d.y, d.z, 0.45) || p.canHitEnemyWithDash(d.x, d.y, d.z, 0.45))) this.grantPickup(pk);
+      } else if (Math.hypot(dxz, d.y - (p.y + 0.9)) < 1.2) {
+        this.grantPickup(pk);
+      }
+    }
+  }
+
+  /** Footsteps, ambience mix, sparse wildlife calls and queued stingers (ISLANDS audio pack). */
+  private updateIslandAudio(dt: number, c: number, home: number, bossAlive: boolean): void {
+    const p = this.player;
+    const speed = Math.hypot(p.vx, p.vz);
+    if (p.grounded && !p.isDashing && speed > 2) {
+      this.stepTimer -= dt;
+      if (this.stepTimer <= 0) {
+        this.stepTimer = 0.28;
+        let n = 1 + Math.floor(Math.random() * 3);
+        if (n >= this.lastStep) n++;
+        this.lastStep = n;
+        soundManager.play(`step_${this.surfaceAt(p.x, p.z, p.y)}_${n}` as 'step_stone_1', 0.7, (Math.random() - 0.5) * 200);
+      }
+    } else {
+      this.stepTimer = 0.06;
+    }
+    const tier = c === home ? 0 : c >= 25 ? 3 : c >= 10 || bossAlive ? 2 : 1;
+    soundManager.setIslandAmbience({ home: c === home, tier });
+    const t = this.simTime;
+    const quietNearby = !bossAlive && !this.enemies.some((e) => e.alive && Math.hypot(e.x - p.x, e.z - p.z) < 9);
+    if (t >= this.nextBirdCall) {
+      this.nextBirdCall = t + 6 + Math.random() * 12;
+      if (quietNearby && t - this.lastCallAt > 4 && this.decorQuality !== 'off') {
+        const r = Math.random();
+        let key = r < 0.45 ? 'call_bird_1' : r < 0.7 ? 'call_bird_2' : 'call_bird_3';
+        if (key === this.lastCallKey) key = key === 'call_bird_1' ? 'call_bird_3' : 'call_bird_1';
+        this.lastCallKey = key;
+        this.lastCallAt = t;
+        soundManager.play(key as 'call_bird_1', 0.7, (Math.random() - 0.5) * 300);
+      }
+    }
+    if (t >= this.nextCreatureCall) {
+      this.nextCreatureCall = t + 20 + Math.random() * 25;
+      if (quietNearby && c !== home && t - this.lastCallAt > 4) {
+        const isl = this.islands!.get(c);
+        const fp = isl.footprint;
+        const edge = Math.min(p.x - fp.minX, fp.maxX - p.x, p.z - fp.minZ, fp.maxZ - p.z);
+        const key = edge < 3 && this.lastCallKey !== 'call_creature_2' ? 'call_creature_2' : 'call_creature_1';
+        this.lastCallKey = key;
+        this.lastCallAt = t;
+        soundManager.play(key, key === 'call_creature_2' ? 0.55 : 0.6, key === 'call_creature_2' ? -300 + Math.random() * 400 : (Math.random() - 0.5) * 200);
+      }
+    }
+    for (let k = this.pendingCues.length - 1; k >= 0; k--) {
+      const q = this.pendingCues[k];
+      if (t >= q.at) {
+        soundManager.play(q.key, q.vol);
+        this.pendingCues.splice(k, 1);
+      }
+    }
+  }
+
+  /** Stop the recall channel loop; withSound = play recall_interrupt (damage / early release). */
+  private cancelRecallAudio(withSound: boolean): void {
+    if (!soundManager.isRecallChannelActive()) return;
+    soundManager.stopRecallChannel(0.015);
+    if (withSound) soundManager.play('recall_interrupt', 0.85);
+  }
+
   private respawnAtHome(): void {
+    this.runPickups.clear();
     const sp = this.homeSpawn();
     this.updateIslandWindow(sp.x, true);
     this.player.respawnAt(sp.x, sp.y, sp.z);
@@ -584,7 +828,7 @@ export class Game3D {
     const chain = this.islands!;
     const isl = chain.get(i);
     const diff = difficultyFor(i);
-    const m = isl.main;
+    const m = isl.combat;
     const confine = { minX: m.minX, maxX: m.maxX, minZ: m.minZ, maxZ: m.maxZ };
     const add = (kind: EnemyKind, x: number, z: number): Enemy3D => {
       this.debugSpawn(kind, x, z);
@@ -604,9 +848,18 @@ export class Game3D {
     };
     if (i % BOSS_EVERY === 0) {
       const boss = add('dock_capstan', isl.center.x + 3, isl.center.z);
-      boss.makeBoss(2.0, 6);
+      if (this.models.has('harbor_colossus')) {
+        // Tim's colossus (authored at 4.8 m) with dock_capstan behaviour: radius / AoE still x2, model NOT scaled.
+        boss.setModel(this.models.instantiate('harbor_colossus', true));
+        boss.model.traverse((o) => {
+          o.castShadow = false;
+        });
+        boss.makeBoss(2.0, 6, false);
+      } else boss.makeBoss(2.0, 6);
       boss.damage = diff.damage + 1;
       boss.xpValue = Math.round(BOSS_XP * diff.xpScale);
+      soundManager.play('boss_arrive', 0.9);
+      soundManager.duck(2.8);
       const escorts = Math.floor((i - BOSS_EVERY) / BOSS_EVERY);
       for (let k = 0; k < Math.min(4, escorts); k++) add('ash_porter', isl.spawnSpots[k].x, isl.spawnSpots[k].z);
     } else {
@@ -666,14 +919,17 @@ export class Game3D {
       c === home && p.grounded && Math.abs(p.y - homeIsl.top) < 0.05 && Math.hypot(p.x - homeIsl.center.x, p.z - homeIsl.center.z) < 1.8;
     if (onShrine && (!this.onShrine || lbPressed || ePressed)) this.useShrine();
     this.onShrine = onShrine;
+    this.updatePickups(ePressed || lbPressed);
 
     // Recall: hold LB (pad) or R (keyboard) for 2 s away from home. Taking damage interrupts it (release to retry).
     const holding = this.pad.isDown('lb') || this.keysDown.has('KeyR');
     if (!holding) this.recallBlocked = false;
     if (c !== home && holding && !this.recallBlocked) {
+      if (this.recallHeld === 0) soundManager.startRecallChannel(2.0);
       this.recallHeld += dt;
       if (this.recallHeld >= 2.0) this.recallHome();
     } else {
+      if (this.recallHeld > 0) this.cancelRecallAudio(true); // released early
       this.recallHeld = 0;
     }
     this.islandsHud.setRecall(this.recallHeld > 0 ? this.recallHeld / 2.0 : null);
@@ -685,6 +941,16 @@ export class Game3D {
     this.islandsHud.setPrompt(prompt);
 
     const boss = this.enemies.find((e) => e.isBoss && e.alive);
+    this.updateIslandAudio(dt, c, home, !!boss);
+    if (this.decor) {
+      const nb = c >= home ? c + 1 : home;
+      if (nb !== this.beaconIsland) {
+        this.beaconIsland = nb;
+        const bi = chain.get(nb);
+        this.decor.setBeacon(bi.beacon);
+      }
+      this.decor.update(dt, p, this.camTarget);
+    }
     this.islandsHud.setBoss(boss ? { name: `HARBOR COLOSSUS — ISLAND ${boss.islandIndex}`, hp: boss.hp, maxHp: boss.maxHp } : null);
     const where = c === home ? `HOME • TIER ${this.islandSave.homeTier}` : `ISLAND ${c} • LV ${difficultyFor(c).level}`;
     this.islandsHud.sync(where, this.carriedXp, this.islandSave.banked);
@@ -692,7 +958,7 @@ export class Game3D {
     if (this.islandPit) this.islandPit.position.set(p.x, ISLANDS_PIT_Y - 4, p.z);
     if (this.shrineCrystal) {
       this.shrineCrystal.rotation.y += dt * 1.4;
-      this.shrineCrystal.position.y = 1.9 + Math.sin(this.simTime * 2.2) * 0.12;
+      this.shrineCrystal.position.y = this.shrineCrystalY + Math.sin(this.simTime * 2.2) * 0.12;
     }
   }
 
@@ -703,7 +969,7 @@ export class Game3D {
       this.carriedXp = 0;
       saveIslandSave(this.islandSave);
       this.hud.spawnFloatingText(this.player.x, this.player.y + 2.6, this.player.z, `+${n} XP BANKED`, '#8FD6C8');
-      soundManager.play('shield_up', 0.7, 300);
+      soundManager.play('shrine_bank', 0.75, n >= 200 ? 400 : n >= 60 ? 200 : 0);
     }
     this.player.hp = this.player.maxHp; // the shrine also restores you
     this.player.cancelDashCharge();
@@ -714,7 +980,7 @@ export class Game3D {
     if (buyUpgrade(this.islandSave, id)) {
       saveIslandSave(this.islandSave);
       applyUpgrades(this.player, this.islandSave, false);
-      soundManager.play('shield_up', 0.8, 600);
+      soundManager.play('upgrade_buy', 0.8, [0, 200, 400, 700][['charge', 'cooldown', 'distance', 'maxHp'].indexOf(id)] ?? 0);
       Rumble.dashReset();
     } else {
       soundManager.play('ui_click', 0.5, -600);
@@ -731,6 +997,7 @@ export class Game3D {
 
   private interruptRecall(): void {
     if (this.recallHeld > 0) {
+      this.cancelRecallAudio(true);
       this.recallHeld = 0;
       this.recallBlocked = true;
       this.hud.spawnFloatingText(this.player.x, this.player.y + 2.9, this.player.z, 'RECALL INTERRUPTED', '#E63946');
@@ -739,6 +1006,8 @@ export class Game3D {
 
   private recallHome(): void {
     this.recalls += 1;
+    soundManager.stopRecallChannel(0.017);
+    soundManager.play('recall_teleport', 0.9);
     this.recallHeld = 0;
     this.recallBlocked = true; // must release before another recall
     this.respawnAtHome();
@@ -750,6 +1019,7 @@ export class Game3D {
   /** Islands death: carried XP is lost, you wake at home with full HP. */
   private islandDeath(): void {
     const lost = this.carriedXp;
+    this.cancelRecallAudio(false);
     this.carriedXp = 0;
     this.islandDeaths += 1;
     this.player.hp = this.player.maxHp;
@@ -764,6 +1034,9 @@ export class Game3D {
     sv.homeIndex = Math.max(sv.homeIndex, i);
     sv.homeTier = sv.bossesDefeated;
     saveIslandSave(sv);
+    soundManager.play('boss_defeat', 0.9);
+    soundManager.duck(3.0 + 1.2 + 3.0);
+    this.pendingCues.push({ at: this.simTime + 1.2, key: 'new_home', vol: 0.95 });
     // TODO(portal): after the 3rd boss (sv.bossesDefeated >= 3) open a portal to the next level. Deferred by design.
     this.spawnedIslands.clear();
     this.clearedIslands.clear();
@@ -1009,6 +1282,10 @@ export class Game3D {
       this.paused = !this.paused;
     }
     if (this.paused) {
+      if (this.recallHeld > 0) {
+        this.cancelRecallAudio(false); // pause = silent interrupt
+        this.recallHeld = 0;
+      }
       this.player.cancelDashCharge();
       this.dashPrevHeld = this.isDashHeld();
       this.keysJustPressed.clear();
@@ -1567,8 +1844,72 @@ export class Game3D {
         islandInfo: (i: number) => {
           const chain = self.islands ?? new IslandChain(self.islandSave.seed);
           const isl = chain.get(i);
-          return { index: i, shape: isl.shape, main: { ...isl.main }, top: isl.top, center: { ...isl.center }, link: isl.linkIn ? { ...isl.linkIn } : null, difficulty: difficultyFor(i) };
+          const next = chain.get(i + 1);
+          const fp = isl.footprint;
+          return {
+            index: i, shape: isl.shape, main: { ...isl.main }, top: isl.top, center: { ...isl.center },
+            link: isl.linkIn ? { ...isl.linkIn } : null, difficulty: difficultyFor(i),
+            footprint: { ...fp }, area: (fp.maxX - fp.minX) * (fp.maxZ - fp.minZ),
+            floors: isl.floors.map((f) => ({ ...f })), innerLinks: isl.innerLinks.map((l) => ({ ...l })),
+            corridor: { ...isl.corridor }, combat: { ...isl.combat },
+            terraces: isl.blocks.filter((b) => b.top > isl.top + 0.01 && !/branch/.test(b.name)).map((b) => ({ ...b })),
+            branch: isl.branch ? { ...isl.branch, takeoff: { ...isl.branch.takeoff }, dir: { ...isl.branch.dir }, block: { ...isl.branch.block } } : null,
+            pickups: isl.pickups.map((q) => ({ ...q })), beacon: { ...isl.beacon },
+            palette: PALETTES[isl.decor.palette].name,
+            decorCounts: { grass: isl.decor.grass.length, bushes: isl.decor.bushes.length, trees: isl.decor.trees.length, rocks: isl.decor.rocks.length, flock: isl.decor.flock?.n ?? 0 },
+            routeOk: routeReachable(isl, fp.maxX - 0.4, next.linkIn ? next.linkIn.laneZ : isl.center.z),
+          };
         },
+        listSecrets: (n = 30) => self.secretList(n),
+        teleportSecret: (k: number) => {
+          if (self.mode !== 'islands' || !self.islands) return null;
+          const list = self.secretList(30);
+          const s0 = list[k];
+          if (!s0) return null;
+          let x = s0.x - 1.0;
+          let y = s0.y;
+          let z = s0.z;
+          if (s0.branch) {
+            x = s0.branch.takeoff.x;
+            y = s0.branch.takeoff.y;
+            z = s0.branch.takeoff.z;
+          }
+          self.updateIslandWindow(x);
+          self.player.respawnAt(x, y, z);
+          if (s0.branch) self.player.facingAngle = Math.atan2(s0.branch.dir.x, s0.branch.dir.z);
+          self.camTarget.set(x, y + 0.8, z);
+          return { x, y, z, island: s0.island, where: s0.where };
+        },
+        decoStats: () => ({ ...(self.decor?.stats() ?? {}), chestsOpened: self.chestsOpened, registry: { ...assetRegistry.status } }),
+        artInfo: () => ({
+          kit: !!self.islandKit,
+          kitTris: self.islandKit?.tris ?? 0,
+          kitHullTris: self.islandKit?.hullTris ?? 0,
+          kitPlacements: self.islandKit?.placements ?? 0,
+          blockMeshVisible: self.islandMesh?.group.visible ?? null,
+          shrine: self.models.has('home_shrine') ? 'home_shrine.glb' : 'placeholder',
+          files: { ...self.models.files },
+          registry: { ...assetRegistry.status },
+          bossModel: self.enemies.find((e) => e.isBoss)?.model.getObjectByName('Pivot_Torso') ? (self.models.has('harbor_colossus') ? 'harbor_colossus_v2' : 'dock_capstan x2') : null,
+          bossScale: self.enemies.find((e) => e.isBoss)?.model.scale.x ?? null,
+          bossRadius: self.enemies.find((e) => e.isBoss)?.radius ?? null,
+        }),
+        setDecorQuality: (q: string) => {
+          if (q === 'high' || q === 'low' || q === 'off') self.setDecorQuality(q);
+        },
+        islandPickups: () =>
+          (self.decor?.pickups ?? []).map((q) => ({ id: q.def.id, kind: q.def.kind, island: q.island, x: q.def.x, y: q.def.y, z: q.def.z, done: q.done, xp: Math.max(1, Math.round(q.def.baseXp * difficultyFor(Math.max(1, q.island)).xpScale)) })),
+        knockPlayer: (kx: number, kz: number) => {
+          self.player.debugKnock(kx, kz);
+          return { stops: self.player.knockEdgeStops };
+        },
+        knockStops: () => self.player.knockEdgeStops,
+        islandAudio: () => soundManager.audioDebug(),
+        cueLog: (since = 0) => soundManager.cueLog.filter((c) => c.t >= since).map((c) => ({ ...c })),
+        clearCueLog: () => {
+          soundManager.cueLog.length = 0;
+        },
+        loadIslandAudio: () => soundManager.loadIslandPack(),
         getIslandState: () => {
           const p = self.player;
           const sv = self.islandSave;

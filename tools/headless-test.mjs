@@ -10,9 +10,10 @@ const ROOT = path.resolve(arg('--root', '.'));
 const OUT = path.resolve(arg('--out', 'evidence'));
 const SKIP_PAD = process.argv.includes('--no-pad');
 const ROOM_ONLY = process.argv.includes('--room-only');
-const ISLANDS_ONLY = process.argv.includes('--islands-only'); // dev: run only the ISLANDS checks // dev: skip the arena section, run only the test-room checks
+const LIFE_ONLY = process.argv.includes('--life-only'); // dev: run only the v0.2.6 island-life checks
+const ISLANDS_ONLY = process.argv.includes('--islands-only') || LIFE_ONLY; // dev: run only the ISLANDS checks // dev: skip the arena section, run only the test-room checks
 fs.mkdirSync(OUT, { recursive: true });
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.wav': 'audio/wav', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.json': 'application/json', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
 const server = http.createServer((q, r) => {
   let f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0])); if (f.endsWith('/')) f += 'index.html';
   fs.readFile(f, (e, d) => e ? (r.writeHead(404), r.end()) : (r.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }), r.end(d)));
@@ -415,7 +416,7 @@ if (!SKIP_PAD && !ISLANDS_ONLY) {
   const arenaBack = await page.evaluate(() => { const r = window.game.debug.room(); return { s: window.game.state.screen, m: r.mode, y: r.y, g: r.groundY }; });
   check('room: arena game still starts normally after the test room', arenaBack.s === 'playing' && arenaBack.m === 'arena' && arenaBack.g === 0, JSON.stringify(arenaBack));
 }
-if (!SKIP_PAD) {
+if (!SKIP_PAD && !LIFE_ONLY) {
   // ---- ISLANDS mode ----
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const IS = () => page.evaluate(() => window.game.debug.getIslandState());
@@ -599,7 +600,244 @@ if (!SKIP_PAD) {
   check('islands: debug reset wipes progress', reset.banked === 0 && reset.home === 0 && reset.tier === 0 && reset.upgrades.charge === 0 && reset.cur === 0, JSON.stringify([reset.banked, reset.home, reset.tier]));
 
   console.log(`INFO  islands draw calls: home ${JSON.stringify(rHome)} island4 (${nIsland} enemies) ${JSON.stringify(rIsland)} boss ${JSON.stringify(rBoss)} island13 (${nDense} enemies) ${JSON.stringify(rDense)}`);
-  check('islands: draw calls within budget (home/boss <= 90, 3-enemy island <= 130, 6-enemy island <= 190; arena ~300)', rHome.calls <= 90 && rBoss.calls <= 90 && rIsland.calls <= 130 && rDense.calls <= 190, JSON.stringify({ rHome, rIsland, rBoss, rDense, nDense }));
+  // v0.2.6: live (real-time, enemies mid-attack) budgets raised by the 15-draw decoration allowance; the deterministic per-location budget is the 'life: draw budgets' check.
+  check('islands: draw calls within budget (home/boss <= 105, 3-enemy island <= 145, 6-enemy island <= 205 live; arena ~300)', rHome.calls <= 105 && rBoss.calls <= 105 && rIsland.calls <= 145 && rDense.calls <= 205, JSON.stringify({ rHome, rIsland, rBoss, rDense, nDense }));
+}
+if (!SKIP_PAD) {
+  // ---- v0.2.6: larger islands, exploration, life, audio pack ----
+  const D = (fn, ...a) => page.evaluate(fn, ...a);
+  await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.setDecorQuality('high'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ' })); });
+  await sleep(1500);
+  await D(() => window.game.debug.loadIslandAudio());
+
+  // Size: islands 1-9 average footprint vs the v0.2.5 average (~162 u^2 from 11-16 x 10-14 slabs).
+  const size = await D(() => { const d = window.game.debug; let a = 0; const t = []; for (let i = 1; i <= 9; i++) { const x = d.islandInfo(i); a += x.area; t.push([i, Math.round(x.area), x.terraces.length, x.innerLinks.length, !!x.branch, x.palette]); } return { avg: a / 9, t, home: d.islandInfo(0).area, boss: d.islandInfo(10).area }; });
+  check('life: islands are 2-3x larger than v0.2.5 (avg area 1-9 >= 2 x 162) with terraces / inner gaps / branches', size.avg >= 324 && size.t.some((r) => r[2] > 0) && size.t.some((r) => r[3] > 0) && size.t.some((r) => r[4]),
+    JSON.stringify({ avg: Math.round(size.avg), ratio: +(size.avg / 162).toFixed(2), home: size.home, boss: size.boss, t: size.t }));
+
+  // Main route: grid reachability (entry lane -> exit edge, 1.2 steps, <= 7 u dash gaps) for islands 1-40, and real dash sims over inner gaps.
+  const routes = await D(() => {
+    const g = window.game; const d = g.debug; d.islandSpawns(false);
+    const bad = []; for (let i = 0; i <= 40; i++) if (!d.islandInfo(i).routeOk) bad.push(i);
+    const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'ShiftLeft' }));
+    const res = [];
+    for (let i = 1; i <= 30 && res.length < 5; i++) {
+      const inf = d.islandInfo(i); if (!inf.innerLinks.length) continue;
+      const L = inf.innerLinks[0]; d.setHp(9); g.sim(0.5); d.teleportPlayer(L.fromX - 0.6, L.laneZ); d.setDashAim(1, 0); g.sim(0.1);
+      const pit0 = d.getIslandState().pitFalls;
+      key('keydown'); g.sim(0.5167); key('keyup'); g.sim(1.4);
+      const st = d.getIslandState();
+      res.push({ i, gap: L.gap, charge: +L.baseCharge.toFixed(2), ok: st.grounded && Math.abs(st.y - inf.top) < 1e-6 && st.x > L.toX && st.pitFalls === pit0 });
+    }
+    d.clearDashAim();
+    return { bad, res };
+  });
+  check('life: every main route (islands 0-40) is traversable at base stats; inner gaps crossable with ~81% charge', routes.bad.length === 0 && routes.res.length > 0 && routes.res.every((r) => r.ok && r.charge <= 0.85), JSON.stringify(routes));
+
+  // Secrets: side branches need a near-full charge (harder than any main gap) and are reachable from their take-off.
+  const secrets = await D(() => window.game.debug.listSecrets(30));
+  const branchRes = await D(() => {
+    const g = window.game; const d = g.debug; const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'ShiftLeft' }));
+    const list = d.listSecrets(30); const out = [];
+    for (let k = 0; k < list.length && out.length < 3; k++) {
+      const s = list[k]; if (!s.branch) continue;
+      d.setHp(9); g.sim(0.5); d.teleportSecret(k); d.setDashAim(s.branch.dir.x, s.branch.dir.z); g.sim(0.1);
+      const pit0 = d.getIslandState().pitFalls; const motes0 = d.islandPickups().filter((p) => p.kind === 'mote' && p.done && p.id.startsWith(`${s.island}:mote:b`)).length;
+      key('keydown'); g.sim(0.7); key('keyup'); g.sim(1.4);
+      const st = d.getIslandState(); const b = s.branch.block;
+      const on = st.x >= b.minX && st.x <= b.maxX && st.z >= b.minZ && st.z <= b.maxZ;
+      const motes = d.islandPickups().filter((p) => p.kind === 'mote' && p.done && p.id.startsWith(`${s.island}:mote:b`)).length - motes0;
+      out.push({ k, island: s.island, gap: s.branch.gap, charge: +s.branch.baseCharge.toFixed(2), ok: on && st.grounded && Math.abs(st.y - s.y) < 1e-6 && st.pitFalls === pit0, motes });
+    }
+    d.clearDashAim();
+    return out;
+  });
+  check('life: side branches are reachable with a full-charge dash from their take-off (and need > 85% charge, unlike the main path)', branchRes.length === 3 && branchRes.every((r) => r.ok && r.charge > 0.85 && r.charge <= 1.0),
+    JSON.stringify({ chests: secrets.length, high: secrets.filter((x) => x.where === 'high').length, branch: secrets.filter((x) => x.where === 'branch').length, branchRes }));
+  check('life: floating XP motes along the branch route are collected mid-dash', branchRes.every((r) => r.motes === 3), JSON.stringify(branchRes.map((r) => r.motes)));
+
+  // Evidence: a secret branch from its take-off.
+  await D(() => { const d = window.game.debug; const list = d.listSecrets(30); const k = list.findIndex((x) => x.branch); d.resetIslands(); d.loadIslands(); d.islandSpawns(false); d.teleportSecret(k); d.setCamDist(30); window.game.sim(0.4); });
+  await sleep(2200); await page.screenshot({ path: `${OUT}/islands_secret_branch.png` });
+
+  // Chest: XP once (touch), persisted; crate: XP once (slash); motes: collectable (terrace mote).
+  const chestPre = await D(() => {
+    const g = window.game; const d = g.debug; const list = d.listSecrets(30); const k = list.findIndex((x) => x.branch);
+    const s = list[k]; d.setCamDist(14);
+    d.teleportPlayer(s.x - 2.4, s.z); g.sim(0.3);
+    const c0 = d.getIslandState().carried;
+    return { s, k, c0 };
+  });
+  await sleep(1800); await page.screenshot({ path: `${OUT}/islands_chest.png` });
+  const chest = await D((pre) => {
+    const g = window.game; const d = g.debug; const { s, k, c0 } = pre;
+    d.teleportPlayer(s.x - 0.6, s.z); g.sim(0.3);
+    const c1 = d.getIslandState().carried;
+    d.teleportPlayer(s.x - 2.5, s.z); g.sim(0.3); d.teleportPlayer(s.x - 0.5, s.z); g.sim(0.3);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE' })); g.sim(0.1); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyE' })); g.sim(0.2);
+    const c2 = d.getIslandState().carried;
+    const opened = d.listSecrets(30)[k].opened;
+    d.setCamDist(null);
+    return { id: s.id, xp: s.xp, c0, c1, c2, opened, x: s.x, z: s.z };
+  }, chestPre);
+  check('life: a secret chest opens on touch, grants its scaled XP exactly once and stays opened in the save', chest.c1 - chest.c0 === chest.xp && chest.c2 === chest.c1 && chest.opened, JSON.stringify(chest));
+  const crate = await D(() => {
+    const g = window.game; const d = g.debug; d.teleportIsland(3); g.sim(0.2);
+    const cr = d.islandPickups().find((p) => p.kind === 'crate' && p.island === 3);
+    d.teleportPlayer(cr.x - 1.0, cr.z); g.sim(0.2);
+    const key = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c }));
+    key('KeyD', 'keydown'); g.sim(0.05); key('KeyD', 'keyup'); g.sim(0.05);
+    const c0 = d.getIslandState().carried;
+    key('KeyJ', 'keydown'); g.sim(0.05); key('KeyJ', 'keyup'); g.sim(0.5);
+    const c1 = d.getIslandState().carried;
+    key('KeyJ', 'keydown'); g.sim(0.05); key('KeyJ', 'keyup'); g.sim(0.5);
+    const c2 = d.getIslandState().carried;
+    const done = d.islandPickups().find((p) => p.id === cr.id).done;
+    return { id: cr.id, xp: cr.xp, c0, c1, c2, done };
+  });
+  check('life: a breakable crate breaks on a slash and grants its small XP exactly once', crate.done && crate.c1 - crate.c0 === crate.xp && crate.c2 === crate.c1, JSON.stringify(crate));
+  const mote = await D(() => {
+    const g = window.game; const d = g.debug;
+    for (let i = 1; i <= 20; i++) {
+      const m = d.islandInfo(i).pickups.find((p) => p.kind === 'mote' && p.id.includes(':mote:t'));
+      if (!m) continue;
+      d.teleportIsland(i); g.sim(0.2); const c0 = d.getIslandState().carried;
+      d.teleportPlayer(m.x, m.z); g.sim(0.3); const c1 = d.getIslandState().carried;
+      d.teleportPlayer(m.x - 3, m.z); g.sim(0.2); d.teleportPlayer(m.x, m.z); g.sim(0.3); const c2 = d.getIslandState().carried;
+      const pk = d.islandPickups().find((p) => p.id === m.id);
+      return { id: m.id, xp: pk.xp, c0, c1, c2, done: pk.done };
+    }
+    return null;
+  });
+  check('life: XP motes are collectable (once) on terrace routes', !!mote && mote.done && mote.c1 - mote.c0 === mote.xp && mote.c2 === mote.c1, JSON.stringify(mote));
+
+  // Birds circle, then scatter when the player comes close.
+  const birds = await D(() => {
+    const g = window.game; const d = g.debug;
+    for (let i = 1; i <= 12; i++) {
+      d.teleportIsland(i); g.sim(0.3);
+      const st = d.decoStats(); const f = st.flocks.find((q) => q.island === i);
+      if (!f) continue;
+      const pre = { scattered: f.scattered, scatters: f.scatters };
+      const before = st.birdPositions.filter((b) => b.island === i);
+      d.teleportPlayer(f.x, f.z); g.sim(1.5);
+      const st2 = d.decoStats(); const f2 = st2.flocks.find((q) => q.island === i);
+      const dist = (ps) => ps.reduce((a, p) => a + Math.hypot(p.x - f.x, p.z - f.z), 0) / Math.max(1, ps.length);
+      return { island: i, pre, post: { scattered: f2.scattered, scatters: f2.scatters }, birds: st2.birds, spreadBefore: +dist(before).toFixed(2), spreadAfter: +dist(st2.birdPositions.filter((b) => b.island === i)).toFixed(2) };
+    }
+    return null;
+  });
+  check('life: birds circle the island and scatter when the player comes close', !!birds && !birds.pre.scattered && birds.post.scattered && birds.post.scatters > birds.pre.scatters && birds.spreadAfter > birds.spreadBefore, JSON.stringify(birds));
+
+  // Knockback near an edge never drops the player (control: the same knock in open ground still moves you).
+  const knock = await D(() => {
+    const g = window.game; const d = g.debug; d.islandSpawns(false); d.setHp(9);
+    const inf = d.islandInfo(3); const fp = inf.footprint; const x = inf.main.minX + 3;
+    d.teleportPlayer(x, fp.maxZ - 0.45); g.sim(0.3);
+    const pit0 = d.getIslandState().pitFalls; const s0 = d.knockStops();
+    d.knockPlayer(0, 1); g.sim(1.2);
+    const a = d.getIslandState();
+    d.teleportPlayer(x, fp.minZ + 0.45); g.sim(0.3); d.knockPlayer(-0.3, -1); g.sim(1.2);
+    const b = d.getIslandState();
+    const cz = (inf.corridor.minZ + inf.corridor.maxZ) / 2;
+    d.teleportPlayer(x, cz); g.sim(0.3); d.knockPlayer(0, 1); g.sim(1.2);
+    const c = d.getIslandState();
+    return { edgeA: { z: +a.z.toFixed(2), y: a.y, grounded: a.grounded, maxZ: fp.maxZ }, edgeB: { z: +b.z.toFixed(2), y: b.y, minZ: fp.minZ }, pits: a.pitFalls - pit0 + (b.pitFalls - pit0), stops: d.knockStops() - s0, controlMoved: +(c.z - cz).toFixed(2), top: inf.top };
+  });
+  check('life: knockback at an island edge is clamped (no fall), while open-ground knockback still pushes', knock.pits === 0 && knock.edgeA.y === knock.top && knock.edgeA.grounded && knock.edgeA.z <= knock.edgeA.maxZ && knock.edgeB.y === knock.top && knock.stops > 0 && knock.controlMoved > 0.3, JSON.stringify(knock));
+
+  // Decoration quality: draws for high / low / off at home, a mid island (4, 3 enemies) and a crowded late island (13, 6 enemies).
+  const draws = await D(() => {
+    const g = window.game; const d = g.debug; const out = {};
+    d.resetIslands(); d.loadIslands(); d.islandSpawns(true); d.setHp(9);
+    for (const [name, i] of [['home', 0], ['island4', 4], ['island13', 13], ['boss10', 10]]) {
+      d.teleportIsland(i); g.sim(0.6);
+      const r = {};
+      for (const q of ['high', 'low', 'off']) { d.setDecorQuality(q); g.sim(1 / 60); r[q] = d.render().calls; }
+      d.setDecorQuality('high'); g.sim(1 / 60);
+      r.enemies = d.getIslandState().enemies.length; r.decorDraws = d.decoStats().draws;
+      out[name] = r;
+    }
+    return out;
+  });
+  console.log(`INFO  life draw calls (high/low/off): ${JSON.stringify(draws)}`);
+  const art = await D(() => window.game.debug.artInfo());
+  console.log(`INFO  art: ${JSON.stringify(art)}`);
+  const regOk = ['grass', 'bush', 'tree', 'rock', 'float_rock', 'bird', 'chest_body', 'chest_lid', 'crate', 'mote', 'carp'].every((k) => String(art.registry[k]).startsWith('model'));
+  check('art: Tim\'s island kit dresses the islands (block tops/sides hidden), registry props + v2 characters load, colossus boss unscaled', art.kit && art.blockMeshVisible === false && art.kitTris > 0 && regOk &&
+    ['ash_porter', 'rope_wight', 'gull_drone', 'dock_capstan'].every((k) => String(art.files[k]).endsWith('_v2.glb')) && art.shrine === 'home_shrine.glb' && art.bossModel === 'harbor_colossus_v2' && art.bossScale === 1 && art.bossRadius > 1.8,
+    JSON.stringify({ kit: art.kit, kitTris: art.kitTris, placements: art.kitPlacements, files: art.files, bossModel: art.bossModel, bossScale: art.bossScale, bossRadius: art.bossRadius }));
+  const v025 = { home: 57, island4: 114, island13: 177, boss10: 66 };
+  check('life: decoration quality toggle changes draw calls (high > low >= off) and decoration adds <= 15 draws everywhere', Object.values(draws).every((r) => r.high > r.off && r.low >= r.off && r.high - r.off <= 15), JSON.stringify(draws));
+  check('life: draw budgets vs v0.2.5 (+15 max): home <= 72, island 4 <= 129, island 13 <= 192, boss <= 81', draws.home.high <= 72 && draws.island4.high <= 129 && draws.island13.high <= 192 && draws.boss10.high <= 81, JSON.stringify(Object.fromEntries(Object.entries(draws).map(([k, r]) => [k, { now: r.high, v025: v025[k], delta: r.high - v025[k] }]))));
+
+  // Pause-menu toggle (pad reachable, persisted).
+  await D(() => { const d = window.game.debug; d.teleportIsland(3); d.setDecorQuality('high'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP' })); window.game.sim(0.05); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyP' })); });
+  await sleep(600);
+  const pauseBtn = await D(() => { const b = document.getElementById('btn-decor'); const vis = b && b.offsetParent !== null; const t0 = b?.textContent; b?.click(); return { vis, t0, t1: b?.textContent, saved: localStorage.getItem('chromawake_decor'), q: window.game.debug.decoStats().quality }; });
+  await D(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP' })); window.game.sim(0.05); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyP' })); window.game.debug.setDecorQuality('high'); });
+  check('life: pause menu DECOR button cycles quality and persists it', pauseBtn.vis && pauseBtn.t0 === 'DECOR: HIGH' && pauseBtn.t1 === 'DECOR: LOW' && pauseBtn.saved === 'low' && pauseBtn.q === 'low', JSON.stringify(pauseBtn));
+
+  // Evidence: wide view, decoration on vs off.
+  await D(() => { const d = window.game.debug; d.islandSpawns(false); d.teleportIsland(3); d.setCamDist(64); d.setDecorQuality('high'); window.game.sim(0.3); }); await sleep(2500);
+  await page.screenshot({ path: `${OUT}/islands_wide.png` });
+  await D(() => { const d = window.game.debug; d.setCamDist(null); d.teleportIsland(2); window.game.sim(0.3); }); await sleep(2500);
+  await page.screenshot({ path: `${OUT}/islands_decor_on.png` });
+  await D(() => { window.game.debug.setDecorQuality('off'); window.game.sim(0.05); }); await sleep(1500);
+  await page.screenshot({ path: `${OUT}/islands_decor_off.png` });
+  await D(() => window.game.debug.setDecorQuality('high'));
+
+  // ---- Audio pack ----
+  const aud0 = await D(() => window.game.debug.islandAudio());
+  check('audio: ISLANDS pack decoded: 31 one-shots + 7 ogg loops; ambience loops running', aud0.oneShotsLoaded === 31 && aud0.loopsLoaded.length === 7 && aud0.loopsPlaying.length === 5,
+    JSON.stringify({ ctx: aud0.ctx, oneShots: aud0.oneShotsLoaded, loops: aud0.loopsLoaded, playing: aud0.loopsPlaying, targets: aud0.ambTargets, cues: aud0.cues }));
+  const amb = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(0); g.sim(0.2); const h = d.islandAudio().ambTargets; d.teleportIsland(12); g.sim(0.2); const i12 = d.islandAudio().ambTargets; d.teleportIsland(3); g.sim(0.2); const i3 = d.islandAudio().ambTargets; return { h, i3, i12 }; });
+  check('audio: amb_home / amb_island crossfade by island and amb_layer_1..3 stack with difficulty', amb.h.amb_home > 0 && amb.h.amb_island === 0 && amb.i3.amb_island > 0 && amb.i3.amb_home === 0 && amb.i3.amb_layer_1 > 0 && amb.i3.amb_layer_2 === 0 && amb.i12.amb_layer_2 > 0, JSON.stringify(amb));
+  const rec = await D(() => {
+    const g = window.game; const d = g.debug; const key = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c }));
+    d.islandSpawns(false); d.teleportIsland(3); g.sim(0.2); d.clearCueLog();
+    const s0 = d.islandAudio().recallStops;
+    key('KeyR', 'keydown'); g.sim(0.6); const active = d.islandAudio().recallActive;
+    key('KeyR', 'keyup'); g.sim(0.1); const a1 = d.islandAudio();
+    key('KeyR', 'keydown'); g.sim(0.5); const active2 = d.islandAudio().recallActive;
+    const inf = d.islandInfo(3); d.teleportPlayer(inf.footprint.maxX + 1.5, inf.center.z); g.sim(1.5); // fall into the void while channelling -> interrupt
+    key('KeyR', 'keyup'); g.sim(0.1); const a2 = d.islandAudio();
+    key('KeyR', 'keydown'); g.sim(2.3); key('KeyR', 'keyup'); g.sim(0.1); const a3 = d.islandAudio(); const st = d.getIslandState();
+    const log = d.cueLog().map((c) => c.key);
+    return { active, releasedStops: a1.recallStops - s0, releasedActive: a1.recallActive, active2, pitStops: a2.recallStops - s0, pitActive: a2.recallActive, completeActive: a3.recallActive, cur: st.cur,
+      interrupts: log.filter((k) => k === 'recall_interrupt').length, teleport: log.includes('recall_teleport'), pit: log.includes('pit_fall') };
+  });
+  check('audio: recall_channel loop starts on hold and is cut on early release, on interrupt (pit) and on completion', rec.active && rec.releasedStops === 1 && !rec.releasedActive && rec.active2 && rec.pitStops === 2 && !rec.pitActive && !rec.completeActive && rec.cur === 0 && rec.interrupts === 2 && rec.teleport && rec.pit, JSON.stringify(rec));
+  const cues = await D(() => {
+    const g = window.game; const d = g.debug; const key = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c }));
+    d.resetIslands(); d.loadIslands(); d.islandSpawns(false); g.sim(0.3); d.clearCueLog();
+    key('KeyD', 'keydown'); g.sim(1.0); key('KeyD', 'keyup');
+    key('Space', 'keydown'); g.sim(0.05); key('Space', 'keyup'); g.sim(1.0);
+    d.giveXp(5); const c = d.islandInfo(0).center; d.teleportPlayer(c.x, c.z); g.sim(0.3);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' })); g.sim(0.05); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Escape' })); g.sim(0.3);
+    // grass footsteps off the corridor, chest / crate / mote, bird scatter
+    const list = d.listSecrets(30); const k = list.findIndex((x) => x.branch); const s = list[k];
+    d.teleportPlayer(s.x - 0.6, s.z); g.sim(0.3);
+    const inf3 = d.islandInfo(3); d.teleportIsland(3); g.sim(0.2);
+    d.teleportPlayer(inf3.main.minX + 4, inf3.corridor.maxZ + 0.8); key('KeyA', 'keydown'); g.sim(0.8); key('KeyA', 'keyup');
+    const cr = d.islandPickups().find((p) => p.kind === 'crate' && p.island === 3);
+    d.teleportPlayer(cr.x - 1.0, cr.z); key('KeyD', 'keydown'); g.sim(0.05); key('KeyD', 'keyup'); key('KeyJ', 'keydown'); g.sim(0.05); key('KeyJ', 'keyup'); g.sim(0.5);
+    for (let i = 1; i <= 20; i++) { const m = d.islandInfo(i).pickups.find((p) => p.kind === 'mote' && p.id.includes(':mote:t')); if (m) { d.teleportIsland(i); g.sim(0.1); d.teleportPlayer(m.x, m.z); g.sim(0.3); break; } }
+    for (let i = 1; i <= 12; i++) { d.teleportIsland(i); g.sim(0.1); const f = d.decoStats().flocks.find((q) => q.island === i); if (f) { d.teleportPlayer(f.x, f.z); g.sim(0.5); break; } }
+    d.islandSpawns(true); d.teleportIsland(10); g.sim(0.4);
+    d.killBoss(); g.sim(1.6);
+    return d.cueLog();
+  });
+  await sleep(300);
+  const duck = await D(() => window.game.debug.islandAudio());
+  const keys = new Set(cues.map((c) => c.key)); const loaded = new Set(cues.filter((c) => c.loaded).map((c) => c.key));
+  const want = ['jump_island', 'land_soft', 'shrine_bank', 'chest_open', 'cue:chest_open', 'cue:crate_break', 'cue:mote_pickup', 'cue:bird_flap', 'boss_arrive', 'boss_defeat', 'new_home'];
+  const steps = [...loaded].filter((k) => k.startsWith('step_'));
+  const missing = want.filter((k) => !loaded.has(k) && !(k === 'chest_open' && loaded.has('cue:chest_open')));
+  check('audio: island cues fire with decoded files (jump/land, stone + grass footsteps, shrine, chest/crate/xp, bird scatter, boss arrive/defeat/new home)', missing.length === 0 && steps.some((k) => k.includes('stone')) && steps.some((k) => k.includes('grass')),
+    JSON.stringify({ missing, steps, fired: [...keys] }));
+  check('audio: ambience + music duck under the boss stingers', duck.ducked === true && duck.ambBus !== null && duck.ambBus < 0.25, JSON.stringify({ ducked: duck.ducked, ambBus: duck.ambBus, bgmBus: duck.bgmBus }));
+  await D(() => { const d = window.game.debug; d.setCamDist(null); d.resetIslands(); d.toTitle(); });
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();

@@ -1,3 +1,5 @@
+import { assetRegistry } from './assets/registry';
+import { soundManager } from './audio';
 import { Game3D } from './Game3D';
 import { ModelLibrary } from './systems/ModelLibrary';
 
@@ -19,7 +21,9 @@ async function boot(): Promise<void> {
   }
 
   const models = new ModelLibrary();
-  await models.loadAll();
+  await Promise.all([models.loadAll(), assetRegistry.load()]);
+  soundManager.registerCues(assetRegistry.registry.sfx);
+  soundManager.registerLoops(assetRegistry.registry.loops);
 
   const game = new Game3D(canvas, models);
   game.startLoop();

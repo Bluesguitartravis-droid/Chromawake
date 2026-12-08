@@ -16,7 +16,7 @@ export class BlockMeshSet {
 
   constructor(models: ModelLibrary, namePrefix: string) {
     const tex = models.textures;
-    const topMat = new THREE.MeshStandardMaterial({ color: 0xe8e3d8, map: tex.stoneFloor, roughness: 0.9, metalness: 0.02 });
+    const topMat = new THREE.MeshStandardMaterial({ color: 0xe8e3d8, map: tex.stoneFloor, roughness: 0.9, metalness: 0.02, vertexColors: true });
     const sideMat = new THREE.MeshStandardMaterial({
       color: 0x9a948a,
       map: tex.pillarStone,
@@ -43,6 +43,8 @@ export class BlockMeshSet {
     const topPos: number[] = [];
     const topNor: number[] = [];
     const topUv: number[] = [];
+    const topCol: number[] = [];
+    const tc = new THREE.Color();
     const sidePos: number[] = [];
     const sideNor: number[] = [];
     const sideUv: number[] = [];
@@ -67,6 +69,8 @@ export class BlockMeshSet {
       for (const o of blocks) {
         if (o !== b && o.top < y1 && cx >= o.minX && cx <= o.maxX && cz >= o.minZ && cz <= o.maxZ) y0 = Math.max(y0, o.top);
       }
+      tc.set(b.tint ?? 0xffffff);
+      for (let k = 0; k < 6; k++) topCol.push(tc.r, tc.g, tc.b);
       quad(topPos, topNor, topUv, [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0],
         [x0 / 29, z1 / 23], [x1 / 29, z1 / 23], [x1 / 29, z0 / 23], [x0 / 29, z0 / 23]);
       const sides: [number[], number[], number[]][] = [
@@ -81,7 +85,7 @@ export class BlockMeshSet {
           [p[0], y0, p[2]], [q[0], y0, q[2]], [q[0], y1, q[2]], [p[0], y1, p[2]], n,
           [0, y0 / 8], [len / 8, y0 / 8], [len / 8, y1 / 8], [0, y1 / 8]);
         // Darker toward the bottom so height reads in iso; light lip under the top edge.
-        for (const c of [dark, dark, lip, dark, lip, lip]) sideCol.push(c[0], c[1], c[2]);
+        for (const c of [dark, dark, lip, dark, lip, lip]) sideCol.push(c[0] * tc.r, c[1] * tc.g, c[2] * tc.b);
       }
       const tl = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
       for (let i = 0; i < 4; i++) {
@@ -96,6 +100,7 @@ export class BlockMeshSet {
     topGeo.setAttribute('position', new THREE.Float32BufferAttribute(topPos, 3));
     topGeo.setAttribute('normal', new THREE.Float32BufferAttribute(topNor, 3));
     topGeo.setAttribute('uv', new THREE.Float32BufferAttribute(topUv, 2));
+    topGeo.setAttribute('color', new THREE.Float32BufferAttribute(topCol, 3));
     const sideGeo = new THREE.BufferGeometry();
     sideGeo.setAttribute('position', new THREE.Float32BufferAttribute(sidePos, 3));
     sideGeo.setAttribute('normal', new THREE.Float32BufferAttribute(sideNor, 3));

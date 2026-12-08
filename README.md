@@ -79,9 +79,24 @@ Jump (A) and charged dash (B/RB/LT) are both traversal tools.
   DEEP HUE (+1 max HP per tier). Costs 25/60/120/220 (reach 30/70/140/250, HP 40/90/170/300). The dash-kill cooldown reset is unchanged.
 - **Island chain** (`src/systems/Islands.ts`): deterministic per (seed, index). Islands run along +x, linked by gaps of 2.5-7.0 u
   (2.5-5.5 when stepping up 1.2). Every main-path link keeps >= 5 u of z overlap so a straight crossing exists; the worst link needs
-  ~73% charge at base stats from 0.6 u behind the edge (design cap 85%, asserted for the first 40 links). Some islands get a +/-1.2
-  terrace on a side. No optional harder shortcuts yet.
-- **Streaming**: only islands [current-2, current+4] exist. They are merged into ONE top mesh, ONE side mesh and ONE outline
+  ~73% charge at base stats from 0.6 u behind the edge (design cap 85%, asserted for the first 40 links).
+- **v0.2.6 larger islands**: 22-30 x 17-23 u (home 26x20, boss 30x24), about 3x the v0.2.5 area. A flat stone **corridor** joins the
+  entry and exit lanes (the main path; enemies are confined to its first slab). Side strips get +1.2 **terraces**, some with a second
+  +1.2 step (a "stair"); about half the large islands are split by a 2.0-3.2 u **inner gap** on the main route. Every main route is checked
+  by a grid search (1.2 steps, <= 7 u dash gaps) for islands 0-40.
+- **Exploration**: optional **side branches** (small island 8.0-8.4 u off a side; needs ~88-96% charge from the edge, harder than any main
+  gap) with a **secret chest** (25 XP x island XP scale) and 3 **XP motes** over the gap (collected mid-dash). **High caches** (12 XP x scale)
+  sit on top of terrace stairs. 2-4 **crates** per island (slash or charged dash, 2 XP x scale) and motes over inner gaps / on terraces
+  (1 XP x scale). Chests open on touch (or E / LB next to them), once ever (`chests` in the save); crates and motes respawn when you
+  return home. A pulsing **beacon** (post + orb + faint beam) stands at the entry of the next island.
+- **Life** (`src/systems/IslandDecor.ts`): instanced grass tufts / bushes / trees (vertex-shader sway), rocks, floating rocks under
+  islands (shader bob), drifting light motes (Points, follow the camera), bird flocks that circle and scatter when you come within ~7 u.
+  Six palettes (classic home, moss, dune, frost, blossom, ember boss) tint blocks and foliage. Everything is one InstancedMesh per prop
+  type, no shadows, shared materials: 13 draws in total for the whole window; decoration-only meshes (7) disappear at DECOR: OFF.
+  **Pause menu > DECOR: HIGH / LOW / OFF** (density 1 / 0.45 / 0; `localStorage['chromawake_decor']`).
+- **Knockback edge guard**: for 0.6 s after a hit, horizontal motion that would leave the floor the hit happened on (or drop below it)
+  is cancelled (`Player3D.knockEdgeStops`). Dashing cancels the guard.
+- **Streaming**: only islands [current-2, current+4] exist (unchanged for the bigger islands: merged geometry keeps it at 3 draws). They are merged into ONE top mesh, ONE side mesh and ONE outline
   (rebuilt when the window moves), plus the shrine (3 draws) and a void plane. Island enemies skip the shadow-map pass (blob disc instead).
 - **Difficulty** = island index (a home at 10 is tier 1, so island 11 is level 11): HP x(1+0.12(d-1)), damage 1 (+1 at 12, 24...),
   count 2+d/3 (max 6), mix adds gull drones at 3, rope wights at 5, capstans at 7. Kill XP = base (porter 5, gull 6, wight 8, capstan 12)
@@ -94,7 +109,58 @@ Jump (A) and charged dash (B/RB/LT) are both traversal tools.
 - **Persistence**: `localStorage['chromawake_islands_v1']` = seed, banked XP, upgrade levels, home index/tier, bosses defeated.
   Carried XP is not saved.
 - Debug: `debug.loadIslands(seed?)`, `giveXp(n)`, `teleportIsland(i)`, `killBoss()`, `getIslandState()`, `islandInfo(i)`,
-  `islandSpawns(on)`, `resetIslands()`, `toTitle()`.
+  `islandSpawns(on)`, `resetIslands()`, `toTitle()`; v0.2.6: `listSecrets(n=30)`, `teleportSecret(k)`, `decoStats()`,
+  `setDecorQuality(q)`, `islandPickups()`, `knockPlayer(kx,kz)`, `islandAudio()`, `cueLog()`.
+
+### ISLANDS audio (Andy's pack, v0.2.6)
+Source: `audio-staging/islands/` (see its `AUDIO_NOTES.md`), copied flat into `assets/audio/` with the original names. Decoded on first
+ISLANDS entry. One-shots are `assets/audio/<key>.wav` (`ISLAND_SFX_KEYS` in `src/audio.ts`); loops are ogg (`LOOP_KEYS`).
+- Buses: `bgmGain` 0.34, `sfxGain` 0.62, new `ambGain` 0.5 (beds + layers). Mute zeroes all three.
+- Ambience: `amb_home` / `amb_island` crossfade on the home island; `amb_layer_1..3` start in sync and fade in by tier
+  (island 1+ / 10+ or boss alive / 25+). Boss stingers (`boss_arrive`, `boss_defeat` + `new_home` 1.2 s later) duck ambience and music to 15%.
+- `recall_channel` loops while recall is held (gain 0->1 and +300 cents over 2 s); early release, damage or a pit cut it and play
+  `recall_interrupt`; completion cuts it and plays `recall_teleport`; pause / death cut it silently.
+- Hooks: `jump_island`, `land_soft` / `land_hard` (fall >= 2.5 u or dash drop), `pit_fall`, footsteps every 0.28 s (stone on the corridor,
+  grass elsewhere, no immediate repeat), `shrine_bank`, `upgrade_buy` (+0/200/400/700 by track), `menu_move` / `menu_confirm` (pad, ISLANDS),
+  chest / crate / XP mote via registry cues (XP ladder 0/200/400/700/900 cents), `boss_shock_charge` / `boss_shock_impact` on the boss
+  windup / attack, random bird calls (6-18 s) and creature calls (20-45 s, `call_creature_2` near edges), skipped near enemies or a boss.
+  `portal_hum` is loaded but waits for the TODO(portal) hook.
+
+### Art pass 1 (Tim, v0.2.6)
+Copied from `/workspace/chromawake-3d-staging` (left untouched) into `assets/models/islands/` (38 kit / prop GLBs) and
+`assets/models/characters/` (bird f1, amber mote, void carp f0-f2, harbor_colossus_v2, level_portal_v2); enemy v2 drop-ins are
+`assets/models/<kind>_v2.glb` (ModelLibrary falls back to the old file if a v2 is missing).
+- `stylizeScene` passes `vertexColors` through (palette is linear COLOR_0 with a white colour factor) and skips the ink hull on `*Glow`.
+  `island_hang_*` / `ambient_*` skip the drop-to-y=0 normalisation, like `gull_drone`.
+- **Island kit** (`src/systems/IslandKit.ts`, registry `kit` block): every block becomes 2 m cells (the last row / column stretches to absorb
+  any remainder, so no even-size constraint); interior tile (stone on the corridor, a / b / grass elsewhere), edge cliff + trim,
+  corner pieces, hanging rocks / roots under floors. Tiles / trims at top-0.30, cliffs at top-4.50, hangers at top-4.35. All placements in
+  the window are merged into ONE palette mesh + ONE ink hull (+ shadow pass); per-island geometry is cached. The old merged block
+  tops / sides / outline are hidden when the kit is active (collision is still the blocks). If any of the 13 kit pieces fails to load,
+  islands fall back to the plain blocks.
+- Registry models are tinted near-white (15% of the palette colour) so the baked palette isn't double-tinted; palettes stay subtle.
+- `home_shrine.glb` replaces the code-built shrine (crystal on `Pivot_Crystal` spins / bobs; flush dais, trigger unchanged).
+- Crates use `crate_breakable` and burst into the 3 debris chunks (one instanced burst per crate, 0.9 s). Chest = `xp_cache_body` +
+  `xp_cache_lid` (hinge at (0, 0.55, -0.30), opens -1.95 on X). Void carp leap out of the void beside the window (decoration).
+- Boss: `harbor_colossus_v2` model on dock_capstan behaviour; `makeBoss(2.0, 6, false)` keeps radius / AoE x2 but does not scale the model.
+  Vivid tints: capstan `0xFFD166`, porter `0x39FF7A`. `level_portal` is a model key only (portal later).
+
+### Asset registry (drop-in art and audio)
+`assets/registry.json` is read at boot (`src/assets/registry.ts`). Missing file, `null`, or a load failure = built-in placeholder.
+```json
+"props": { "tree": { "model": "assets/models/decor/tree.glb", "scale": 1.0, "sway": 0.25, "maxTris": 900 } },
+"sfx":   { "chest_open": { "file": "assets/audio/chest_open.wav", "fallback": "wave_clear", "volume": 0.85, "detune": 0 } },
+"loops": { "amb_island": { "file": "assets/audio/amb_island.ogg", "gain": 1.0 } }
+```
+- Prop ids: `grass, bush, tree, rock, float_rock, bird, chest_body, chest_lid, crate, mote, beacon`. Each becomes ONE InstancedMesh, so a GLB
+  is flattened into one geometry: every mesh is merged with its node transforms, colours come from COLOR_0 x material base colour, and the
+  first material's base-colour texture (if any) is used. Rules: origin at the base centre on the ground, +Y up, metres, one material
+  (vertex colours preferred, or one texture), no skinning or animation; sway is applied in the vertex shader by height (taller = more).
+  Bird: wings along +/-X, forward +Z, flapped in the shader by |x|. Chest lid: origin on the hinge (back-bottom edge), lid extends
+  toward +Z; it rotates about X at `y + 0.55, z - 0.3` of the body. Placeholder sizes: grass 0.5 u, bush 1 u, tree 3.2 u, rock 0.9 u,
+  chest 0.9 x 0.55 x 0.6, crate 0.7 cube, beacon 2.4 u. Over-budget models still load; `decoStats().registry` reports tris vs `maxTris`.
+- `sfx` cues (`chest_open`, `crate_break`, `mote_pickup` -> `xp_pickup.wav`, `bird_flap` -> `call_bird_2.wav`): WAV 44.1 kHz 16-bit mono;
+  `detune` applies to files and fallbacks. Every other ISLANDS one-shot is replaced by overwriting `assets/audio/<key>.wav`.
 
 ### Platforming test room
 Title screen **TEST ROOM** (D-pad down + A) or `window.game.debug.loadTestRoom()`. Pause menu has **LEAVE TEST ROOM** (back to title).
@@ -147,7 +213,10 @@ charge and fails at low, threshold window, wall blocks walking, dash up one step
 dead-zone camera, enemies stay on ledges, pause LEAVE + title TEST ROOM button, arena still starts). Exit code is non-zero on failure.
 Then the ISLANDS checks (title pad entry, empty home, banking, pad upgrade purchase, all four upgrades, recall + interruption, pad LB
 recall, death penalty, difficulty ramp, real dash crossing of gaps 1-12 at ~81% charge, boss spawn/kill/new home, reload persistence,
-reset, draw budget). `--room-only` / `--islands-only` run just those sections.
+reset, draw budget), then v0.2.6 island life (size, every main route, inner-gap and branch dash sims, branch motes, chest / crate /
+mote XP once, bird scatter, knockback edge guard, decoration quality draw deltas + budgets, pause DECOR button) and the ISLANDS audio
+pack (loops decoded, ambience crossfade / layers, recall loop stop paths, cues fire, boss ducking).
+`--room-only` / `--islands-only` / `--life-only` run just those sections.
 `node tools/headless-test.mjs --no-pad` just boots and plays with the keyboard for a screenshot.
 
 ## Provenance

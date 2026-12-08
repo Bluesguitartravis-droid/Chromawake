@@ -93,6 +93,22 @@ export interface GameHandle {
     islandSpawns: (on: boolean) => void;
     islandInfo: (i: number) => Record<string, unknown>;
     getIslandState: () => Record<string, unknown>;
+    /** v0.2.6: secret chests on islands 1..n (default 30). */
+    listSecrets: (n?: number) => Record<string, unknown>[];
+    /** v0.2.6: teleport to secret k (branch take-off, or next to a high cache). */
+    teleportSecret: (k: number) => Record<string, unknown> | null;
+    /** v0.2.6: decoration counts, draws, flocks/scatter, pickups, palettes, registry status. */
+    decoStats: () => Record<string, unknown>;
+    /** v0.2.6 art: kit / model files / registry status / boss model. */
+    artInfo: () => Record<string, unknown>;
+    setDecorQuality: (q: string) => void;
+    islandPickups: () => Record<string, unknown>[];
+    knockPlayer: (kx: number, kz: number) => { stops: number };
+    knockStops: () => number;
+    islandAudio: () => Record<string, unknown>;
+    cueLog: (since?: number) => { key: string; loaded: boolean; t: number }[];
+    clearCueLog: () => void;
+    loadIslandAudio: () => Promise<void>;
     freeze: (on: boolean) => void;
     setCamDist: (d: number | null) => void;
     leaveTestRoom: () => void;

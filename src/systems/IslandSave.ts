@@ -33,13 +33,15 @@ export interface IslandSaveData {
   homeTier: number;
   /** Portal hook: a portal to the next level is planned after the 3rd boss (not built yet). */
   bossesDefeated: number;
+  /** Ids of secret chests already opened (they stay open forever). */
+  chests: string[];
 }
 
 export const ISLAND_SAVE_KEY = 'chromawake_islands_v1';
 export const DEFAULT_SEED = 1337;
 
 export function freshSave(seed = DEFAULT_SEED): IslandSaveData {
-  return { v: 1, seed, banked: 0, upgrades: { charge: 0, cooldown: 0, distance: 0, maxHp: 0 }, homeIndex: 0, homeTier: 0, bossesDefeated: 0 };
+  return { v: 1, seed, banked: 0, upgrades: { charge: 0, cooldown: 0, distance: 0, maxHp: 0 }, homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [] };
 }
 
 export function loadIslandSave(): IslandSaveData {
@@ -54,6 +56,7 @@ export function loadIslandSave(): IslandSaveData {
       f.homeIndex = Math.max(0, Math.floor(p.homeIndex ?? 0));
       f.homeTier = Math.max(0, Math.floor(p.homeTier ?? 0));
       f.bossesDefeated = Math.max(0, Math.floor(p.bossesDefeated ?? 0));
+      f.chests = Array.isArray(p.chests) ? p.chests.filter((c): c is string => typeof c === 'string') : [];
       return f;
     }
   } catch {

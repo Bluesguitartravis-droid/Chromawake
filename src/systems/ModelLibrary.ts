@@ -9,7 +9,31 @@ export type ModelKey =
   | 'dock_capstan'
   | 'harbor_pillar'
   | 'harbor_crate'
-  | 'harbor_bollard';
+  | 'harbor_bollard'
+  | 'harbor_colossus'
+  | 'level_portal'
+  | 'home_shrine';
+
+/**
+ * File per key. Enemies use Tim's v2 merged drop-ins (same pivots, fewer meshes); if a v2 file is missing the old one loads.
+ * `optional` keys may be absent entirely (instantiate() then returns an empty group and callers keep their placeholder).
+ */
+const MODEL_FILES: Record<ModelKey, { file: string; fallback?: string; optional?: boolean }> = {
+  huekeeper: { file: 'assets/models/huekeeper.glb' },
+  ash_porter: { file: 'assets/models/ash_porter_v2.glb', fallback: 'assets/models/ash_porter.glb' },
+  gull_drone: { file: 'assets/models/gull_drone_v2.glb', fallback: 'assets/models/gull_drone.glb' },
+  rope_wight: { file: 'assets/models/rope_wight_v2.glb', fallback: 'assets/models/rope_wight.glb' },
+  dock_capstan: { file: 'assets/models/dock_capstan_v2.glb', fallback: 'assets/models/dock_capstan.glb' },
+  harbor_pillar: { file: 'assets/models/harbor_pillar.glb' },
+  harbor_crate: { file: 'assets/models/harbor_crate.glb' },
+  harbor_bollard: { file: 'assets/models/harbor_bollard.glb' },
+  harbor_colossus: { file: 'assets/models/characters/harbor_colossus_v2.glb', optional: true },
+  level_portal: { file: 'assets/models/characters/level_portal_v2.glb', optional: true },
+  home_shrine: { file: 'assets/models/islands/home_shrine.glb', optional: true },
+};
+/** Keys whose pivot is NOT at their lowest point (skip the drop-to-y=0 normalisation). */
+const NO_NORMALIZE = (key: string) => key === 'gull_drone' || key.startsWith('island_hang_') || key.startsWith('ambient_');
+const PROP_KEYS = new Set<string>(['harbor_pillar', 'harbor_crate', 'harbor_bollard', 'level_portal', 'home_shrine']);
 
 export interface LoadedTextures {
   stoneFloor: THREE.Texture;
@@ -63,6 +87,12 @@ function createInkOutlineMaterial(width: number): THREE.ShaderMaterial {
 
 export class ModelLibrary {
   private templates = new Map<ModelKey, THREE.Group>();
+  /** Which file each key actually loaded from (debug / tests). */
+  public readonly files: Partial<Record<ModelKey, string>> = {};
+
+  public has(key: ModelKey): boolean {
+    return this.templates.has(key);
+  }
   public textures!: LoadedTextures;
   private outlineMatChar = createInkOutlineMaterial(0.026);
   private outlineMatProp = createInkOutlineMaterial(0.032);
@@ -118,24 +148,28 @@ export class ModelLibrary {
     };
 
     const gltfLoader = new GLTFLoader();
-    const keys: ModelKey[] = [
-      'huekeeper',
-      'ash_porter',
-      'gull_drone',
-      'rope_wight',
-      'dock_capstan',
-      'harbor_pillar',
-      'harbor_crate',
-      'harbor_bollard',
-    ];
+    const keys = Object.keys(MODEL_FILES) as ModelKey[];
 
     await Promise.all(
       keys.map(async (key) => {
-        const gltf = await gltfLoader.loadAsync(`assets/models/${key}.glb`);
+        const spec = MODEL_FILES[key];
+        let gltf;
+        try {
+          gltf = await gltfLoader.loadAsync(spec.file);
+          this.files[key] = spec.file;
+        } catch (err) {
+          if (spec.fallback) {
+            gltf = await gltfLoader.loadAsync(spec.fallback);
+            this.files[key] = spec.fallback;
+          } else if (spec.optional) {
+            this.files[key] = 'missing';
+            return;
+          } else throw err;
+        }
         const root = gltf.scene;
         this.stylizeScene(root, key);
-        // Normalize bottom to y = 0 (except gull_drone which hovers)
-        if (key !== 'gull_drone') {
+        // Normalize bottom to y = 0 (except hovering / hanging pieces)
+        if (!NO_NORMALIZE(key)) {
           const box = new THREE.Box3().setFromObject(root);
           if (Number.isFinite(box.min.y)) {
             root.position.y -= box.min.y;
@@ -150,7 +184,7 @@ export class ModelLibrary {
   }
 
   private stylizeScene(root: THREE.Object3D, key: ModelKey): void {
-    const isProp = key === 'harbor_pillar' || key === 'harbor_crate' || key === 'harbor_bollard';
+    const isProp = PROP_KEYS.has(key);
     const outlineMat = isProp ? this.outlineMatProp : this.outlineMatChar;
 
     const meshesToOutline: THREE.Mesh[] = [];
@@ -195,10 +229,14 @@ export class ModelLibrary {
         toon.name = matName;
         obj.material = toon;
       } else {
-        const baseColor = mapTex ? new THREE.Color(0xffffff) : srcMat.color.clone();
+        // v2 art keeps its palette in COLOR_0 (linear) with a white colour factor: pass vertex colours through and keep the
+        // factor as-is (it is already linear from GLTFLoader), so palette meshes no longer render white / double-tinted.
+        const vtx = !!srcMat.vertexColors && !!obj.geometry.getAttribute('color');
+        const baseColor = mapTex && !vtx ? new THREE.Color(0xffffff) : srcMat.color.clone();
         const toon = new THREE.MeshToonMaterial({
           color: baseColor,
-          map: mapTex,
+          vertexColors: vtx,
+          map: vtx ? null : mapTex,
           normalMap: normalMap,
           normalScale: new THREE.Vector2(0.75, 0.75),
           gradientMap: this.textures.toonGradient,
@@ -209,7 +247,7 @@ export class ModelLibrary {
       }
 
       // Skip outlines on tiny eye beads so glowing eyes don't turn black
-      if (!matName.includes('Eye') && !matName.includes('Core')) {
+      if (!matName.includes('Eye') && !matName.includes('Core') && !matName.includes('Glow')) {
         meshesToOutline.push(obj);
       }
     });

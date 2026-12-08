@@ -27,6 +27,8 @@ export interface Block {
   maxZ: number;
   top: number;
   name: string;
+  /** Optional colour multiplier (0xRRGGBB) for the merged top/side faces (island palettes). */
+  tint?: number;
 }
 
 export class BlockWorld implements PlayerWorld {

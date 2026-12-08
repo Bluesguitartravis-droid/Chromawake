@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "notes": "Drop-in asset registry. props: set 'model' to a GLB path (relative to index.html, e.g. assets/models/decor/tree.glb) to replace a procedural placeholder; null = placeholder. sfx: registry cues; 'file' = WAV path (null = built-in 'fallback' key); 'detune' cents applies to files and fallbacks. loops: ISLANDS ogg loops (gain before the ambient bus). Other ISLANDS one-shots load by name from assets/audio/<key>.wav. kit: Tim's island kit pieces (all 13 must load, else islands fall back to plain blocks). See README 'Asset registry'.",
+  "props": {
+    "grass": { "model": "assets/models/islands/prop_grass_tuft_lo.glb", "scale": 1.0, "sway": 1.0, "maxTris": 60 },
+    "bush": { "model": "assets/models/islands/prop_bush_a.glb", "scale": 1.0, "sway": 0.5, "maxTris": 300 },
+    "tree": { "model": "assets/models/islands/prop_tree_a.glb", "scale": 1.0, "sway": 0.25, "maxTris": 900 },
+    "rock": { "model": "assets/models/islands/prop_rock_a.glb", "scale": 1.0, "sway": 0, "maxTris": 200 },
+    "float_rock": { "model": "assets/models/islands/island_hang_rock_b.glb", "scale": 1.0, "sway": 0, "maxTris": 200 },
+    "bird": { "model": "assets/models/characters/ambient_bird_f1_v2.glb", "scale": 1.0, "sway": 0, "maxTris": 120 },
+    "chest_body": { "model": "assets/models/islands/xp_cache_body.glb", "scale": 1.0, "sway": 0, "maxTris": 400 },
+    "chest_lid": { "model": "assets/models/islands/xp_cache_lid.glb", "scale": 1.0, "sway": 0, "maxTris": 300 },
+    "crate": { "model": "assets/models/islands/crate_breakable.glb", "scale": 1.0, "sway": 0, "maxTris": 200 },
+    "crate_debris_a": { "model": "assets/models/islands/crate_debris_a.glb", "scale": 1.0, "sway": 0, "maxTris": 60 },
+    "crate_debris_b": { "model": "assets/models/islands/crate_debris_b.glb", "scale": 1.0, "sway": 0, "maxTris": 60 },
+    "crate_debris_c": { "model": "assets/models/islands/crate_debris_c.glb", "scale": 1.0, "sway": 0, "maxTris": 60 },
+    "mote": { "model": "assets/models/characters/ambient_mote_v2.glb", "scale": 1.0, "sway": 0, "maxTris": 80 },
+    "beacon": { "model": null, "scale": 1.0, "sway": 0, "maxTris": 400 },
+    "carp": { "model": "assets/models/characters/void_carp_f0_v2.glb", "scale": 1.0, "sway": 0, "maxTris": 200 }
+  },
+  "sfx": {
+    "chest_open": { "file": "assets/audio/chest_open.wav", "fallback": "wave_clear", "volume": 0.85, "detune": 0 },
+    "crate_break": { "file": "assets/audio/crate_break.wav", "fallback": "hit", "volume": 0.8, "detune": 0 },
+    "mote_pickup": { "file": "assets/audio/xp_pickup.wav", "fallback": "ui_click", "volume": 0.55, "detune": 0 },
+    "bird_flap": { "file": "assets/audio/call_bird_2.wav", "fallback": "dash", "volume": 0.7, "detune": 0 }
+  },
+  "loops": {
+    "amb_island": { "file": "assets/audio/amb_island.ogg", "gain": 1.0 },
+    "amb_home": { "file": "assets/audio/amb_home.ogg", "gain": 1.0 },
+    "amb_layer_1": { "file": "assets/audio/amb_layer_1.ogg", "gain": 0.7 },
+    "amb_layer_2": { "file": "assets/audio/amb_layer_2.ogg", "gain": 0.75 },
+    "amb_layer_3": { "file": "assets/audio/amb_layer_3.ogg", "gain": 0.8 },
+    "recall_channel": { "file": "assets/audio/recall_channel.ogg", "gain": 0.8 },
+    "portal_hum": { "file": "assets/audio/portal_hum.ogg", "gain": 0.7 }
+  },
+  "kit": {
+    "island_top_tile_a": "assets/models/islands/island_top_tile_a.glb",
+    "island_top_tile_b": "assets/models/islands/island_top_tile_b.glb",
+    "island_top_tile_grass": "assets/models/islands/island_top_tile_grass.glb",
+    "island_top_tile_corner": "assets/models/islands/island_top_tile_corner.glb",
+    "island_cliff_a": "assets/models/islands/island_cliff_a.glb",
+    "island_cliff_b": "assets/models/islands/island_cliff_b.glb",
+    "island_cliff_corner": "assets/models/islands/island_cliff_corner.glb",
+    "island_edge_trim": "assets/models/islands/island_edge_trim.glb",
+    "island_edge_trim_corner": "assets/models/islands/island_edge_trim_corner.glb",
+    "island_hang_rock_a": "assets/models/islands/island_hang_rock_a.glb",
+    "island_hang_rock_b": "assets/models/islands/island_hang_rock_b.glb",
+    "island_hang_roots_a": "assets/models/islands/island_hang_roots_a.glb",
+    "island_hang_roots_b": "assets/models/islands/island_hang_roots_b.glb"
+  }
+}

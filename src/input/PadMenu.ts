@@ -8,6 +8,9 @@ const GRACE_MS = 280;
 export class PadMenu {
   private activeOverlay: HTMLElement | null = null;
   private openedAt = 0;
+  /** Optional sound hooks (ISLANDS uses Andy's menu_move / menu_confirm). */
+  public onMove: ((dir: number, overlayId: string) => void) | null = null;
+  public onConfirm: ((overlayId: string) => void) | null = null;
 
   private static visibleOverlay(): HTMLElement | null {
     const list = document.querySelectorAll<HTMLElement>('.overlay-backdrop.show');
@@ -41,10 +44,14 @@ export class PadMenu {
     const next = pad.consume('right') || pad.consume('down');
     if (prev) idx = idx <= 0 ? buttons.length - 1 : idx - 1;
     else if (next) idx = idx + 1 >= buttons.length ? 0 : idx + 1;
-    if (prev || next) buttons[idx].focus();
+    if (prev || next) {
+      buttons[idx].focus();
+      this.onMove?.(prev ? -1 : 1, overlay.id);
+    }
 
     if (pad.consume('a')) {
       const target = idx >= 0 ? buttons[idx] : overlay.querySelector<HTMLButtonElement>('.cta-btn') ?? buttons[0];
+      this.onConfirm?.(overlay.id);
       target.click();
     } else if (pad.consume('start') && overlay.id === 'pause-overlay') {
       document.getElementById('btn-resume')?.click();
