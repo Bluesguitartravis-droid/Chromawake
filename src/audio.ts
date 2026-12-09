@@ -23,7 +23,10 @@ export const ISLAND_SFX_KEYS = [
   'chest_open', 'crate_break', 'xp_pickup',
   'boss_arrive', 'boss_shock_charge', 'boss_shock_impact', 'boss_defeat', 'new_home',
 ] as const;
-export type IslandSfxKey = (typeof ISLAND_SFX_KEYS)[number];
+/** v0.2.9 Ogg Vorbis one-shots: ISLANDS one-shots that ship as .ogg (Andy, audio-staging/islands). Loaded with the ISLANDS pack, into
+ * the same one-shot buffer map, so play() and pendingCues treat them like the WAV one-shots. */
+export const ISLAND_OGG_ONESHOT_KEYS = ['masterpiece'] as const;
+export type IslandSfxKey = (typeof ISLAND_SFX_KEYS)[number] | (typeof ISLAND_OGG_ONESHOT_KEYS)[number];
 /** ISLANDS loops: assets/audio/<key>.ogg. */
 export const LOOP_KEYS = ['amb_island', 'amb_home', 'amb_layer_1', 'amb_layer_2', 'amb_layer_3', 'recall_channel', 'portal_hum'] as const;
 export type LoopKey = (typeof LOOP_KEYS)[number];
@@ -268,6 +271,16 @@ export class SoundManager {
       for (const key of LOOP_KEYS) {
         tasks.push(this.fetchDecode(this.loopFiles[key] ?? `assets/audio/${key}.ogg`).then((b) => void (b && this.loopBuffers.set(key, b))));
       }
+      // ogg one-shots: same fetch + decodeAudioData path as the ogg loops, stored as one-shots
+      for (const key of ISLAND_OGG_ONESHOT_KEYS) {
+        tasks.push(
+          this.fetchDecode(`assets/audio/${key}.ogg`).then((b) => {
+            if (!b) return;
+            this.buffers.set(key, b);
+            if (this.cues.has(key)) this.cueBuffers.set(key, b); // same decode also backs the registry cue
+          })
+        );
+      }
       await Promise.all(tasks);
       if (Object.keys(this.ambTargets).length) this.ensureAmbience();
     })();
@@ -280,6 +293,7 @@ export class SoundManager {
     return {
       ctx: this.ctx?.state ?? null,
       oneShotsLoaded: ISLAND_SFX_KEYS.filter((k) => this.buffers.has(k)).length,
+      oggOneShotsLoaded: ISLAND_OGG_ONESHOT_KEYS.filter((k) => this.buffers.has(k)),
       loopsLoaded: LOOP_KEYS.filter((k) => this.loopBuffers.has(k)),
       loopsPlaying: [...this.ambLoops.keys()],
       ambTargets: { ...this.ambTargets },

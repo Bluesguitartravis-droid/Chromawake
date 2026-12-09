@@ -1055,7 +1055,11 @@ export class Game3D {
     this.hud.showBanner('YOU FELL', lost > 0 ? `${lost} CARRIED XP LOST` : 'BACK AT HOME', 2200);
   }
 
-  /** Bigger paint bloom for a MASTERPIECE: a huge centre splash plus a ring of coloured blooms around the boss. */
+  /**
+   * Bigger paint bloom for a MASTERPIECE. The burst is 9 blooms:
+   *   1 huge centre splash (masterpieceBurst) + 7 ring blooms around the boss (masterpieceBurst) + the standard kill bloom that
+   *   onKillEnemy always spawns at the boss's position right after (a second centre splash). Andy's sting has 9 sparkle pings, one per bloom.
+   */
   private masterpieceBurst(x: number, z: number, y: number): void {
     this.bloom.spawn(x, this.groundFor(x, z, y), z, 6.5, this.vib.splashColor(0.5), 1);
     for (let k = 0; k < 7; k++) {
@@ -1078,14 +1082,9 @@ export class Game3D {
     saveIslandSave(sv);
     soundManager.play('boss_defeat', 0.9);
     soundManager.duck(3.0 + 1.2 + 3.0 + (masterpiece ? 2.2 : 0));
-    // Audio note for Andy: the MASTERPIECE cue stacks EXISTING sounds (shrine_bank + upgrade_buy pitched up, plus a paint_splash)
-    // until a dedicated sting exists; `new_home` is pushed back so it lands under the NEW HOME banner.
-    if (masterpiece) {
-      this.pendingCues.push({ at: this.simTime + 0.15, key: 'paint_splash', vol: 0.85, detune: -250 });
-      this.pendingCues.push({ at: this.simTime + 0.3, key: 'shrine_bank', vol: 0.85, detune: 400 });
-      this.pendingCues.push({ at: this.simTime + 0.7, key: 'upgrade_buy', vol: 0.75, detune: 900 });
-      this.pendingCues.push({ at: this.simTime + 1.1, key: 'shrine_bank', vol: 0.7, detune: 900 });
-    }
+    // v0.2.9: Andy's dedicated MASTERPIECE sting (assets/audio/masterpiece.ogg, Ogg Vorbis) plays on top of boss_defeat at gain 0.7
+    // (Andy's suggested level; 0.8 is fine, never above 0.85). It replaces the borrowed paint_splash / shrine_bank / upgrade_buy stack.
+    if (masterpiece) soundManager.play('masterpiece', 0.7);
     this.pendingCues.push({ at: this.simTime + (masterpiece ? 3.4 : 1.2), key: 'new_home', vol: 0.95 });
     // TODO(portal): after the 3rd boss (sv.bossesDefeated >= 3) open a portal to the next level. Deferred by design.
     this.spawnedIslands.clear();

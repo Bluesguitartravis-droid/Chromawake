@@ -196,10 +196,13 @@ way up and wilt on a combo break, ~1.5 s). All of it is per-instance maths in th
   blossoms open, foliage height near a point, densest tuft, decor draws.
 
 **MASTERPIECE.** If the boss's killing blow lands while the tier reads AWAKENED (combo 35+): boss XP **x2 straight into BANKED** (nothing carried, safe
-from death), a **MASTERPIECE** banner (then NEW HOME ~3 s later), a bigger bloom burst (huge centre splash + 7 ring blooms) and a layered cue
-(`boss_defeat`, then existing sounds `paint_splash` / `shrine_bank` +400 c / `upgrade_buy` +900 c / `shrine_bank` +900 c, `new_home` pushed back to ~3.4 s).
-**Note for Andy:** the MASTERPIECE sting is built from existing pack sounds; a dedicated one-shot (key `masterpiece`) would replace the stack in
-`onBossDefeated`. The new home island is saved as **painted** and stays pinned at vibrance 1.0 (instead of 0.2) with fully grown foliage, even at combo 0.
+from death), a **MASTERPIECE** banner (then NEW HOME ~3 s later), a bigger bloom burst of 9 blooms (1 huge centre splash + 7 ring blooms from `masterpieceBurst`, plus the standard kill bloom that
+`onKillEnemy` always adds at the boss's position: a second centre splash).
+**v0.2.9 audio:** Andy's dedicated MASTERPIECE sting (`assets/audio/masterpiece.ogg`, 3.5 s, Ogg Vorbis; backup take `masterpiece_short.ogg`, 1.8 s, not
+wired) plays on top of `boss_defeat` at gain 0.7 (up to 0.8 allowed, never above 0.85). It replaces the borrowed `paint_splash` / `shrine_bank` /
+`upgrade_buy` stack. `boss_defeat`, the delayed `new_home` (+3.4 s) and the 9.4 s music duck are unchanged. The ogg is loaded by the ISLANDS pack through
+the same ogg fetch/decode path as the loops (`ISLAND_OGG_ONESHOT_KEYS` in `src/audio.ts`) and registered as the `masterpiece` sfx cue in
+`assets/registry.json`. The new home island is saved as **painted** and stays pinned at vibrance 1.0 (instead of 0.2) with fully grown foliage, even at combo 0.
 Save v1 gains `masterpieceCount` and `paintedHomes` (older saves load with 0 / []). A kill below AWAKENED is unchanged.
 Debug: `forceBossKill({ awakened: true | false })`, `getIslandState()` now returns `masterpieceCount`, `paintedHomes`, `lastBossKill`.
 

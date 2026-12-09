@@ -22,7 +22,8 @@
     "chest_open": { "file": "assets/audio/chest_open.wav", "fallback": "wave_clear", "volume": 0.85, "detune": 0 },
     "crate_break": { "file": "assets/audio/crate_break.wav", "fallback": "hit", "volume": 0.8, "detune": 0 },
     "mote_pickup": { "file": "assets/audio/xp_pickup.wav", "fallback": "ui_click", "volume": 0.55, "detune": 0 },
-    "bird_flap": { "file": "assets/audio/call_bird_2.wav", "fallback": "dash", "volume": 0.7, "detune": 0 }
+    "bird_flap": { "file": "assets/audio/call_bird_2.wav", "fallback": "dash", "volume": 0.7, "detune": 0 },
+    "masterpiece": { "file": "assets/audio/masterpiece.ogg", "fallback": null, "volume": 0.7, "detune": 0 }
   },
   "loops": {
     "amb_island": { "file": "assets/audio/amb_island.ogg", "gain": 1.0 },

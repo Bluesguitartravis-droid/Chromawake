@@ -1128,8 +1128,9 @@ if (!SKIP_PAD) {
     const a = d.getIslandState(); const bl1 = d.vibrance().blooms.spawned;
     const b1 = { t: document.getElementById('wave-banner-num').textContent, sub: document.getElementById('wave-banner-sub').textContent, shown: document.getElementById('wave-banner').classList.contains('show') };
     g.sim(3.7); const b2 = { t: document.getElementById('wave-banner-num').textContent };
-    const cues = d.cueLog().map((c) => c.key);
-    return { found, r, b0: { banked: b0.banked, carried: b0.carried, mc: b0.masterpieceCount }, a: { banked: a.banked, carried: a.carried, mc: a.masterpieceCount, painted: a.paintedHomes, home: a.home, bosses: a.bossesDefeated, tier: a.tier, last: a.lastBossKill }, banners: [b1, b2], blooms: bl1 - bl0, cues };
+    const cueLog = d.cueLog().map((c) => ({ key: c.key, loaded: c.loaded })); const cues = cueLog.map((c) => c.key);
+    const ad = d.islandAudio();
+    return { found, r, cueLog, ogg: ad.oggOneShotsLoaded, regCues: ad.cues, b0: { banked: b0.banked, carried: b0.carried, mc: b0.masterpieceCount }, a: { banked: a.banked, carried: a.carried, mc: a.masterpieceCount, painted: a.paintedHomes, home: a.home, bosses: a.bossesDefeated, tier: a.tier, last: a.lastBossKill }, banners: [b1, b2], blooms: bl1 - bl0, cues };
   }, awakened);
   const ma = await bossPrep(true);
   await sleep(100);
@@ -1143,7 +1144,14 @@ if (!SKIP_PAD) {
   console.log(`INFO  masterpiece kill: ${JSON.stringify(ma)}`);
   check('boss: an AWAKENED killing blow banks DOUBLE the boss XP straight into BANKED (nothing carried) and tracks the masterpiece', ma.found && ma.r.found && ma.r.awakened && ma.a.last && ma.a.last.awakened && ma.a.last.xp > 0 && ma.a.last.bankedAdded === ma.a.last.xp * 2 && ma.a.banked - ma.b0.banked === ma.a.last.xp * 2 && ma.a.carried === ma.b0.carried && ma.a.mc === 1 && ma.b0.mc === 0, JSON.stringify({ r: ma.r, b0: ma.b0, a: ma.a }));
   check('boss: MASTERPIECE banner shows first, NEW HOME follows it (~3 s later); the new home is saved as painted', ma.banners[0].t === 'MASTERPIECE' && ma.banners[0].shown && /DOUBLE XP/.test(ma.banners[0].sub) && ma.banners[1].t === 'NEW HOME' && ma.a.home === 10 && ma.a.painted.includes(10) && ma.a.bosses === 1 && ma.a.tier === 1 && mbanner.t === 'MASTERPIECE', JSON.stringify({ banners: ma.banners, painted: ma.a.painted, mbanner }));
-  check('boss: MASTERPIECE adds a bigger paint bloom burst (centre splash + ring: >= 9 blooms vs 1-2 normally) and a layered audio cue (boss_defeat, shrine_bank, upgrade_buy, then new_home last)', ma.blooms >= 9 && ['boss_defeat', 'shrine_bank', 'upgrade_buy', 'new_home'].every((k) => ma.cues.includes(k)) && ma.cues.lastIndexOf('new_home') > ma.cues.lastIndexOf('upgrade_buy') && ma.cues.indexOf('boss_defeat') < ma.cues.indexOf('shrine_bank'), JSON.stringify({ blooms: ma.blooms, cues: ma.cues }));
+  check('boss: MASTERPIECE adds a bigger paint bloom burst (9 blooms: centre splash + 7 ring + the standard kill bloom vs 1-2 normally), plays boss_defeat and Andy\'s dedicated masterpiece sting, then new_home last',
+    ma.blooms === 9 && ['boss_defeat', 'masterpiece', 'new_home'].every((k) => ma.cues.includes(k)) && ma.cues.indexOf('boss_defeat') < ma.cues.indexOf('masterpiece') && ma.cues.lastIndexOf('new_home') > ma.cues.indexOf('masterpiece'), JSON.stringify({ blooms: ma.blooms, cues: ma.cues }));
+  const borrowed = ['shrine_bank', 'upgrade_buy'];
+  const mpLog = ma.cueLog.filter((c) => c.key === 'masterpiece');
+  const reg = (ma.regCues || []).find((c) => c.cue === 'masterpiece');
+  check('audio: the masterpiece cue resolves to the decoded ogg (registry cue + ogg one-shot loaded) and plays once on forceBossKill({awakened:true}); the borrowed shrine_bank / upgrade_buy stack does not fire (paint_splash only from the hit itself)',
+    (ma.ogg || []).includes('masterpiece') && !!reg && reg.source === 'file' && mpLog.length === 1 && mpLog[0].loaded === true && borrowed.every((k) => !ma.cues.includes(k)) && ma.cues.filter((k) => k === 'paint_splash').length === 1,
+    JSON.stringify({ ogg: ma.ogg, reg, mpLog, cues: ma.cues }));
   const nm = await bossPrep(false);
   check('boss: a boss kill below AWAKENED behaves as before (XP carried not banked, NEW HOME banner at once, no masterpiece, not painted)', nm.found && nm.r.found && !nm.r.awakened && nm.a.last && !nm.a.last.awakened && nm.a.carried - nm.b0.carried === nm.a.last.xp && nm.a.banked === nm.b0.banked && nm.a.mc === 0 && nm.a.painted.length === 0 && nm.banners[0].t === 'NEW HOME' && nm.blooms <= 3 && !nm.cues.includes('shrine_bank') && !nm.cues.includes('upgrade_buy') && nm.cues.includes('new_home'), JSON.stringify(nm));
   const nmHome = await D(() => { const g = window.game; const d = g.debug; const c = d.islandInfo(10).center; d.teleportPlayer(c.x, c.z); d.setCombo(0); g.sim(4); const v = d.vibrance(); const x = d.growth(); return { level: v.level, home: v.home, mean: x.kinds.grass.meanScale, bl: x.blossoms.meshVisible }; });
