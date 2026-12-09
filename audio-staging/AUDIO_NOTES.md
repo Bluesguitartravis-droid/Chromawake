@@ -210,3 +210,40 @@ Target gains by difficulty: bed 1.0 always on away from home; layer_1 0.7 from t
 - Ogg Vorbis is lossy: the encoded loop's seam ratio is measured above, and the decoded length is checked to equal the source length. A browser that adds decoder padding would need a short crossfade at the wrap (not observed in the ffmpeg decode).
 
 <!-- ISLANDS-END -->
+
+<!-- MASTERPIECE-BEGIN -->
+## MASTERPIECE sting (staged)
+
+Original procedural audio by Andy for CHROMAWAKE, synthesized with numpy by `build_masterpiece.py` (reuses the `build_islands_audio.py` helpers). No samples. Plays **on top of `boss_defeat`** when the boss killing blow lands while AWAKENED (combo 35+), and hands off to `new_home` at +3.4 s.
+
+| Key | File | Dur (s) | Mean / max dB | Format | Suggested play() volume | Trigger | Detune |
+|---|---|---|---|---|---|---|---|
+| `masterpiece` | `islands/masterpiece.ogg` | 3.500 | -17.5 / -1.7 | Ogg Vorbis q5, 44.1 kHz stereo | 0.7 (up to 0.8 if it needs more presence; 0.85 is the clip edge) | `onBossDefeated(i, masterpiece=true)`, at the same moment as `boss_defeat` (0.9). Replaces the borrowed `paint_splash` / `shrine_bank` / `upgrade_buy` stack | none |
+| `masterpiece_short` | `islands/masterpiece_short.ogg` | 1.800 | -17.1 / -1.9 | Ogg Vorbis q5, 44.1 kHz stereo | 0.75 (backup take) | Same trigger, if the long tail crowds `new_home` | none |
+
+Onset is sample 0 (within 2 ms) on both, with a 1 ms fade-in and a clean cosine tail fade (0.45 s main, 0.30 s short). Tail is below -78 dB at the end.
+
+**Design.** Rising 4-ping pickup (A5, C#6, E6, A6) over 0-0.4 s, then an A major chord blooming upward from A5 (A5, C#6, E6, A6) that opens to the added 9th B6, a 9-note sparkle cascade (E6 F#6 A6 B6 C#7 E7 F#7 A7 B7, one ping per paint bloom: the burst is 2 centre splashes + 7 ring blooms), high shimmer and an airy tail. Harmony is A major pentatonic; `new_home` starts on an A sus and resolves to A add9, so masterpiece's A major + B9 leads straight into it.
+
+**Carving around boss_defeat.** boss_defeat is low-heavy: share of energy <120 Hz -3.4 dB, 120-300 Hz -4.4 dB, and its descending bells (A5..A4) sit around 440-880 Hz from 0.35 to 0.87 s. masterpiece is high-passed at 420 Hz (4th order) and voiced from A5 up. Its own energy share: <120 Hz -68 dB, 120-300 Hz -64 dB, 300-700 Hz -45 dB, 700-1.5k -1.6 dB, 1.5k-4k -5 dB (main take). The main bloom starts about 0.35 s, just after boss_defeat's transient (peak at 0.11 s).
+
+**Mixdown check** (boss_defeat x0.9 + masterpiece x0.7, decoded ogg): sum peak **-1.11 dBFS, no clip**. With `new_home` (0.95) added at 3.4 s the peak is unchanged (-1.11). Short take at 0.75: **-0.73 dBFS, no clip**.
+
+Level of masterpiece relative to boss_defeat, per band (dB; negative = masterpiece quieter than boss_defeat):
+
+| Window | <120 | 120-300 | 300-700 | 700-1.5k | 1.5k-4k | 4k-8k | >8k |
+|---|---|---|---|---|---|---|---|
+| 0-0.3 s | -65.0 | -55.8 | -28.6 | +6.1 | +3.0 | +11.5 | +20.1 |
+| 0.3-0.8 s | -43.4 | -38.1 | -31.9 | -4.1 | +1.3 | +14.2 | +19.6 |
+| 0.8-1.5 s | -45.8 | -44.1 | -36.3 | +3.8 | +14.1 | +20.6 | +23.4 |
+| 1.5-3.0 s | -56.7 | -55.5 | -34.1 | +14.5 | +29.0 | +25.4 | +23.7 |
+| whole | -69.6 | -64.0 | -39.4 | +1.8 | +8.7 | +15.2 | +33.0 |
+
+Energy added to boss_defeat by the sum (mix minus boss_defeat alone): 0.00 dB in <120, 120-300 and 300-700 Hz in every window, so boss_defeat's body and bells are untouched. masterpiece adds brightness only from about 700 Hz up, and mostly where boss_defeat has faded (after 0.8 s).
+
+**Ducking.** `onBossDefeated` already calls `soundManager.duck(3.0 + 1.2 + 3.0 + (masterpiece ? 2.2 : 0))`, i.e. 9.4 s for a masterpiece, which ducks bgm and ambience to 0.15x. No extra duck is needed; keep that call. Do not add the borrowed chime stack on top of `masterpiece`.
+
+**Integration (Greg's code, not changed here).** `play()` loads ISLAND_SFX_KEYS as `.wav`; only LOOP_KEYS load `.ogg`. Either add `masterpiece` to the ogg-capable loader or ask for a WAV copy (a 16-bit stereo WAV would be about 620 KB). Add `masterpiece` to the key union and queue it in `pendingCues` at `simTime + 0`.
+
+**Concerns.** The pickup (0-0.35 s) sits about 10-12 dB under boss_defeat's transient, so it reads as a lead-in rather than a hit; the bloom from ~0.4 s carries the moment. Stereo width is moderate (L/R correlation 0.69; mono fold-down loses 0.8 dB). Levels are measured, not ear-attested on the Odin speaker.
+<!-- MASTERPIECE-END -->

@@ -298,3 +298,14 @@ filtered noise and synthetic reverb by audio-staging/build_islands_audio.py (ver
 verify_islands_audio.py; loops encoded to Ogg Vorbis with ffmpeg/libvorbis). No samples,
 recordings, or third-party or copyrighted audio are used. Tonal material is an original
 A major pentatonic palette. Staged only and not yet part of the live build.
+
+-----------
+The following original assets may be included in this product:
+
+CHROMAWAKE MASTERPIECE sting (audio-staging/islands/masterpiece.ogg,
+audio-staging/islands/masterpiece_short.ogg)
+
+Original procedural audio by Andy for CHROMAWAKE, synthesized with numpy by
+audio-staging/build_masterpiece.py (reusing the build_islands_audio.py synthesis helpers)
+and encoded to Ogg Vorbis with ffmpeg/libvorbis. No samples, recordings, or third-party or
+copyrighted audio are used. Staged only and not yet part of the live build.
