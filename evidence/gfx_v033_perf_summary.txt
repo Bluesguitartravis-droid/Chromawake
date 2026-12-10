@@ -1,0 +1,13 @@
+1280x720_high   islands4 calls 114 -> 116  ms 199.1 -> 338.6  | arena w5-8 calls 321.3 -> 192.3  ms 149.3 -> 282
+1280x720_low    islands4 calls 114 -> 85  ms 179.8 -> 144.7  | arena w5-8 calls 320.8 -> 149.5  ms 164.6 -> 120.3
+1280x720_off    islands4 calls 104 -> 75  ms 178.2 -> 137  | arena w5-8 calls 321.8 -> 152.3  ms 170.3 -> 129.1
+720x720_high    islands4 calls 114 -> 116  ms 169.7 -> 253.9  | arena w5-8 calls 283 -> 180.5  ms 95.9 -> 168.4
+720x720_low     islands4 calls 114 -> 85  ms 139.6 -> 118.9  | arena w5-8 calls 286.8 -> 135  ms 91 -> 66
+720x720_off     islands4 calls 104 -> 75  ms 127.2 -> 103.4  | arena w5-8 calls 292 -> 137.3  ms 97.8 -> 70.5
+
+# headless sim: Chrome + SwiftShader (software GL, 8-core box). ms = median frame (sim step + render + 1px readPixels sync).
+# Software GL is fill-bound on the CPU, so absolute ms do NOT predict the Odin / RG Rotate; compare before vs after only.
+# Source: tools/gfx-bench.mjs -> evidence/gfx_v033_before.json, evidence/gfx_v033_after.json
+# High-tier cost split (1280x720, same frame, SwiftShader; evidence-tmp/cost.mjs):
+#   title   : none 137.9 | shadows only 173.4 | painterly only 261.3 | both 286.2 ms
+#   island 4: none 151.7 | shadows only 191.9 | painterly only 257.1 | both 312.7 ms
