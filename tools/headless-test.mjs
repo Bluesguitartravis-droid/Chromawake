@@ -1892,9 +1892,13 @@ if (!SKIP_PAD) {
   // Real-engine traversal: a scripted bot (run, jump at the edge, let go over the target, tap dash on dash gaps) clears whole static/crumble gauntlets.
   const trav = await D(() => {
     const g = window.game, d = g.debug; d.loadIslands(); d.resetIslands(); d.islandSpawns(false); g.sim(0.2);
-    const isl = d.gauntletIslands(40).filter((i) => d.gauntletInfo(i).plats.every((p) => p.kind !== 'move' && p.kind !== 'circle'));
     const out = [];
-    for (const i of isl.slice(0, 4)) {
+    for (const seed of [1337, 2, 3, 7, 42, 99]) {
+    if (out.length >= 5) break;
+    d.toTitle(); localStorage.removeItem('chromawake_islands_v1'); d.loadIslands(seed); d.islandSpawns(false); g.sim(0.1);
+    const isl = d.gauntletIslands(40).filter((i) => d.gauntletInfo(i).plats.every((p) => p.kind !== 'move' && p.kind !== 'circle'));
+    const dg = isl.filter((i) => d.gauntletInfo(i).plats.some((p) => p.dashGap));
+    for (const i of [...dg.slice(0, 1), ...isl.filter((i) => !dg.includes(i)).slice(0, 1)]) {
       const gi = d.gauntletInfo(i); d.setHp(5); d.teleportGauntlet(i, -1); g.sim(0.2);
       let k = 0; let jumpedAt = -1; let frames = 0; let st = d.gtState(); const falls0 = st.falls; let dashT = -1;
       let cur = null;
@@ -1915,11 +1919,13 @@ if (!SKIP_PAD) {
       });
       for (; frames < 60 * 40 && k < gi.plats.length; frames++) { g.sim(1 / 60); }
       d.gtBot(null); st = d.gtState();
-      out.push({ i, plats: gi.plats.length, kinds: [...new Set(gi.plats.map((p) => p.kind))].join('/'), dashGaps: gi.plats.filter((p) => p.dashGap).length, reached: k, onGoal: st.on === gi.plats[gi.plats.length - 1].name, falls: st.falls - falls0, secs: +(frames / 60).toFixed(1) });
+      out.push({ i, plats: gi.plats.length, kinds: [...new Set(gi.plats.map((p) => p.kind))].join('/'), dashGaps: gi.plats.filter((p) => p.dashGap).length, reached: k, onGoal: st.on === gi.plats[gi.plats.length - 1].name, falls: st.falls - falls0, secs: +(frames / 60).toFixed(1), seed });
     }
+    }
+    d.resetIslands(); d.loadIslands(); d.islandSpawns(false); g.sim(0.1);
     return out; });
   check('gauntlet: a scripted pad bot clears whole gauntlets in the real engine (jump arcs, dash gaps, crumblers) and lands on the chest platform without falling',
-    trav.length >= 3 && trav.every((r) => r.onGoal && r.falls === 0), JSON.stringify(trav));
+    trav.length >= 5 && trav.every((r) => r.onGoal && r.falls === 0) && trav.some((r) => r.dashGaps > 0) && trav.some((r) => /crumble/.test(r.kinds)), JSON.stringify(trav));
   // Fall / respawn: walking off sends you to the start with -1 HP (never below 1), a fade and no lost run; checkpoints catch long gauntlets.
   const fall = await D(() => {
     const g = window.game, d = g.debug; const isl = d.gauntletIslands(40); const out = {};

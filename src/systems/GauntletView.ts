@@ -8,7 +8,7 @@ import { platCenter, CRUMBLE_SHAKE, CRUMBLE_GONE, type GauntletDef, type GtPlat 
 import type { IslandDef } from './Islands';
 
 const MAX = 160;
-const COLORS: Record<string, number> = { stone: 0xe9e3d6, crumble: 0xd9a066, move: 0x6cc3c0, circle: 0x8fb4e8, checkpoint: 0xf4c95d };
+const COLORS: Record<string, number> = { stone: 0xe9e3d6, crumble: 0xb9824f, move: 0x6cc3c0, circle: 0x8fb4e8, checkpoint: 0xf4c95d };
 const FAR = 1e7;
 
 interface Live { g: GauntletDef; p: GtPlat; state: 'idle' | 'shake' | 'gone'; t: number; dx: number; dz: number; px: number; pz: number }

@@ -1,3 +1,3 @@
 // Single source of truth for the build version (tools/build-apk.sh reads VERSION_CODE from this file).
-export const VERSION = '0.3.4';
-export const VERSION_CODE = 16;
+export const VERSION = '0.3.5';
+export const VERSION_CODE = 17;
