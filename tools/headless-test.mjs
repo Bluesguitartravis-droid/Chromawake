@@ -1427,7 +1427,7 @@ if (!SKIP_PAD) {
   const colossusCue = await D(() => { const g = window.game; const d = g.debug; d.threatSet({ boss: true, elite: true, lastBossWave: -99 }); const q = d.beginWaveAt(8); d.threatSet({}); d.setHp(99); g.sim(2.6); d.setHp(99);
     return { q, banner: document.getElementById('wave-banner')?.textContent ?? '', st: d.threatState().enemies.map((e) => [e.kind, e.elite, e.boss]) }; });
   await sleep(300); await page.screenshot({ path: `${OUT}/v030_colossus_stirs.png` });
-  check('threat: a wandering colossus is telegraphed ("A COLOSSUS STIRS" banner) and arrives with the wave; GILDED elites are in the queue', /COLOSSUS STIRS/.test(stir.banner) && stir.q.some((x) => x.endsWith(':boss')) && stir.q.filter((x) => x.endsWith(':elite')).length >= 1, JSON.stringify(colossusCue));
+  check('threat: a wandering colossus is telegraphed ("A COLOSSUS STIRS" banner) and arrives with the wave; GILDED elites are in the queue', /COLOSSUS STIRS/.test(colossusCue.banner) && colossusCue.q.some((x) => x.endsWith(':boss')) && colossusCue.q.filter((x) => x.endsWith(':elite')).length >= 1, JSON.stringify(colossusCue));
   const drops = await D(() => { const g = window.game; const d = g.debug; d.clearLoot(); d.resetThreatLog(); d.setHp(99); const b = d.spawnThreat('boss', 5, 0); const e = d.spawnThreat('elite', -4, 0); d.killWhere({ boss: true }); d.killWhere({ elite: true });
     for (let k = 0; k < 119; k++) { d.spawnThreat('boss', 5, 0); d.killWhere({ boss: true }); }
     for (let k = 0; k < 399; k++) { d.spawnThreat('elite', -4, 0); d.killWhere({ elite: true }); }
