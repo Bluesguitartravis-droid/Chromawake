@@ -14,6 +14,7 @@ const ROOM_ONLY = process.argv.includes('--room-only');
 const LIFE_ONLY = process.argv.includes('--life-only'); // dev: run only the v0.2.6 island-life + v0.2.7 vibrance checks
 const V030_ONLY = process.argv.includes('--v030-only'); // dev: run only the v0.3.0 checks
 const GFX_ONLY = process.argv.includes('--gfx-only'); // dev: run only the v0.3.3 graphics checks
+const V034_ONLY = process.argv.includes('--v034-only'); // dev: run only the v0.3.4 shared-upgrade / new-item checks
 const ISLANDS_ONLY = process.argv.includes('--islands-only') || LIFE_ONLY; // dev: run only the ISLANDS checks // dev: skip the arena section, run only the test-room checks
 fs.mkdirSync(OUT, { recursive: true });
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.json': 'application/json', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
@@ -53,7 +54,7 @@ if (SKIP_PAD) {
   await page.click('#btn-start'); await sleep(3000);
   await page.keyboard.down('ArrowRight'); await sleep(1500); await page.keyboard.up('ArrowRight'); await sleep(5000);
   await page.screenshot({ path: `${OUT}/play.png` });
-} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY) {
+} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY) {
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const st = () => page.evaluate(() => window.game.state);
   // Android Back on the title: first press only toasts, second within 2 s exits via the wrapper bridge.
@@ -268,7 +269,7 @@ if (SKIP_PAD) {
   check('pad A picks boon and resumes play', (await st()).screen === 'playing', (await st()).screen);
 }
 
-if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY) {
+if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY) {
   // ---- Platforming test room ----
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const R = () => page.evaluate(() => window.game.debug.room());
@@ -422,7 +423,7 @@ if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY) {
   const arenaBack = await page.evaluate(() => { const r = window.game.debug.room(); return { s: window.game.state.screen, m: r.mode, y: r.y, g: r.groundY }; });
   check('room: arena game still starts normally after the test room', arenaBack.s === 'playing' && arenaBack.m === 'arena' && arenaBack.g === 0, JSON.stringify(arenaBack));
 }
-if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY) {
+if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY) {
   // ---- ISLANDS mode ----
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const IS = () => page.evaluate(() => window.game.debug.getIslandState());
@@ -611,7 +612,7 @@ if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY) {
   // v0.2.6: live (real-time, enemies mid-attack) budgets raised by the 15-draw decoration allowance; the deterministic per-location budget is the 'life: draw budgets' check.
   check('islands: draw calls within budget (home/boss <= 105, 3-enemy island <= 145, 6-enemy island <= 205 live; arena ~300)', rHome.calls <= 105 && rBoss.calls <= 105 && rIsland.calls <= 145 && rDense.calls <= 205, JSON.stringify({ rHome, rIsland, rBoss, rDense, nDense }));
 }
-if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY) {
+if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY) {
   // ---- v0.2.6: larger islands, exploration, life, audio pack ----
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.setDecorQuality('high'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ' })); });
@@ -1187,7 +1188,7 @@ if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY) {
   await aux.close();
 }
 // ---- v0.3.0: pause/quit, carried-XP vibrance, 10 upgrades, chests + loot, missile, crit, shockwave, reachability, HUD, updater ----
-if (!SKIP_PAD && !GFX_ONLY) {
+if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY) {
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   // software GL frames can exceed 150 ms: hold each button long enough to be seen by at least two polls
   const press = async (i, ms = 800) => { await D((i) => window.__btn(i, true), i); await sleep(ms); await D((i) => window.__btn(i, false), i); await sleep(200); };
@@ -1662,7 +1663,7 @@ if (!SKIP_PAD && !GFX_ONLY) {
     hudBuffs.length === 2 && hudBuffs.every((c) => c.buff && !c.badge && /^\d+$/.test(c.secs ?? '') && /deg$/.test(c.sweep ?? '')) && pbuffs.every((b) => /^\d+s$/.test(b.t)), JSON.stringify({ hudBuffs, pbuffs }));
   await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD) {
+if (!SKIP_PAD && !V034_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.3 graphics pass
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.setDecorQuality('high'); d.freeze(true); });
@@ -1719,6 +1720,155 @@ if (!SKIP_PAD) {
     hero.gfx.heroFile === 'assets/models/huekeeper_v2.glb' && hero.gfx.capeSign === 1 && hero.gfx.capeRotX > 0 && hero.probe.some((m) => /Blade/.test(m.name)) && hero.probe.some((m) => /Eye/.test(m.name)) && hero.probe.every((m) => !m.graded),
     JSON.stringify({ file: hero.gfx.heroFile, cape: hero.gfx.capeRotX, mats: hero.probe.map((m) => m.name) }));
   await D(() => { const d = window.game.debug; d.setPainterly(false); d.freeze(false); d.resetIslands(); d.toTitle(); });
+}
+if (!SKIP_PAD) {
+  // ---------------------------------------------------------------------------------------------- v0.3.4 shared upgrades + new items
+  const D = (fn, ...a) => page.evaluate(fn, ...a);
+  const NEW_ITEMS = ['rigger_bristle', 'turpentine_flask', 'gesso_coat', 'madder_stain', 'drybrush_flurry', 'masterstroke'];
+  await D(() => { const d = window.game.debug; d.freeze(false); d.toTitle(); d.resetIslands(); });
+  // ---- shared pool: one registry, every upgrade reachable in both modes unless whitelisted ----
+  const reg = await D(() => window.game.debug.upgrades().registry);
+  const ALL = reg.map((u) => u.id);
+  const notBoth = reg.filter((u) => !(u.arena && u.islands));
+  check('upgrades v0.3.4: ONE registry of 15 upgrades serves both modes; the only whitelisted exception is WIDE PALETTE (Islands-only: the Arena has no XP motes) and it carries its reason',
+    reg.length === 15 && notBoth.length === 1 && notBoth[0].id === 'magnet' && notBoth[0].only.mode === 'islands' && /XP motes/.test(notBoth[0].only.why) && new Set(ALL).size === 15, JSON.stringify(notBoth));
+  const shrine = await D(() => { const g = window.game, d = g.debug; d.loadIslands(); d.resetIslands(); g.sim(0.2); const out = d.shrineList(); d.toTitle(); return out; });
+  const shrineIds = Object.values(shrine).flat();
+  check('upgrades v0.3.4: the Islands shrine menu offers every upgrade of the pool (the 10 shrine ones + the 5 old Arena boons) over 3 pages of 5',
+    Object.keys(shrine).length === 3 && Object.values(shrine).every((p) => p.length === 5) && new Set(shrineIds).size === 15 && ALL.every((id) => shrineIds.includes(id)) && ['crimson_edge', 'tidal_dash', 'living_pigment', 'resonant_hue', 'gale_stride'].every((id) => shrineIds.includes(id)), JSON.stringify(shrine));
+  const arenaPool = await D(() => { const g = window.game, d = g.debug; g.startGame(); d.holdWave(true); d.clearEnemies(); d.clearLoot();
+    const seen = {}; const N = 900; for (let i = 0; i < N; i++) for (const id of d.offerUpgrades('arena', 3)) seen[id] = (seen[id] ?? 0) + 1;
+    const maxed = d.offerUpgrades('arena', 3, { damage: 4, atkSpeed: 3, critChance: 4, charge: 4, cooldown: 4, distance: 4, maxHp: 4, critDamage: 3, luck: 3, crimson_edge: 3, tidal_dash: 2, living_pigment: 2, gale_stride: 3 });
+    const dup = Array.from({ length: 200 }, () => d.offerUpgrades('arena', 3)).every((o) => new Set(o).size === o.length && o.length === 3);
+    return { seen, N, maxed, dup }; });
+  const freqs = Object.values(arenaPool.seen).map((c) => c / arenaPool.N);
+  check('upgrades v0.3.4: the Arena offers every upgrade of the pool except the whitelisted WIDE PALETTE; none is starved (each shows in >= 6% of offers, so the bigger pool is not diluted into rarity); offers are 3 distinct cards; maxed upgrades drop out',
+    ALL.filter((id) => id !== 'magnet').every((id) => arenaPool.seen[id] > 0) && !arenaPool.seen.magnet && Math.min(...freqs) >= 0.06 && arenaPool.dup && arenaPool.maxed.length === 1 && arenaPool.maxed[0] === 'resonant_hue',
+    JSON.stringify({ freq: Object.fromEntries(Object.entries(arenaPool.seen).map(([k, v]) => [k, +(v / arenaPool.N).toFixed(3)])), maxed: arenaPool.maxed }));
+  // The real Arena pick screen: wave clear -> 3 cards from the shared pool (levels shown), key 1 picks and resumes play with the level taken.
+  const pick = await D(() => { const g = window.game, d = g.debug; d.toTitle(); g.startGame(); d.holdWave(true); d.clearEnemies(); d.clearLoot(); d.holdWave(false); g.sim(1.2);
+    const screen = g.state.screen; const cards = [...document.querySelectorAll('#boon-grid .boon-card')].map((c) => ({ t: c.querySelector('.boon-title')?.textContent, s: c.querySelector('.boon-desc')?.textContent }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit1' })); g.sim(0.2); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Digit1' }));
+    const lv = d.upgrades().levels; return { screen, cards, after: g.state.screen, taken: Object.entries(lv).filter(([, v]) => v > 0), wave: g.state.wave }; });
+  check('upgrades v0.3.4: Arena wave clear shows 3 pool cards (name + effect + LEVEL n / max), key 1 takes exactly one level and starts the next wave',
+    pick.screen === 'boon' && pick.cards.length === 3 && new Set(pick.cards.map((c) => c.t)).size === 3 && pick.cards.every((c) => c.t && c.s) && pick.after === 'playing' && pick.taken.length === 1 && pick.taken[0][1] === 1 && pick.wave === 2 && pick.cards.every((c) => /LEVEL 1 \/ \d/.test(c.s)), JSON.stringify(pick));
+  // Islands-only upgrades work in the Arena ...
+  const inArena = await D(() => { const g = window.game, d = g.debug; d.toTitle(); g.startGame(); d.holdWave(true); d.clearEnemies(); d.clearLoot(); g.sim(0.1);
+    const base = { ...d.lootState().stats, maxHp: g.state.player.maxHp };
+    for (const id of ['damage', 'damage', 'critChance', 'critChance', 'atkSpeed', 'luck', 'maxHp', 'critDamage']) d.takeUpgrade(id);
+    g.sim(0.1); const st = d.lootState().stats; return { base, st, maxHp: g.state.player.maxHp, atk: d.lootState().attackSpeed }; });
+  check('upgrades v0.3.4: Islands upgrades work in the Arena (BOLD STROKES x2 = +20% damage, KEEN EYE x2 = 10% crit from a 0% Arena base, QUICK BRUSH +12% attack speed, DEEP HUE +1 HP, DEEP PIGMENT +25% crit damage, FORTUNE\'S HUE luck 1)',
+    Math.abs(inArena.st.damageMult - 1.2) < 1e-6 && Math.abs(inArena.st.critChance - 0.1) < 1e-6 && Math.abs(inArena.atk - 1.12) < 1e-6 && inArena.maxHp === inArena.base.maxHp + 1 && Math.abs(inArena.st.critMult - 2.0) < 1e-6 && inArena.st.luck === 1, JSON.stringify(inArena));
+  // ... and the old Arena boons work in Islands (levelled: the same tables, applied from the saved levels).
+  const inIsl = await D(() => { const g = window.game, d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(false); g.sim(0.2);
+    const b0 = { ...d.upgrades().boons }; for (const id of ['crimson_edge', 'tidal_dash', 'living_pigment', 'resonant_hue', 'gale_stride', 'gale_stride']) d.takeUpgrade(id); g.sim(0.2);
+    const u = d.upgrades(); const out = { b0, b: u.boons, lv: u.levels, speed: d.lootState().stats.moveSpeed, jump: d.lootState().stats.jump }; d.resetIslands(); d.toTitle(); return out; });
+  check('upgrades v0.3.4: the old Arena boons work in Islands (CRIMSON EDGE +20% dmg / +10% reach, TIDAL CLOAK slices + cooldown x0.85, LIVING PIGMENT shield at 5 hits, RESONANT HUE combo hold, HARBOR GALE x2 = +20% speed)',
+    Math.abs(inIsl.b.damageMult - 1.2) < 1e-6 && Math.abs(inIsl.b.slashRangeMult - 1.1) < 1e-6 && inIsl.b.dashDamages === true && Math.abs(inIsl.b.dashCooldownMult - 0.85) < 1e-6 && inIsl.b.shieldThreshold === 5 && Math.abs(inIsl.speed - 1.2) < 1e-6 && Math.abs(inIsl.b.speedMult - 1.2) < 1e-6 && Math.abs(inIsl.jump - 1.1) < 1e-6 && inIsl.lv.resonant_hue === 1,
+    JSON.stringify(inIsl));
+  // Luck now also tilts boss / elite drops (so FORTUNE'S HUE is live in the Arena, which has no chests).
+  const luck = await D(() => { const d = window.game.debug; return { l0: d.dropSample(6000, 0, true), l3: d.dropSample(6000, 3, true), e0: d.dropSample(6000, 0, false), e3: d.dropSample(6000, 3, false) }; });
+  const share = (o, r) => o.byRarity[r] / 6000;
+  check('luck v0.3.4: boss drops stay 70% uncommon / 30% legendary at luck 0 (never common); luck 3 tilts them to ~42% legendary; elite drops shift up a tier with luck',
+    Math.abs(share(luck.l0, 'legendary') - 0.3) < 0.03 && luck.l0.byRarity.common === 0 && share(luck.l3, 'legendary') > 0.38 && share(luck.l3, 'legendary') < 0.46 && share(luck.e3, 'common') < share(luck.e0, 'common') - 0.1 && share(luck.e3, 'legendary') > share(luck.e0, 'legendary') + 0.1, JSON.stringify({ l0: luck.l0.byRarity, l3: luck.l3.byRarity, e0: luck.e0.byRarity, e3: luck.e3.byRarity }));
+
+  // ---- new items ----
+  const cat = await D(() => { const d = window.game.debug; d.toTitle(); d.loadIslands(); d.resetIslands(); const L = d.lootState(); const out = { cat: L.catalog, odds: L.odds, boss: d.dropSample(6000, 0, true), elite: d.dropSample(6000, 0, false) }; d.toTitle(); return out; });
+  const sumSmall = Object.values(cat.odds.small).reduce((a, b) => a + b, 0);
+  check('items v0.3.4: 6 new items (17 total: 8 common / 6 uncommon / 3 legendary) are in the chest tables (odds sum to 100%) and the boss / elite drop tables',
+    cat.cat.length === 17 && ['common', 'uncommon', 'legendary'].map((r) => cat.cat.filter((c) => c.rarity === r).length).join() === '8,6,3' && NEW_ITEMS.every((id) => cat.odds.small[id] > 0 && cat.odds.large[id] >= 0) && Math.abs(sumSmall - 100) < 0.5
+      && ['madder_stain', 'drybrush_flurry', 'masterstroke'].every((id) => cat.boss.byId[id] > 300) && ['rigger_bristle', 'gesso_coat', 'madder_stain', 'masterstroke'].every((id) => cat.elite.byId[id] > 0)
+      && cat.odds.large.rigger_bristle === 0 && cat.odds.large.masterstroke > 0 && cat.cat.filter((c) => NEW_ITEMS.includes(c.id)).every((c) => c.stacking), JSON.stringify({ sumSmall, boss: cat.boss.byId }));
+
+  const setup = (mode) => { const g = window.game, d = g.debug; d.toTitle(); d.resetIslands(); if (mode === 'arena') { g.startGame(); d.holdWave(true); d.clearEnemies(); } else { d.loadIslands(); d.islandSpawns(false); g.sim(0.3); } d.clearLoot(); d.setCritMode('random'); d.setHp(5); };
+  for (const mode of ['arena', 'islands']) {
+    const st = await D((mode, setupSrc) => { const setup = new Function('mode', `return (${setupSrc})(mode)`); setup(mode); const g = window.game, d = g.debug;
+      const at = (id, n) => { d.setItemStack(id, n); g.sim(0.05); const L = d.lootState(); return { atk: L.attackSpeed, move: L.stats.moveSpeed, boon: d.upgrades().boons.speedMult }; };
+      const out = { r: [1, 2, 3, 20, 500].map((n) => at('rigger_bristle', n).atk), mix: null, t: [1, 2, 5, 10, 11, 20, 500].map((n) => { d.setItemStack('rigger_bristle', 0); return at('turpentine_flask', n).move; }), tb: null, frenzy: null };
+      d.setItemStack('rigger_bristle', 0); d.setItemStack('turpentine_flask', 0); d.setItemStack('linseed_oil', 2); out.mix = at('rigger_bristle', 2).atk; d.setItemStack('linseed_oil', 0);
+      d.setItemStack('rigger_bristle', 300); d.giveItem('frenzy_varnish'); g.sim(0.05); out.frenzy = d.lootState().attackSpeed; d.clearLoot();
+      for (const id of ['gale_stride', 'gale_stride', 'gale_stride']) d.takeUpgrade(id); out.tb = at('turpentine_flask', 10).boon; out.jumpCap = d.lootState().stats.jump; out.aSpeedBoon = d.upgrades().boons.speedMult; return out; }, mode, setup.toString());
+    const near = (a, b) => Math.abs(a - b) < 0.002;
+    check(`items v0.3.4 [${mode}]: RIGGER BRISTLE is +5% attack speed per stack (linear, adds to LINSEED OIL's 12%), with an overall x4 attack-speed ceiling even with FRENZY VARNISH`,
+      near(st.r[0], 1.05) && near(st.r[1], 1.1) && near(st.r[2], 1.15) && near(st.r[3], 2.0) && st.r[4] === 4 && near(st.mix, 1 + 0.24 + 0.1) && st.frenzy === 4, JSON.stringify(st));
+    check(`items v0.3.4 [${mode}]: TURPENTINE FLASK is +5% move speed per stack (linear to x1.5 at 10 stacks, 40% efficient beyond, never above x1.8); written to the player; HARBOR GALE x3 + 10 flasks = x1.68`,
+      near(st.t[0], 1.05) && near(st.t[1], 1.1) && near(st.t[2], 1.25) && near(st.t[3], 1.5) && st.t[4] > 1.5 && st.t[4] < 1.525 && near(st.t[5], 1.7) && near(st.t[6], 1.8) && near(st.tb, 1.68) && near(st.aSpeedBoon, 1.68) && near(st.jumpCap, 1.15), JSON.stringify(st));
+  }
+  // Real movement speed in the Arena: base 8.6 u/s; 300 flasks hit the hard cap x1.8 (= 15.5 u/s), not more.
+  const spd = await D(() => { const g = window.game, d = g.debug; d.toTitle(); g.startGame(); d.holdWave(true); d.clearEnemies(); d.clearLoot(); d.setHp(5);
+    const run = () => { d.teleportPlayer(-13, 5); g.sim(0.1); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); g.sim(0.4); const p0 = { ...g.state.player }; g.sim(0.1); const p1 = g.state.player; window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' })); g.sim(0.3); return Math.hypot(p1.x - p0.x, p1.z - p0.z) / 0.1; };
+    const base = run(); d.setItemStack('turpentine_flask', 300); const capped = run(); d.setItemStack('turpentine_flask', 10); const ten = run(); d.clearLoot(); return { base, capped, ten, mult: capped / base }; });
+  check('items v0.3.4: measured walking speed follows the cap (base ~8.6 u/s; 10 flasks x1.5; 300 flasks x1.8, no further)', Math.abs(spd.base - 8.6) < 0.5 && Math.abs(spd.mult - 1.8) < 0.06 && Math.abs(spd.ten / spd.base - 1.5) < 0.06, JSON.stringify(spd));
+
+  // GESSO COAT: a colour shield every 30 s (20 s at 2 stacks, 15 s at 3) when none is up; none without the item.
+  for (const mode of ['arena', 'islands']) {
+    const gs = await D((mode, setupSrc) => { new Function('mode', `return (${setupSrc})(mode)`)(mode); const g = window.game, d = g.debug; const sh = () => g.state.shieldActive;
+      g.sim(32); const none = sh(); d.setItemStack('gesso_coat', 1); g.sim(28); const at28 = sh(); g.sim(3); const at31 = sh();
+      d.clearLoot(); d.setItemStack('gesso_coat', 2); g.sim(0.1); const before2 = sh(); return { none, at28, at31, before2, rt: d.itemRuntime(), procs: d.lootState().procs.gesso }; }, mode, setup.toString());
+    check(`items v0.3.4 [${mode}]: GESSO COAT primes a free colour shield after 30 s without one, and nothing happens without the item`, !gs.none && !gs.at28 && gs.at31 && gs.procs >= 1, JSON.stringify(gs));
+  }
+  const gs2 = await D((setupSrc) => { new Function('mode', `return (${setupSrc})(mode)`)('arena'); const g = window.game, d = g.debug; const sh = () => g.state.shieldActive;
+    d.setItemStack('gesso_coat', 3); g.sim(14.2); const at14 = sh(); g.sim(1.4); const at15 = sh(); return { at14, at15 }; }, setup.toString());
+  check('items v0.3.4: GESSO COAT stacks linearly in rate (3 stacks: every 15 s)', !gs2.at14 && gs2.at15, JSON.stringify(gs2));
+
+  // MADDER STAIN / DRYBRUSH FLURRY / MASTERSTROKE against a live enemy, both modes.
+  for (const mode of ['arena', 'islands']) {
+    const fx = await D((mode, setupSrc) => { new Function('mode', `return (${setupSrc})(mode)`)(mode); const g = window.game, d = g.debug;
+      const target = (hp) => { let id;
+        if (mode === 'arena') { d.clearEnemies(); d.spawnEnemy('ash_porter', 2, 0); id = d.enemies()[0].id; }
+        else { d.islandSpawns(true); d.teleportIsland(5); g.sim(0.6); const en = d.getIslandState().enemies.find((q) => q.island === 5); id = en.id; d.teleportPlayer(en.x - 1, en.z); }
+        d.setEnemyHp(id, hp); const h = d.hitNearest(0); if (h && h.id !== id) { id = h.id; d.setEnemyHp(id, hp); } d.setHp(5); return id; };
+      const hpOf = (id) => { const e = mode === 'arena' ? d.enemies().find((q) => q.id === id) : d.getIslandState().enemies.find((q) => q.id === id); return e ? e.hp : 0; };
+      const out = {}; const tk0 = d.lootState().procs.stainTicks;
+      // MADDER STAIN
+      d.setCritMode('never'); let id = target(100000); d.setItemStack('madder_stain', 5); d.hitNearest(1); const hp0 = hpOf(id); out.stained = d.itemRuntime().stains; g.sim(2); const hp2 = hpOf(id); g.sim(3); const hp5 = hpOf(id); g.sim(1); const hp6 = hpOf(id);
+      out.stainDmg5 = hp0 - hp5; out.mid = hp0 - hp2; out.stopped = hp5 === hp6; out.stainsAfter = d.itemRuntime().stains; out.ticks = d.lootState().procs.stainTicks - tk0;
+      d.clearLoot(); d.setCritMode('never'); id = target(100000); d.setItemStack('madder_stain', 1); let tries = 0; while (d.itemRuntime().stains === 0 && tries++ < 60) d.hitNearest(1);
+      const hpa = hpOf(id); g.sim(5); out.stainDmg1 = hpa - hpOf(id); out.tries = tries;
+      d.clearLoot(); id = target(100000); d.hitNearest(1); g.sim(1); out.noItem = d.itemRuntime().stains;
+      // DRYBRUSH FLURRY
+      d.clearLoot(); id = target(3); d.setItemStack('drybrush_flurry', 2); g.sim(0.05); out.fl0 = d.lootState().stats.moveSpeed; d.hitNearest(50); g.sim(0.4); out.fl1 = d.lootState().stats.moveSpeed; out.flT = d.itemRuntime().flurryT; g.sim(3.3); out.fl2 = d.lootState().stats.moveSpeed; out.flKills = d.lootState().procs.flurries;
+      // MASTERSTROKE (crits forced off: only the item can crit)
+      d.clearLoot(); d.setCritMode('never'); id = target(1000000); const c0 = d.lootState().procs.crits; d.setItemStack('masterstroke', 1); for (let i = 0; i < 10; i++) d.hitNearest(1); out.m1 = d.lootState().procs.crits - c0;
+      d.clearLoot(); d.setCritMode('never'); const c1 = d.lootState().procs.crits; d.setItemStack('masterstroke', 3); for (let i = 0; i < 9; i++) d.hitNearest(1); out.m3 = d.lootState().procs.crits - c1;
+      d.clearLoot(); d.setCritMode('never'); const c2 = d.lootState().procs.crits; d.setItemStack('masterstroke', 9); for (let i = 0; i < 10; i++) d.hitNearest(1); out.m9 = d.lootState().procs.crits - c2;
+      d.clearLoot(); d.setCritMode('never'); const c3 = d.lootState().procs.crits; for (let i = 0; i < 10; i++) d.hitNearest(1); out.m0 = d.lootState().procs.crits - c3;
+      d.setCritMode('random'); d.islandSpawns(false); return out; }, mode, setup.toString());
+    check(`items v0.3.4 [${mode}]: MADDER STAIN stains a hit foe (5 stacks = always), it bleeds for ~4 s in 0.5 s ticks then stops, more stacks bleed harder, and no item = no stain`,
+      fx.stained === 1 && fx.mid > 0 && fx.stainDmg5 > 0 && fx.stopped && fx.stainsAfter === 0 && fx.ticks >= 7 && fx.ticks <= 9 && fx.stainDmg5 > fx.stainDmg1 * 2 && fx.stainDmg1 > 0 && fx.noItem === 0, JSON.stringify(fx));
+    check(`items v0.3.4 [${mode}]: DRYBRUSH FLURRY: a kill gives +25% move speed per stack for 3 s (2 stacks: x1.5), then it ends`,
+      fx.fl0 === 1 && Math.abs(fx.fl1 - 1.5) < 1e-6 && fx.flT > 2.3 && fx.flT <= 3 && fx.fl2 === 1 && fx.flKills >= 1, JSON.stringify({ fl0: fx.fl0, fl1: fx.fl1, flT: fx.flT, fl2: fx.fl2 }));
+    check(`items v0.3.4 [${mode}]: MASTERSTROKE: with crits otherwise off, every 5th hit crits at 1 stack, every 3rd at 3 stacks, every 2nd at 4+ stacks; none without it`,
+      fx.m1 === 2 && fx.m3 === 3 && fx.m9 === 5 && fx.m0 === 0, JSON.stringify({ m1: fx.m1, m3: fx.m3, m9: fx.m9, m0: fx.m0 }));
+  }
+
+  // ---- pause inventory, toasts, icons, stacking text ----
+  const inv = await D(() => { const g = window.game, d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(false); g.sim(0.3); d.clearLoot();
+    const toasts = {}; for (const id of ['rigger_bristle', 'turpentine_flask', 'gesso_coat', 'madder_stain', 'drybrush_flurry', 'masterstroke']) { d.giveItem(id, 1); const t1 = document.getElementById('toast-title').textContent; d.giveItem(id, 1); toasts[id] = { t1, t2: document.getElementById('toast-title').textContent, sub: document.getElementById('toast-sub').textContent, icon: document.getElementById('toast-icon').getAttribute('src') }; }
+    g.pause(); g.sim(0.2); const inv = d.pauseInventory(); const cells = [...document.querySelectorAll('#inv-grid .inv-cell')].map((c) => ({ k: c.dataset.item, badge: c.querySelector('.n')?.textContent ?? null, src: c.querySelector('img')?.getAttribute('src') ?? null }));
+    const sel = {}; for (const k of ['rigger_bristle', 'masterstroke']) { document.getElementById(`inv-${k}`).focus(); sel[k] = { name: document.getElementById('inv-name').textContent, desc: document.getElementById('inv-desc').textContent }; }
+    g.resume(); d.clearLoot(); d.toTitle(); return { toasts, inv, cells, sel }; });
+  const ids = NEW_ITEMS;
+  const imgOk = await Promise.all(ids.map((id) => page.evaluate((src) => new Promise((r) => { const i = new Image(); i.onload = () => r(i.naturalWidth === 128 && i.naturalHeight === 128); i.onerror = () => r(false); i.src = src; }), inv.cells.find((c) => c.k === id)?.src ?? '')));
+  check('items v0.3.4: pickup toasts show name, stack count (xN), rarity + description and an icon; stacking text is right',
+    ids.every((id) => inv.toasts[id].t2.includes('x2') && !inv.toasts[id].t1.includes('x2') && /COMMON|UNCOMMON|LEGENDARY/.test(inv.toasts[id].sub) && /icons\/.+\.png/.test(inv.toasts[id].icon || '')) && /RIGGER BRISTLE/.test(inv.toasts.rigger_bristle.t1) && /MASTERSTROKE/.test(inv.toasts.masterstroke.t2), JSON.stringify(inv.toasts));
+  check('pause inventory v0.3.4: each new item is listed with its x2 badge, a 128 px icon, its description and the current total ("NOW: ...")',
+    ids.every((id) => { const r = inv.inv.find((q) => q.id === id); const c = inv.cells.find((q) => q.k === id); return r && r.count === 2 && /NOW: /.test(r.desc) && c && c.badge === 'x2'; }) && imgOk.every(Boolean)
+      && /\+10% attack speed/.test(inv.inv.find((q) => q.id === 'rigger_bristle').desc) && /every 4th hit/.test(inv.inv.find((q) => q.id === 'masterstroke').desc) && /RIGGER BRISTLE/.test(inv.sel.rigger_bristle.name) && /NOW: \+10%/.test(inv.sel.rigger_bristle.desc) && /every 4th hit/.test(inv.sel.masterstroke.desc), JSON.stringify({ imgOk, d: inv.inv.map((r) => [r.id, r.desc]) }));
+  // Save compatibility: a v0.3.3 save (no new upgrade keys) loads with zeros; items it does not know are ignored by the pool.
+  const legacy = await D(() => { localStorage.setItem('chromawake_islands_v1', JSON.stringify({ v: 1, seed: 1337, banked: 77, upgrades: { charge: 2, damage: 1 }, homeIndex: 0, homeTier: 0 })); const d = window.game.debug; d.toTitle(); d.loadIslands(); const lv = d.upgrades().levels; const out = { charge: lv.charge, damage: lv.damage, edge: lv.crimson_edge, gale: lv.gale_stride, n: Object.keys(lv).length }; d.resetIslands(); d.toTitle(); return out; });
+  check('save v0.3.4: an older save (no new upgrade keys) loads with the new upgrades at level 0 and keeps its levels', legacy.charge === 2 && legacy.damage === 1 && legacy.edge === 0 && legacy.gale === 0 && legacy.n === 15, JSON.stringify(legacy));
+
+  // ---- difficulty: the bigger shared pool must not make the Arena a pushover (v0.3.3 baseline: 16 bot runs, median 8, mean 9.4, best 20) ----
+  const BASE = [14, 8, 6, 6, 11, 8, 16, 6, 6, 5, 20, 14, 9, 3, 11, 5];
+  await D(() => window.game.debug.holdWave(false));
+  const simRuns = []; for (let seed = 1; seed <= 8; seed++) for (const prof of ['first', 'skilled']) simRuns.push(await D((a) => { window.game.debug.toTitle(); return window.game.debug.simBot(a[0], 40, 1500, false, a[1]); }, [prof, seed]));
+  await D(() => window.game.debug.toTitle());
+  const med = (a) => { const q = [...a].sort((x, y) => x - y); return q[Math.floor(q.length / 2)]; };
+  const W = simRuns.map((r) => r.wave); const meanW = W.reduce((a, b) => a + b, 0) / W.length; const meanB = BASE.reduce((a, b) => a + b, 0) / BASE.length;
+  fs.writeFileSync(`${OUT}/v034_difficulty_sim.json`, JSON.stringify({ baseline: BASE, runs: simRuns.map((r) => ({ profile: r.profile, seed: r.seed, wave: r.wave, hpLost: r.hpLost, maxCombo: r.maxCombo })), median: med(W), mean: meanW, baseMedian: med(BASE), baseMean: meanB }, null, 1));
+  check('difficulty v0.3.4: scripted-bot sim with the shared upgrade pool: median death wave stays near the v0.3.3 baseline (<= 12 vs 8; mean <= 1.4x baseline) and runs still end',
+    med(W) >= 4 && med(W) <= 12 && meanW <= meanB * 1.4 && simRuns.every((r) => r.wave >= 1 && r.wave < 40), JSON.stringify({ waves: W, median: med(W), mean: +meanW.toFixed(2), baseMedian: med(BASE), baseMean: +meanB.toFixed(2) }));
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();
