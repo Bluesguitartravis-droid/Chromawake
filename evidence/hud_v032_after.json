@@ -3,12 +3,12 @@
   "W": 720,
   "H": 720,
   "coveragePct": 3.6,
-  "bboxPct": 10.2,
+  "bboxPct": 9.8,
   "bbox": [
    16,
    16,
    704,
-   92
+   90
   ],
   "boxes": 28,
   "clipped": [],
@@ -44,12 +44,12 @@
   "W": 1280,
   "H": 720,
   "coveragePct": 2,
-  "bboxPct": 10.4,
+  "bboxPct": 10,
   "bbox": [
    16,
    16,
    1264,
-   92
+   90
   ],
   "boxes": 28,
   "clipped": [],
@@ -84,13 +84,13 @@
  "480x480": {
   "W": 480,
   "H": 480,
-  "coveragePct": 5.3,
-  "bboxPct": 12.3,
+  "coveragePct": 5.2,
+  "bboxPct": 11.9,
   "bbox": [
    11,
    11,
    469,
-   72
+   70
   ],
   "boxes": 28,
   "clipped": [],
