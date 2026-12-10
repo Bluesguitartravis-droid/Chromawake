@@ -1517,7 +1517,7 @@ if (!SKIP_PAD) {
     const atTelegraph = d.cueLog(0).map((x) => x.key); g.sim(3.5); const later = d.cueLog(0).map((x) => x.key); d.threatSet({}); d.holdWave(false); d.toTitle();
     return { q, atTelegraph, later, ducked: null }; });
   check('audio v0.3.1: colossus_stirs plays at the telegraph; boss_arrive plays only when the wandering colossus actually spawns',
-    colossusCue.atTelegraph.includes('cue:colossus_stirs') && !colossusCue.atTelegraph.includes('boss_arrive') && colossusCue.later.includes('boss_arrive'), JSON.stringify(colossusCue));
+    stirsOrder.atTelegraph.includes('cue:colossus_stirs') && !stirsOrder.atTelegraph.includes('boss_arrive') && stirsOrder.later.includes('boss_arrive'), JSON.stringify(stirsOrder));
 
   // Icons: every relic and buff has a painted icon; buff chips show no stack badge but a seconds readout + timer sweep.
   await D(() => { const g = window.game; const d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.clearLoot();
