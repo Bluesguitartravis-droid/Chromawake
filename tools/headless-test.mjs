@@ -1390,7 +1390,8 @@ if (!SKIP_PAD && !GFX_ONLY) {
   for (const [w, h] of [[1280, 720], [720, 720], [480, 480]]) {
     await page.setViewport({ width: w, height: h }); await sleep(700);
     await D(() => { window.game.debug.giveItem('gilt_rush'); }); await sleep(450); // fresh pickup toast on screen while measuring
-    hudRes[`${w}x${h}`] = await hudMeasure();
+    // (software GL can stall a frame right after a viewport resize: give the toast a few polls to appear)
+    for (let k = 0; k < 8; k++) { hudRes[`${w}x${h}`] = await hudMeasure(); if (hudRes[`${w}x${h}`].ids.includes('hud-toast')) break; if (k === 3) await D(() => { window.game.debug.giveItem('gilt_rush'); }); await sleep(250); }
     await page.screenshot({ path: `${OUT}/hud_after${w === 1280 ? '' : '_' + w}.png` });
     const m = hudRes[`${w}x${h}`];
     check(`HUD v0.3.2 ${w}x${h}: vitals, vibrance meter, buff chips and the pickup toast are all on screen with no overlap and no clipped / truncated text`,

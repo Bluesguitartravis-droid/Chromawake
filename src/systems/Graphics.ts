@@ -256,7 +256,11 @@ export class PainterlyPost {
           gl_FragColor = vec4(mix(p, s.rgb, crisp), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, s.rgb, inkW); // ink: raw value, same as the direct (no-post) path
+          // glows (toneMapped: false): sRGB-encode only, exactly like the direct path; ink: raw value, same as the direct path
+          vec3 g0 = clamp(s.rgb, 0.0, 1.0);
+          vec3 gS = mix(g0 * 12.92, 1.055 * pow(g0, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), g0));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, gS, clamp(crisp - inkW, 0.0, 1.0));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, s.rgb, inkW);
         }`,
       depthTest: false,
       depthWrite: false,

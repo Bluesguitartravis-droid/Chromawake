@@ -241,7 +241,10 @@ export class ModelLibrary {
         });
         toon.name = matName;
         markCrisp(toon, 'glow'); // blade / eye / core glows bypass the painterly grade / bloom
-        toon.fog = false; // v0.3.3: glows are not fogged, so the hero's vermilion reads the same at every vibrance tier
+        // v0.3.3: glows are neither fogged nor tone mapped (ACES washed the blade to pink as the light warmed), so the hero's
+        // vermilion and the eye / core glows read the same, fully saturated, at every vibrance tier.
+        toon.fog = false;
+        toon.toneMapped = false;
         obj.material = toon;
       } else {
         // v2 art keeps its palette in COLOR_0 (linear) with a white colour factor: pass vertex colours through and keep the
