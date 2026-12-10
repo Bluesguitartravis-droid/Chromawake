@@ -3385,13 +3385,23 @@ export class Game3D {
             heroFile: self.player.heroFile,
             capeSign: self.player.capeSign,
             button: document.getElementById('btn-painterly')?.textContent ?? null,
+            capeRotX: (() => {
+              const c = self.player.model.getObjectByName('Pivot_Cape');
+              return c ? +c.rotation.x.toFixed(3) : null;
+            })(),
+            heroShadowNdc: (() => {
+              const sc = sun.shadow.camera;
+              sc.updateMatrixWorld();
+              const v = new THREE.Vector3(self.player.x, self.player.y + 1, self.player.z).applyMatrix4(sc.matrixWorldInverse).applyMatrix4(sc.projectionMatrix);
+              return [+v.x.toFixed(3), +v.y.toFixed(3)];
+            })(),
           };
         },
         /** Exposure probe: hide additive particles and the blade / eye glows (they legitimately saturate) so bone pixels can be measured. */
         hideAdditive: (on: boolean) => {
           self.scene.traverse((o) => {
             const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-            if (m && !Array.isArray(m) && (m.blending === THREE.AdditiveBlending || (m.userData.crisp && !(o as THREE.Mesh).name.endsWith('_outline') && m.type !== 'ShaderMaterial' && m.type !== 'LineBasicMaterial'))) {
+            if (m && !Array.isArray(m) && (m.blending === THREE.AdditiveBlending || m.userData.crisp === 'glow')) {
               if (on) {
                 o.userData.addVis = o.visible;
                 o.visible = false;
@@ -3399,6 +3409,15 @@ export class Game3D {
             }
           });
         },
+        /** Bench only: force the sun shadow pass on / off until the next quality change. */
+        forceShadows: (on: boolean) => {
+          self.arena.sun.castShadow = on;
+        },
+        /** Tests: exaggerate / restore the painterly paper strength (default 0.05). */
+        setPaper: (v: number) => {
+          if (self.post) self.post.uniforms.paper.value = v;
+        },
+        treeFades: () => self.decor?.treeFades() ?? [],
         setPainterly: (on: boolean) => {
           if (self.painterlyPref !== on) self.togglePainterly();
         },

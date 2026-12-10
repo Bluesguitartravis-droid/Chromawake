@@ -113,15 +113,17 @@ export function fitSunShadow(sun: THREE.DirectionalLight, camera: THREE.Perspect
 
 // ------------------------------------------------------------------------------------------------- crisp mask
 /**
- * Ink outlines, the blade and the eye / core glows write alpha 0 into the scene target; the painterly composite keeps those
- * pixels exactly as rendered (no bloom, paper or grade) so 1-px ink and glows stay crisp. The canvas has no alpha channel,
+ * Ink outlines (alpha 0) and the blade / eye / core glows (alpha 0.5) mark themselves in the scene target's alpha; the painterly
+ * composite keeps those pixels exactly as the direct path renders them (no bloom, paper or grade) so 1-px ink and glows stay crisp. The canvas has no alpha channel,
  * so with the post pass off this is invisible.
  */
-export function markCrisp(mat: THREE.Material): void {
+export function markCrisp(mat: THREE.Material, kind: 'ink' | 'glow' = 'ink'): void {
   if (mat.userData.crisp) return;
-  mat.userData.crisp = true;
+  mat.userData.crisp = kind;
+  // ink -> alpha 0 (passed through raw, exactly as the direct path draws it); glow -> alpha 0.5 (tone mapped, never graded / bloomed)
+  const line = `  gl_FragColor.a = ${kind === 'ink' ? '0.0' : '0.5'};\n}\n`;
   if (mat instanceof THREE.ShaderMaterial) {
-    mat.fragmentShader = mat.fragmentShader.replace(/\}\s*$/, '  gl_FragColor.a = 0.0;\n}\n');
+    mat.fragmentShader = mat.fragmentShader.replace(/\}\s*$/, line);
     mat.needsUpdate = true;
     return;
   }
@@ -129,9 +131,9 @@ export function markCrisp(mat: THREE.Material): void {
   const baseKey = mat.customProgramCacheKey();
   mat.onBeforeCompile = function (this: THREE.Material, sh, r) {
     prev.call(this, sh, r);
-    sh.fragmentShader = sh.fragmentShader.replace(/\}\s*$/, '  gl_FragColor.a = 0.0;\n}\n');
+    sh.fragmentShader = sh.fragmentShader.replace(/\}\s*$/, line);
   };
-  mat.customProgramCacheKey = () => `${baseKey}|crisp`;
+  mat.customProgramCacheKey = () => `${baseKey}|crisp_${kind}`;
   mat.needsUpdate = true;
 }
 
@@ -149,6 +151,43 @@ void cwDitherFade(float fade) { if (fade > 0.001 && cwBayer4(gl_FragCoord.xy) < 
 `;
 
 // ------------------------------------------------------------------------------------------------- painterly post
+/** Tiling 128x128 paper: fine fibre grain + soft blotches + diagonal brush streaks, all periodic so the tile is seamless. */
+function makePaperTexture(): THREE.DataTexture {
+  const N = 128;
+  const data = new Uint8Array(N * N * 4);
+  const hash = (x: number, y: number) => {
+    const s = Math.sin(((x % N) + N) % N * 127.1 + (((y % N) + N) % N) * 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  const vnoise = (x: number, y: number, period: number) => {
+    const sc = N / period;
+    const fx = x / sc, fy = y / sc;
+    const ix = Math.floor(fx), iy = Math.floor(fy);
+    let tx = fx - ix, ty = fy - iy;
+    tx = tx * tx * (3 - 2 * tx);
+    ty = ty * ty * (3 - 2 * ty);
+    const h = (a: number, b: number) => hash(((a % period) + period) % period * 7, ((b % period) + period) % period * 13);
+    const a = h(ix, iy) + (h(ix + 1, iy) - h(ix, iy)) * tx;
+    const b = h(ix, iy + 1) + (h(ix + 1, iy + 1) - h(ix, iy + 1)) * tx;
+    return a + (b - a) * ty;
+  };
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const grain = vnoise(x, y, 64) * 0.5 + vnoise(x, y, 8) * 0.5;
+      const brush = vnoise((x + y) % N, ((x - y) * 0.125 + N * 4) % N, 16);
+      const v = Math.round(Math.min(1, grain * 0.6 + brush * 0.4) * 255);
+      const i = (y * N + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = v;
+      data[i + 3] = 255;
+    }
+  const t = new THREE.DataTexture(data, N, N);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
 const QUAD_VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
 /**
@@ -181,7 +220,7 @@ export class PainterlyPost {
       // 13 taps over a ~6 px (full-res) radius: bright-pass weighted by the crisp mask (alpha), so ink / blade / eyes never bleed.
       fragmentShader: /* glsl */ `uniform sampler2D tScene; uniform vec2 uTexel; uniform float uThreshold; varying vec2 vUv;
         vec3 tap(vec2 o){ vec4 s = texture2D(tScene, vUv + o * uTexel); float l = dot(s.rgb, vec3(0.2126,0.7152,0.0722));
-          float k = smoothstep(uThreshold, uThreshold + 0.6, l); return s.rgb * k * clamp(s.a, 0.0, 1.0); }
+          float k = smoothstep(uThreshold, uThreshold + 0.6, l); return s.rgb * k * smoothstep(0.6, 0.9, s.a); }
         void main(){
           vec3 c = tap(vec2(0.0)) * 0.16;
           c += (tap(vec2( 1.5, 0.0)) + tap(vec2(-1.5, 0.0)) + tap(vec2(0.0, 1.5)) + tap(vec2(0.0,-1.5))) * 0.12;
@@ -196,30 +235,28 @@ export class PainterlyPost {
       uniforms: {
         tScene: { value: this.sceneRT.texture },
         tBloom: { value: this.bloomRT.texture },
+        tPaper: { value: makePaperTexture() },
         uBloom: this.uniforms.bloom,
         uPaper: this.uniforms.paper,
         uSat: this.uniforms.sat,
       },
       vertexShader: QUAD_VS,
-      fragmentShader: /* glsl */ `uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uBloom; uniform float uPaper; uniform float uSat; varying vec2 vUv;
-        float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-        float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(h21(i), h21(i + vec2(1,0)), f.x), mix(h21(i + vec2(0,1)), h21(i + vec2(1,1)), f.x), f.y); }
+      fragmentShader: /* glsl */ `uniform sampler2D tScene; uniform sampler2D tBloom; uniform sampler2D tPaper; uniform float uBloom; uniform float uPaper; uniform float uSat; varying vec2 vUv;
         void main(){
           vec4 s = texture2D(tScene, vUv);
-          float crisp = 1.0 - clamp(s.a, 0.0, 1.0);
+          float a = clamp(s.a, 0.0, 1.0);
+          float inkW = 1.0 - smoothstep(0.1, 0.4, a);   // ink outlines (alpha 0)
+          float crisp = 1.0 - smoothstep(0.6, 0.9, a);  // ink + blade / eye / core glows (alpha 0.5)
           vec3 p = s.rgb + texture2D(tBloom, vUv).rgb * uBloom;
           float L = dot(p, vec3(0.2126, 0.7152, 0.0722));
           p = max(mix(vec3(L), p, uSat), vec3(0.0));
-          // paper: fine fibre grain + coarse blotches + diagonal brush streaks (screen space, static). Darken-only.
-          vec2 fc = gl_FragCoord.xy;
-          float grain = vnoise(fc * 0.55) * 0.5 + vnoise(fc * 0.09) * 0.5;
-          float brush = vnoise(vec2(fc.x + fc.y, (fc.x - fc.y) * 0.08) * 0.11);
-          float paper = grain * 0.6 + brush * 0.4;
+          // paper: a 128 px tiling grain / blotch / diagonal-brush texture baked at start-up (one fetch). Darken-only.
+          float paper = texture2D(tPaper, gl_FragCoord.xy / 128.0).r;
           p *= 1.0 - uPaper * paper;
           gl_FragColor = vec4(mix(p, s.rgb, crisp), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, s.rgb, inkW); // ink: raw value, same as the direct (no-post) path
         }`,
       depthTest: false,
       depthWrite: false,

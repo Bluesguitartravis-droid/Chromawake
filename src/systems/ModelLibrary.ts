@@ -240,7 +240,7 @@ export class ModelLibrary {
           gradientMap: this.textures.toonGradient,
         });
         toon.name = matName;
-        markCrisp(toon); // blade / eye / core glows bypass the painterly pass
+        markCrisp(toon, 'glow'); // blade / eye / core glows bypass the painterly grade / bloom
         obj.material = toon;
       } else {
         // v2 art keeps its palette in COLOR_0 (linear) with a white colour factor: pass vertex colours through and keep the
@@ -294,8 +294,9 @@ export class ModelLibrary {
           const vc = obj.material.userData?.vibClass as GradeClass | undefined;
           if (vc) applyVibrance(clonedMat, vc);
           if (obj.material.userData?.crisp) {
+            const kind = obj.material.userData.crisp as 'ink' | 'glow';
             clonedMat.userData.crisp = false;
-            markCrisp(clonedMat);
+            markCrisp(clonedMat, kind);
           }
           obj.material = clonedMat;
         }

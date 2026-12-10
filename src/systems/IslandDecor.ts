@@ -1178,6 +1178,29 @@ export class IslandDecor {
     im.instanceMatrix.needsUpdate = true;
   }
 
+  /** CPU mirror of the tree occlusion fade weight (vOcc in the tree shader) for every live tree: debug / tests. */
+  public treeFades(): { x: number; z: number; fade: number }[] {
+    const im = this.meshes.get('tree')!;
+    const hero = this.growU.uClear.value[0];
+    const out: { x: number; z: number; fade: number }[] = [];
+    const ss = (a: number, b: number, x: number) => {
+      const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    for (let i = 0; i < im.count; i++) {
+      im.getMatrixAt(i, this.m);
+      const x = this.m.elements[12];
+      const z = this.m.elements[14];
+      const rx = x - hero.x;
+      const rz = z - hero.y;
+      const along = (rx + rz) * Math.SQRT1_2;
+      const lat = Math.abs(rx - rz) * Math.SQRT1_2;
+      const fade = hero.z > 0 ? ss(-0.9, 0.3, along) * (1 - ss(6, 8, along)) * (1 - ss(1.7, 2.7, lat)) : 0;
+      out.push({ x: +x.toFixed(2), z: +z.toFixed(2), fade: +fade.toFixed(3) });
+    }
+    return out;
+  }
+
   public stats(): Record<string, unknown> {
     const counts: Record<string, number> = {};
     let draws = 0;

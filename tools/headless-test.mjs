@@ -13,6 +13,7 @@ const SKIP_PAD = process.argv.includes('--no-pad');
 const ROOM_ONLY = process.argv.includes('--room-only');
 const LIFE_ONLY = process.argv.includes('--life-only'); // dev: run only the v0.2.6 island-life + v0.2.7 vibrance checks
 const V030_ONLY = process.argv.includes('--v030-only'); // dev: run only the v0.3.0 checks
+const GFX_ONLY = process.argv.includes('--gfx-only'); // dev: run only the v0.3.3 graphics checks
 const ISLANDS_ONLY = process.argv.includes('--islands-only') || LIFE_ONLY; // dev: run only the ISLANDS checks // dev: skip the arena section, run only the test-room checks
 fs.mkdirSync(OUT, { recursive: true });
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.json': 'application/json', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
@@ -30,6 +31,9 @@ const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '
 const page = await browser.newPage(); await page.setViewport({ width: 1280, height: 720 });
 const errors = []; const origins = new Set();
 page.on('pageerror', (e) => errors.push(e.message)); page.on('request', (r) => origins.add(new URL(r.url()).origin));
+// v0.3.3: the painterly post pass roughly doubles a software-GL frame (it is a GPU fill cost: one half-res + one full-res
+// pass), which starves the real-time pad presses below. The gameplay suite runs with it off; the graphics section turns it on.
+await page.evaluateOnNewDocument(() => { try { if (!sessionStorage.getItem('cw_gfx_keep')) localStorage.setItem('chromawake.painterly', 'off'); } catch { /* ignore */ } });
 if (!SKIP_PAD) await page.evaluateOnNewDocument(() => {
   // Fake standard-mapping pad with a recording rumble actuator.
   window.__rumble = []; window.__exit = 0; window.NativeApp = { exit() { window.__exit++; } };
@@ -49,7 +53,7 @@ if (SKIP_PAD) {
   await page.click('#btn-start'); await sleep(3000);
   await page.keyboard.down('ArrowRight'); await sleep(1500); await page.keyboard.up('ArrowRight'); await sleep(5000);
   await page.screenshot({ path: `${OUT}/play.png` });
-} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY) {
+} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY) {
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const st = () => page.evaluate(() => window.game.state);
   // Android Back on the title: first press only toasts, second within 2 s exits via the wrapper bridge.
@@ -264,7 +268,7 @@ if (SKIP_PAD) {
   check('pad A picks boon and resumes play', (await st()).screen === 'playing', (await st()).screen);
 }
 
-if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY) {
+if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY) {
   // ---- Platforming test room ----
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const R = () => page.evaluate(() => window.game.debug.room());
@@ -418,7 +422,7 @@ if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY) {
   const arenaBack = await page.evaluate(() => { const r = window.game.debug.room(); return { s: window.game.state.screen, m: r.mode, y: r.y, g: r.groundY }; });
   check('room: arena game still starts normally after the test room', arenaBack.s === 'playing' && arenaBack.m === 'arena' && arenaBack.g === 0, JSON.stringify(arenaBack));
 }
-if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY) {
+if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY) {
   // ---- ISLANDS mode ----
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const IS = () => page.evaluate(() => window.game.debug.getIslandState());
@@ -607,7 +611,7 @@ if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY) {
   // v0.2.6: live (real-time, enemies mid-attack) budgets raised by the 15-draw decoration allowance; the deterministic per-location budget is the 'life: draw budgets' check.
   check('islands: draw calls within budget (home/boss <= 105, 3-enemy island <= 145, 6-enemy island <= 205 live; arena ~300)', rHome.calls <= 105 && rBoss.calls <= 105 && rIsland.calls <= 145 && rDense.calls <= 205, JSON.stringify({ rHome, rIsland, rBoss, rDense, nDense }));
 }
-if (!SKIP_PAD && !V030_ONLY) {
+if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY) {
   // ---- v0.2.6: larger islands, exploration, life, audio pack ----
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.setDecorQuality('high'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ' })); });
@@ -1180,7 +1184,7 @@ if (!SKIP_PAD && !V030_ONLY) {
   await aux.close();
 }
 // ---- v0.3.0: pause/quit, carried-XP vibrance, 10 upgrades, chests + loot, missile, crit, shockwave, reachability, HUD, updater ----
-if (!SKIP_PAD) {
+if (!SKIP_PAD && !GFX_ONLY) {
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   // software GL frames can exceed 150 ms: hold each button long enough to be seen by at least two polls
   const press = async (i, ms = 800) => { await D((i) => window.__btn(i, true), i); await sleep(ms); await D((i) => window.__btn(i, false), i); await sleep(200); };
@@ -1653,6 +1657,64 @@ if (!SKIP_PAD) {
   check('icons v0.3.1: HUD buff chips carry no stack badge; they show the remaining seconds and a timer sweep; the pause list shows time left',
     hudBuffs.length === 2 && hudBuffs.every((c) => c.buff && !c.badge && /^\d+$/.test(c.secs ?? '') && /deg$/.test(c.sweep ?? '')) && pbuffs.every((b) => /^\d+s$/.test(b.t)), JSON.stringify({ hudBuffs, pbuffs }));
   await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
+}
+if (!SKIP_PAD) {
+  // ---------------------------------------------------------------------------------------------- v0.3.3 graphics pass
+  const D = (fn, ...a) => page.evaluate(fn, ...a);
+  await D(() => { const d = window.game.debug; d.toTitle(); d.setDecorQuality('high'); d.freeze(true); });
+  // Post-process toggle: off by default in this suite (see top), on via the pause-menu button; persists; costs exactly +2 draws.
+  const pOff = await D(() => { const g = window.game, d = g.debug; d.loadIslands(); d.resetIslands(); d.islandSpawns(true); d.teleportIsland(4); d.setHp(9); g.sim(1); g.sim(1 / 60); return { gfx: d.gfx(), calls: d.render().calls }; });
+  await D(() => document.getElementById('btn-painterly').click());
+  const pOn = await D(() => { const g = window.game, d = g.debug; g.sim(1 / 60); return { gfx: d.gfx(), calls: d.render().calls, saved: localStorage.getItem('chromawake.painterly') }; });
+  check('gfx: painterly post toggles from the pause menu (off -> on), persists, renders at half res for the bloom pass and adds exactly 2 draws (bloom + composite)',
+    !pOff.gfx.painterly && pOff.gfx.button === 'PAINTERLY: OFF' && pOn.gfx.painterly && pOn.gfx.button === 'PAINTERLY: ON' && pOn.saved === 'on'
+      && pOn.gfx.post && pOn.gfx.post.halfW === Math.round(pOn.gfx.post.w / 2) && pOn.gfx.post.halfH === Math.round(pOn.gfx.post.h / 2) && pOn.calls === pOff.calls + 2, JSON.stringify({ pOff, pOn }));
+  // Crisp mask: with an exaggerated paper strength the post visibly changes the frame, yet ink outline pixels stay identical.
+  const crisp = await D(() => {
+    const g = window.game, d = g.debug; const cv = document.querySelector('canvas'); const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height; const x2 = c2.getContext('2d', { willReadFrequently: true });
+    const grab = () => { g.sim(1 / 60); x2.drawImage(cv, 0, 0); return x2.getImageData(0, 0, c2.width, c2.height).data; };
+    d.setPainterly(false); const a = grab(); d.setPainterly(true); d.setPaper(0.6); const b = grab(); d.setPaper(0.05);
+    let ink = 0, inkSame = 0, other = 0, otherChanged = 0;
+    for (let i = 0; i < a.length; i += 4 * 7) {
+      const isInk = Math.max(a[i], a[i + 1], a[i + 2]) <= 10; // ink #1C1A17 is written raw (linear) = near black on screen
+      const diff = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+      if (isInk) { ink++; if (diff <= 4) inkSame++; } else if (a[i] + a[i + 1] + a[i + 2] > 240) { other++; if (diff > 6) otherChanged++; }
+    }
+    return { ink, inkSame: +(inkSame / Math.max(1, ink)).toFixed(3), other, otherChanged: +(otherChanged / Math.max(1, other)).toFixed(3) };
+  });
+  check('gfx: painterly pass leaves the 1-px ink outlines untouched (crisp mask) while it does change the painted surfaces', crisp.ink > 200 && crisp.inkSame >= 0.9 && crisp.otherChanged >= 0.5, JSON.stringify(crisp));
+  // Shadow caster set: only hero / enemies / bosses / chests cast; the sun's map is 1024 and fitted around the hero.
+  const casters = await D(() => { const g = window.game, d = g.debug; g.sim(1 / 60); return { isl: d.shadowCasters(), gfx: d.gfx() }; });
+  const boss = await D(() => { const g = window.game, d = g.debug; d.teleportIsland(10); d.setHp(9); g.sim(1); g.sim(1 / 60); const r = d.shadowCasters(); d.islandSpawns(false); return r; });
+  const arenaC = await D(() => { const g = window.game, d = g.debug; d.toTitle(); g.startGame(); g.sim(0.5); d.holdWave(true); d.beginWaveAt(6); g.sim(4); d.setHp(9); g.sim(1 / 60); const r = { c: d.shadowCasters(), gfx: d.gfx() }; d.toTitle(); return r; });
+  const allowed = (r) => Object.keys(r.roles).every((k) => ['hero', 'enemy', 'boss', 'chest'].includes(k)) && r.stray.length === 0;
+  check('gfx: shadow casters are exactly hero / enemies / bosses / chests (island kit, props, shrine, pillars, crates, curb only receive)',
+    allowed(casters.isl) && allowed(boss) && allowed(arenaC.c) && casters.isl.roles.hero > 0 && casters.isl.roles.enemy > 0 && casters.isl.roles.chest > 0 && boss.roles.boss > 0 && arenaC.c.roles.enemy > 0 && casters.isl.lightCasts && arenaC.c.lightCasts,
+    JSON.stringify({ isl: casters.isl, boss, arena: arenaC.c }));
+  const inFr = (g) => Math.abs(g.heroShadowNdc[0]) < 0.9 && Math.abs(g.heroShadowNdc[1]) < 0.9;
+  check('gfx: high uses a 1024 shadow map with a tight frustum (<= 36 m) that follows the hero (hero inside it on islands and in the arena)',
+    casters.gfx.shadowMap === 1024 && casters.gfx.shadowFrustum.w <= 36 && casters.gfx.shadowFrustum.h <= 36 && inFr(casters.gfx) && inFr(arenaC.gfx), JSON.stringify({ isl: casters.gfx, arena: arenaC.gfx }));
+  // Quality-tier gating: low / off get no post pass, no shadow-map pass, the single-scroll sea, and never more draws than high.
+  const tiers = await D(() => { const g = window.game, d = g.debug; g.startGame(); g.sim(0.5); d.holdWave(true); d.clearEnemies(); d.spawnEnemy('ash_porter', 3, 0); d.spawnEnemy('rope_wight', -3, 2); g.sim(0.5); const out = {};
+    for (const q of ['high', 'low', 'off']) { d.setDecorQuality(q); g.sim(1 / 60); g.sim(1 / 60); out[q] = { ...d.gfx(), calls: d.render().calls, casters: d.shadowCasters().lightCasts }; }
+    d.setDecorQuality('high'); d.toTitle(); return out; });
+  check('gfx: quality gating - high: post + shadows + animated sea; low / off: none of them (blob discs only) and fewer draws than high',
+    tiers.high.painterly && tiers.high.shadows && tiers.high.waterHigh && ['low', 'off'].every((q) => !tiers[q].painterly && !tiers[q].post && !tiers[q].shadows && !tiers[q].casters && !tiers[q].waterHigh && tiers[q].calls < tiers.high.calls && tiers[q].button === 'PAINTERLY: ON (HIGH ONLY)'),
+    JSON.stringify(Object.fromEntries(Object.entries(tiers).map(([k, v]) => [k, { calls: v.calls, painterly: v.painterly, shadows: v.shadows, water: v.waterHigh, btn: v.button }]))));
+  // Tree fade: a tree between the camera (+x +z) and the hero fades (shared Bayer dither); one behind the hero does not.
+  const trees = await D(() => { const g = window.game, d = g.debug; d.loadIslands(); d.resetIslands(); d.islandSpawns(false); d.teleportIsland(3); d.setComboTier(35); g.sim(2);
+    const t0 = d.treeFades(); if (!t0.length) return { n: 0 };
+    const t = t0[0]; const p0 = d.getIslandState ? null : null;
+    d.teleportPlayer(t.x - 2.1, t.z - 2.1); g.sim(0.3); const front = d.treeFades().find((q) => q.x === t.x && q.z === t.z);
+    d.teleportPlayer(t.x + 2.5, t.z + 2.5); g.sim(0.3); const behind = d.treeFades().find((q) => q.x === t.x && q.z === t.z);
+    return { n: t0.length, front: front?.fade, behind: behind?.fade }; });
+  check('gfx: tree fade - a tree between the camera and the hero fades (weight ~1), a tree behind the hero stays solid (0)', trees.n > 0 && trees.front > 0.9 && trees.behind === 0, JSON.stringify(trees));
+  // Hero model: Tim's huekeeper_v2 (3 materials, Blade + Eye hooks) with the cape swing sign flipped.
+  const hero = await D(() => { const g = window.game, d = g.debug; g.sim(0.2); return { gfx: d.gfx(), probe: d.heroProbe() }; });
+  check('gfx: hero is huekeeper_v2 (palette + Blade + Eye materials, glows ungraded) and its cape swings with the flipped sign',
+    hero.gfx.heroFile === 'assets/models/huekeeper_v2.glb' && hero.gfx.capeSign === 1 && hero.gfx.capeRotX > 0 && hero.probe.some((m) => /Blade/.test(m.name)) && hero.probe.some((m) => /Eye/.test(m.name)) && hero.probe.every((m) => !m.graded),
+    JSON.stringify({ file: hero.gfx.heroFile, cape: hero.gfx.capeRotX, mats: hero.probe.map((m) => m.name) }));
+  await D(() => { const d = window.game.debug; d.setPainterly(false); d.freeze(false); d.resetIslands(); d.toTitle(); });
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();
