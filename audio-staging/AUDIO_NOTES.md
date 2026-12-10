@@ -247,3 +247,78 @@ Energy added to boss_defeat by the sum (mix minus boss_defeat alone): 0.00 dB in
 
 **Concerns.** The pickup (0-0.35 s) sits about 10-12 dB under boss_defeat's transient, so it reads as a lead-in rather than a hit; the bloom from ~0.4 s carries the moment. Stereo width is moderate (L/R correlation 0.69; mono fold-down loses 0.8 dB). Levels are measured, not ear-attested on the Odin speaker.
 <!-- MASTERPIECE-END -->
+
+<!-- LOOT-BEGIN (build_loot_audio.py writes this section) -->
+
+# v0.3.0 LOOT / ELITE / MISSILE / COLOSSUS pack (Ogg Vorbis q5, 44.1 kHz)
+
+Source: `audio-staging/loot/*.ogg`, built by `build_loot_audio.py` (original numpy synthesis, same helper library and A major pentatonic palette as the
+ISLANDS pack and masterpiece; no samples). Not copied into `assets/` (staging only). 16 files, 221 KB total.
+All files: mono unless marked `st`; onset <= 0.35 ms (first sample >= 0.001), 1 ms fade-in, cosine tail fade, decoded peak at or below the file's target
+(never above -1.4 dBFS; soft cues lower). "Output mean" = file mean + 20log10(gain) + 20log10(0.62 sfxGain), compare slash staged at 0.9 = -19.3 dB and
+the replaced cues (upgrade_buy 0.8 = -25.4, chest_open 0.85 = -21.8, crate_break 0.8 = -24.8, boss_arrive 0.9 = -22.5, shield_up 0.55 = -24.1).
+
+| file | duration | mean / max dB | suggested play() gain | output mean dB | trigger / replaces | detune guidance |
+|---|---|---|---|---|---|---|
+| `chest_open_common` | 0.45 s | -18.7 / -2.7 | **0.65** | -26.6 | openLootChest(): small/secret chest, rarity common; replaces playCue('chest_open'); play with pickup_banner at the same moment | +/-60 cents random; large chest -200 |
+| `chest_open_uncommon` | 1.15 s | -15.1 / -2.1 | **0.60** | -23.7 | openLootChest(), rarity uncommon | +/-40 cents random |
+| `chest_open_legendary` | 2.20 s st | -16.0 / -1.4 | **1.00** | -20.2 | openLootChest(), rarity legendary (large chest / secret chest); duck bgm+ambience ~2.5 s (soundManager.duck) | none |
+| `chest_free_open` | 0.38 s | -25.9 / -3.7 | **0.75** | -32.6 | openLootChest(): kind 'free' (paper sketch box, 0 XP); replaces chest_open +300c | +/-80 cents random |
+| `crate_break` | 0.29 s | -18.7 / -1.5 | **0.85** | -24.3 | breakable crate destroyed (replaces islands/crate_break.wav; same playCue('crate_break')) | +/-150 cents random |
+| `relic_pickup_common` | 0.60 s | -16.9 / -4.1 | **0.60** | -25.5 | giveLoot(): item rarity common (replaces upgrade_buy +150c) | +/-60 cents random |
+| `relic_pickup_uncommon` | 0.95 s | -17.0 / -3.4 | **0.65** | -24.9 | giveLoot(): item rarity uncommon (replaces upgrade_buy +450c) | +/-40 cents random |
+| `relic_pickup_legendary` | 1.70 s | -16.0 / -1.5 | **0.90** | -21.1 | giveLoot(): item rarity legendary (replaces upgrade_buy +900c + shrine_bank +700c); also boss drops | none |
+| `pickup_banner` | 0.49 s | -22.0 / -6.6 | **0.60** | -30.6 | hud.showBanner for an item/buff pickup (giveLoot banner=true); plays with chest_open_* / relic_pickup_* but quieter | none |
+| `crit_hit` | 0.24 s | -18.2 / -1.6 | **0.50** | -28.4 | onHit with crit=true, at the same instant as the normal hit/slash layer (replaces hit +520c and slash 0.5 +900c) | +/-60 cents random, +0 default; stay within +/-200 (pentatonic) |
+| `missile_launch` | 0.15 s | -17.5 / -6.1 | **0.40** | -29.6 | launchMissile() success (WAYWARD COMET / PRISM SHARD); fires often, replaces dash 0.38 +700..900c + shield_up 0.25 +1200c | +/-200 cents random (pure glide, pentatonic-safe); also scale gain 0.8..1.0 random |
+| `missile_impact` | 0.15 s | -22.4 / -5.2 | **0.60** | -31.0 | missiles.update hit callback (paint_splash 0.7 +400c today); fires often | +/-200 cents random; gain jitter 0.8..1.0 |
+| `ring_dodge` | 0.30 s | -16.8 / -3.3 | **0.70** | -24.1 | enemy.onRingDodged ('OVER!'), together with the +2 combo; replaces dash 0.35 +900c | +0; optionally +200 per consecutive dodge (cap +400) |
+| `colossus_stirs` | 2.80 s st | -16.7 / -3.1 | **0.75** | -23.4 | colossusStirs(): ~0.9 s before the 'A COLOSSUS STIRS' banner and a few seconds before the wandering boss spawns; replaces telegraph -700c + boss_arrive; keep soundManager.duck(2.8) | none |
+| `elite_spawn` | 1.15 s | -19.9 / -2.2 | **0.90** | -25.0 | makeEliteEnemy() (GILDED ring appears; several per wave possible); replaces shield_up 0.55 -500c | +/-100 cents random |
+| `update_available` | 0.78 s | -19.5 / -6.1 | **0.60** | -28.1 | Updater: check result 'newer' on the title screen (UpdateUi shows the notice); once per launch | none |
+
+## Which cue plays when (stacking, so nothing doubles)
+- **Chest open**: `chest_open_<rarity>` + `pickup_banner` (+0.15 s later is fine). Rarity = the rolled item's rarity (`it.rarity`), kind `free` -> `chest_free_open`.
+  Do NOT also play `relic_pickup_*` from the chest path (the chest cue already carries the reveal). Legendary chest: `soundManager.duck(2.5)`.
+- **Item from a drop** (boss / elite `threatDrop`, crate buff roll, debug `giveItem`): `relic_pickup_<rarity>` + `pickup_banner`. A milestone boss defers its banner
+  by 5.4 s: play the relic sting with the deferred banner, not with `boss_defeat`.
+- **Buffs** (`bf` branch of `giveLoot`): keep `shield_up` 0.7 +300c; no new cue.
+- `crit_hit` on top of the normal `hit` at gain 0.88 (UNpitched; drop the pitched `hit` 0.95 +520c and the `slash` 0.5 +900c layer).
+
+## crit_hit test (layers over strike at the same instant)
+Which slash does the build use? `assets/audio/slash.wav` is still the **Pillowfort placeholder** (md5 a3f959f0..., bright, 700 Hz-8 kHz noise) and `hit.wav` likewise;
+`audio-staging/slash.wav` / `hit.wav` (my staged replacements, md5 0e1c4748... / 6a8a76b4...) are low-heavy (energy < 700 Hz). `crit_hit` is carved to work over both:
+high-passed at 1.1 kHz (no sub: everything below 700 Hz is >= 52 dB under its 1-2 kHz band), a 3-10 kHz crack plus A6 / C#7 / E7 inharmonic glass rings and a B7 tail, 240 ms.
+Energy added to the reference by summing crit_hit at gain 0.5 (dB, per band; 0 = no masking of what was already there):
+
+| reference (at play volume) | <120 | 120-300 | 300-700 | 700-1k | 1k-2k | 2k-4k | 4k-8k | >8k |
+|---|---|---|---|---|---|---|---|---|
+| slash staged x0.9 | -0.0 | +0.0 | +0.0 | +0.0 | +11.8 | +13.7 | +8.1 | +6.3 |
+| hit staged x0.88 | -0.0 | -0.0 | -0.0 | +0.0 | +15.1 | +17.0 | +12.5 | +10.0 |
+| slash Pillowfort (build today) x0.9 | -0.5 | -0.0 | +0.0 | -0.0 | +1.8 | +1.2 | +0.5 | +2.3 |
+| hit Pillowfort (build today) x0.88 | -0.0 | -0.0 | -0.0 | -0.1 | +4.1 | +5.8 | +2.0 | +6.4 |
+
+- Against the staged slash/hit the crit adds +0.0 dB in every band below 1 kHz (slash's body is untouched) and sits +12 to +17 dB above them in 1-8 kHz: it reads as a separate bright "ting" on top.
+- Against the Pillowfort slash/hit (still bright, build today) the crit is only +1 to +6 dB in 1-8 kHz: it still reads as a tonal ring (pitched partials) but is less dominant. If those placeholders stay, raise crit_hit to **0.7-0.8**; with the staged pair keep **0.5**.
+- Clip check (sum, then x0.62 sfxGain, the WebAudio bus order): slash 0.9 + crit 0.5 peaks at -3.6 dBFS post-bus (staged) / -6.2 (Pillowfort); hit 0.88 + crit -4.2 / -5.7.
+  Realistic impact (slash swing 60 ms earlier + hit + paint_splash 0.72 + crit): staged -2.9 dBFS with crit vs -2.9 without; build -2.0 vs -2.2. No clip.
+  Gain sweep (worst post-bus peak vs slash or hit alone): 0.3: -4.9, 0.4: -4.2, 0.5: -3.6, 0.6: -3.0, 0.8: -1.8, 1.0: -0.8 dBFS: even 1.0 does not clip.
+- Caveat for the lead: the staged `hit` + `slash` + `paint_splash` stack with ALL THREE peaks at the same sample already reaches +0.7 dBFS post-bus without any crit (+1.0 with). In-game they are offset (the swing starts before contact), so this is a worst case only; if it ever clips, trim `paint_splash` to 0.6 rather than crit_hit.
+
+## missile test (10 launches/s + 10 impacts/s for 6 s, random detune +/-200 cents, gain jitter 0.8-1.0)
+Gains launch 0.4, impact 0.6: mix peak -7.4 dBFS (-11.5 after the 0.62 bus), mean -22.3 dB (-26.5 at the output, about the bgm level of -26),
+crest 14.9 dB, spectral centroid 1445 Hz, > 5 kHz share -21 dB, < 300 Hz share -42 dB (no low end), short-term (100 ms) loudness range 2.5 dB (no pumping),
+about 3.0 voices sounding at once. Stacked with 4 slash + 4 hit per second: peak -4.0 dBFS post-bus. No clipping, no harsh band (pure pentatonic-safe glides, soft 3 ms attack, 6.5 / 7.5 kHz low-pass). The cap in code is 16 live missiles; at the sustained worst case
+you will not need a voice limit, but a 40 ms minimum gap between `missile_launch` plays keeps a simultaneous multi-kill burst from stacking into one loud blip.
+
+## Integration notes
+- **Loading (concern)**: `ISLAND_OGG_ONESHOT_KEYS` loads only with the ISLANDS pack (`loadIslandPack`, called from `startIslands`). Loot, crits, missiles, elites and colossi also exist in ARENA mode, which never calls it.
+  Register these 16 as `assets/registry.json` `sfx` cues (`{"file": "assets/audio/<name>.ogg", "fallback": "...", "volume": <gain>}`): `loadCueFiles()` fetches them in every mode, then use `playCue(name, 1, detune)`. (The registry `volume` is the gain column above.) Give each a `fallback` of the cue it replaces (hit / shield_up / dash / paint_splash / chest_open / upgrade_buy).
+- **Ducking**: `soundManager.duck()` bgm + ambience for `chest_open_legendary` (2.5 s), `relic_pickup_legendary` (1.8 s), `colossus_stirs` (2.8 s, as today). No duck for crit, missiles, ring_dodge, common/uncommon loot, elite_spawn (several per wave) or `update_available`.
+- **colossus_stirs**: ~2.8 s build (low drone on Eb / A / Bb, accelerating heartbeat, distant toll at the top). Everything is above 120 Hz (< 120 Hz share about -47 dB; most of the energy is 150-400 Hz with harmonics to 1.7 kHz so a phone/Odin speaker still shows it).
+  Play it at the moment the boss is committed (the `colossusStirs()` call) and let `boss_arrive` fire when the colossus actually spawns a few seconds later: the stirs ends on a hanging A4 toll and is meant to lead into it.
+- **elite_spawn** may fire several times per wave: throttle to one per 300 ms so a group-spawn does not stack.
+- **Detune**: everything is tuned to A major pentatonic; random detune beyond +/-200 cents on the tonal cues (chests, relics, ring_dodge, update chime) turns the intervals sour, so keep it small as in the table. `ring_dodge` may step +200 cents per consecutive dodge (cap +400) as a free combo rising-cue.
+- Files not to confuse: these supersede `islands/4_exploration/chest_open.wav`, `crate_break.wav` (the old ones stay for the fallback) and are distinct from `xp_pickup` (relics use a music-box timbre in a lower register (A4-E6 vs xp's A5/E6 pluck + glass)).
+
+<!-- LOOT-END -->
