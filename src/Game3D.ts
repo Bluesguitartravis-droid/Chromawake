@@ -3387,6 +3387,18 @@ export class Game3D {
             button: document.getElementById('btn-painterly')?.textContent ?? null,
           };
         },
+        /** Exposure probe: hide additive particles and the blade / eye glows (they legitimately saturate) so bone pixels can be measured. */
+        hideAdditive: (on: boolean) => {
+          self.scene.traverse((o) => {
+            const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+            if (m && !Array.isArray(m) && (m.blending === THREE.AdditiveBlending || (m.userData.crisp && !(o as THREE.Mesh).name.endsWith('_outline') && m.type !== 'ShaderMaterial' && m.type !== 'LineBasicMaterial'))) {
+              if (on) {
+                o.userData.addVis = o.visible;
+                o.visible = false;
+              } else if (o.userData.addVis !== undefined) o.visible = o.userData.addVis as boolean;
+            }
+          });
+        },
         setPainterly: (on: boolean) => {
           if (self.painterlyPref !== on) self.togglePainterly();
         },

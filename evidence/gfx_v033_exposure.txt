@@ -1,0 +1,21 @@
+# v0.3.3 exposure probe (tools/gfx-exposure.mjs, 960x540, island 4, glows + additive particles hidden)
+## before (v0.3.2 SUN_I 2.30..2.55, SAT top 1.30/1.65; painterly params as shipped)
+high+post/tier0    {"sat":0.044,"vividPct":0.4,"boneP95":219,"boneClip":0,"bonePx":2854}
+high+post/tier10   {"sat":0.159,"vividPct":0.5,"boneP95":227,"boneClip":0,"bonePx":1606}
+high+post/tier35   {"sat":0.262,"vividPct":7.5,"boneP95":230,"boneClip":0,"bonePx":286}
+high/tier0         {"sat":0.046,"vividPct":0.4,"boneP95":216,"boneClip":0,"bonePx":2209}
+high/tier10        {"sat":0.164,"vividPct":0.7,"boneP95":226,"boneClip":0,"bonePx":1495}
+high/tier35        {"sat":0.262,"vividPct":11.5,"boneP95":230,"boneClip":0,"bonePx":410}
+low/tier0          {"sat":0.044,"vividPct":0.1,"boneP95":216,"boneClip":0,"bonePx":2201}
+low/tier10         {"sat":0.162,"vividPct":0.2,"boneP95":226,"boneClip":0,"bonePx":1498}
+low/tier35         {"sat":0.258,"vividPct":11.3,"boneP95":230,"boneClip":0,"bonePx":413}
+## after (SUN_I 2.30..2.35, SAT top 1.40/1.85, hemi 1.85, exposure 1.04)
+high+post/tier0    {"sat":0.044,"vividPct":0.4,"boneP95":219,"boneClip":0,"bonePx":2864}
+high+post/tier10   {"sat":0.159,"vividPct":0.5,"boneP95":227,"boneClip":0,"bonePx":1518}
+high+post/tier35   {"sat":0.279,"vividPct":14.2,"boneP95":229,"boneClip":0,"bonePx":221}
+high/tier0         {"sat":0.046,"vividPct":0.4,"boneP95":216,"boneClip":0,"bonePx":2217}
+high/tier10        {"sat":0.165,"vividPct":0.7,"boneP95":226,"boneClip":0,"bonePx":1481}
+high/tier35        {"sat":0.279,"vividPct":14.1,"boneP95":229,"boneClip":0,"bonePx":384}
+low/tier0          {"sat":0.045,"vividPct":0.1,"boneP95":216,"boneClip":0,"bonePx":2205}
+low/tier10         {"sat":0.163,"vividPct":0.3,"boneP95":226,"boneClip":0,"bonePx":1494}
+low/tier35         {"sat":0.274,"vividPct":12.9,"boneP95":229,"boneClip":0,"bonePx":391}

@@ -62,7 +62,9 @@ const SUN: Stops<THREE.Color> = [col(0xf2efe9), col(0xf5ede1), col(0xffe6d0), co
 const HEMI_SKY: Stops<THREE.Color> = [col(0xeeece7), col(0xf1ebe2), col(0xf5e8de), col(0xf8e5dd), col(0xfce2dc)];
 const HEMI_GND: Stops<THREE.Color> = [col(0x6c6a66), col(0x6f6a63), col(0x736a66), col(0x786670), col(0x7e6278)];
 const MOTE: Stops<THREE.Color> = [col(0xd8d6d0), col(0xe6d3c8), col(0xf0b8c4), col(0xe89cd0), col(0xff8fd0)];
-const SAT: Stops<number> = [0.45, 0.66, 1.0, 1.3, 1.65];
+// v0.3.3 exposure retune: the top tiers push saturation harder while the sun stops rising (ACES desaturates what it
+// brightens, which made VIVID / AWAKENED read pastel and clipped the bone tones). Hemi stays 1.85 (Graphics.HEMI_INTENSITY).
+const SAT: Stops<number> = [0.45, 0.66, 1.0, 1.4, 1.85];
 const LIFT: Stops<number> = [0.08, 0.04, 0.0, 0.0, 0.0];
 const WARM_R: Stops<number> = [1.0, 1.0, 1.0, 1.03, 1.05];
 const WARM_G: Stops<number> = [1.0, 1.0, 1.0, 0.99, 0.975];
@@ -70,7 +72,7 @@ const WARM_B: Stops<number> = [1.02, 1.01, 1.0, 1.0, 1.0];
 /** Split-tone added to the diffuse colour (linear): cool teal-violet shadows, rose highlights; zero until the middle tier. */
 const TONE_SHADE: Stops<number> = [0, 0, 0, 0.5, 1];
 const TONE_HIGH: Stops<number> = [0, 0, 0, 0.5, 1];
-const SUN_I: Stops<number> = [2.3, 2.33, 2.37, 2.45, 2.55];
+const SUN_I: Stops<number> = [2.3, 2.33, 2.35, 2.35, 2.35];
 const FOG_DENSITY: Stops<number> = [0.0155, 0.0152, 0.0148, 0.0138, 0.0128];
 
 /** Splash colours per tier: no orange / yellow (keeps the telegraph amber unique) and no red (the hero owns red). */

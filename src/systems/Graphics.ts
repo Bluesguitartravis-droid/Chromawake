@@ -164,7 +164,7 @@ export class PainterlyPost {
   private readonly quad: THREE.Mesh;
   private readonly bloomMat: THREE.ShaderMaterial;
   private readonly compMat: THREE.ShaderMaterial;
-  public readonly uniforms = { bloom: { value: 0.24 }, paper: { value: 0.05 }, sat: { value: 1.1 }, threshold: { value: 1.15 } };
+  public readonly uniforms = { bloom: { value: 0.18 }, paper: { value: 0.05 }, sat: { value: 1.12 }, threshold: { value: 1.4 } };
   private w = 0;
   private h = 0;
 
