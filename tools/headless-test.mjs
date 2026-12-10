@@ -1424,10 +1424,10 @@ if (!SKIP_PAD) {
   check('threat: elite and random-boss chances rise with the combo tier (arena wave 10, 600 rolls each: elites/wave t0 < t2 < t4; bosses 0 at BLEACHED, some at AWAKENED)',
     roll.t0.elitePerWave < roll.t2.elitePerWave && roll.t2.elitePerWave < roll.t4.elitePerWave && roll.t0.bosses === 0 && roll.t4.bosses > 0 && roll.t4.bossRate <= 0.1 && roll.t4.bosses > roll.t1.bosses && roll.t4.banners === roll.t4.bosses, JSON.stringify(roll));
   check('threat: no random boss before wave 6; forced every wave they come at most once per 4 waves (6, 10, 14, 18)', roll.early.bosses === 0 && JSON.stringify(roll.seq) === JSON.stringify([6, 10, 14, 18]), JSON.stringify({ early: roll.early, seq: roll.seq }));
-  const stir = await D(() => { const g = window.game; const d = g.debug; d.threatSet({ boss: true, elite: true, lastBossWave: -99 }); const q = d.beginWaveAt(8); d.threatSet({}); d.setHp(99); g.sim(2.6); d.setHp(99);
+  const colossusCue = await D(() => { const g = window.game; const d = g.debug; d.threatSet({ boss: true, elite: true, lastBossWave: -99 }); const q = d.beginWaveAt(8); d.threatSet({}); d.setHp(99); g.sim(2.6); d.setHp(99);
     return { q, banner: document.getElementById('wave-banner')?.textContent ?? '', st: d.threatState().enemies.map((e) => [e.kind, e.elite, e.boss]) }; });
   await sleep(300); await page.screenshot({ path: `${OUT}/v030_colossus_stirs.png` });
-  check('threat: a wandering colossus is telegraphed ("A COLOSSUS STIRS" banner) and arrives with the wave; GILDED elites are in the queue', /COLOSSUS STIRS/.test(stir.banner) && stir.q.some((x) => x.endsWith(':boss')) && stir.q.filter((x) => x.endsWith(':elite')).length >= 1, JSON.stringify(stir));
+  check('threat: a wandering colossus is telegraphed ("A COLOSSUS STIRS" banner) and arrives with the wave; GILDED elites are in the queue', /COLOSSUS STIRS/.test(stir.banner) && stir.q.some((x) => x.endsWith(':boss')) && stir.q.filter((x) => x.endsWith(':elite')).length >= 1, JSON.stringify(colossusCue));
   const drops = await D(() => { const g = window.game; const d = g.debug; d.clearLoot(); d.resetThreatLog(); d.setHp(99); const b = d.spawnThreat('boss', 5, 0); const e = d.spawnThreat('elite', -4, 0); d.killWhere({ boss: true }); d.killWhere({ elite: true });
     for (let k = 0; k < 119; k++) { d.spawnThreat('boss', 5, 0); d.killWhere({ boss: true }); }
     for (let k = 0; k < 399; k++) { d.spawnThreat('elite', -4, 0); d.killWhere({ elite: true }); }
@@ -1456,12 +1456,82 @@ if (!SKIP_PAD) {
       badge: nr ? { x: +(((nr.left - r.left) / r.width) * 128).toFixed(1), y: +(((nr.top - r.top) / r.height) * 128).toFixed(1), text: n.textContent } : null }; }));
   await page.screenshot({ path: `${OUT}/v030_item_icons.png` });
   const byK = Object.fromEntries(chips.map((c) => [c.k, c]));
-  check("icons: Tim's painted icons show for glint lens / linseed oil / sable brush / wayward comet (128 px, loaded); other items use a placeholder with a rarity rim",
-    ['glint_lens', 'linseed_oil', 'sable_brush', 'wayward_comet'].every((k) => byK[k]?.icon && byK[k].nat === 128) && /crit_chance_common/.test(byK.glint_lens.src) && /homing_missile_uncommon/.test(byK.wayward_comet.src) && ['ochre_tonic', 'prism_shard', 'wake_of_colour', 'undying_hue', 'frenzy_varnish'].every((k) => byK[k]?.ph),
+  check("icons: Tim's painted icons show for glint lens / linseed oil / sable brush / wayward comet and (v0.3.1) for every other relic and buff (128 px, loaded, no placeholders)",
+    ['glint_lens', 'linseed_oil', 'sable_brush', 'wayward_comet'].every((k) => byK[k]?.icon && byK[k].nat === 128) && /crit_chance_common/.test(byK.glint_lens.src) && /homing_missile_uncommon/.test(byK.wayward_comet.src) && ['ochre_tonic', 'prism_shard', 'wake_of_colour', 'undying_hue', 'frenzy_varnish'].every((k) => byK[k]?.icon && byK[k].nat === 128 && !byK[k].ph),
     JSON.stringify(chips.map((c) => [c.k, c.icon ? c.src : 'ph'])));
   check('icons: the xN stack badge is drawn HUD-side inside the reserved bottom-right zone (x >= 86, y >= 100 of 128) on icon chips; legendaries pulse',
     ['glint_lens', 'sable_brush'].every((k) => byK[k].badge && byK[k].badge.x >= 86 && byK[k].badge.y >= 100) && byK.glint_lens.badge.text === 'x3' && byK.wake_of_colour.legend && byK.wake_of_colour.pulse === 'legend-pulse' && byK.glint_lens.pulse !== 'legend-pulse',
     JSON.stringify(chips.map((c) => [c.k, c.badge, c.pulse])));
+  await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
+
+  // ---- v0.3.1 Andy's loot audio pack + core combat swap + Tim's remaining icons ----
+  const LOOT_CUES = ['chest_open_common', 'chest_open_uncommon', 'chest_open_legendary', 'chest_free_open', 'crate_break', 'relic_pickup_common', 'relic_pickup_uncommon', 'relic_pickup_legendary',
+    'pickup_banner', 'crit_hit', 'missile_launch', 'missile_impact', 'ring_dodge', 'colossus_stirs', 'elite_spawn', 'update_available'];
+  const cueRes = await D(async (names) => { const d = window.game.debug; for (let i = 0; i < 40; i++) { const m = Object.fromEntries(d.registryCues().map((c) => [c.cue, c.source])); if (names.every((n) => m[n] === 'file')) break; await new Promise((r) => setTimeout(r, 250)); }
+    const m = Object.fromEntries(d.registryCues().map((c) => [c.cue, c.source])); return Object.fromEntries(names.map((n) => [n, m[n] ?? 'missing'])); }, LOOT_CUES);
+  const coreSwap = {}; for (const f of ['slash', 'hit', 'telegraph', 'dash']) { const a = crypto.createHash('md5').update(fs.readFileSync(`assets/audio/${f}.wav`)).digest('hex'); const b = crypto.createHash('md5').update(fs.readFileSync(`audio-staging/${f}.wav`)).digest('hex'); coreSwap[f] = a === b; }
+  check("audio v0.3.1: all 16 loot-pack cues resolve to Andy's ogg files from the registry (loaded in every mode); core slash / hit / telegraph / dash are Andy's staged files",
+    LOOT_CUES.every((n) => cueRes[n] === 'file') && Object.values(coreSwap).every(Boolean), JSON.stringify({ cueRes, coreSwap }));
+
+  const chestCue = await D(() => { const g = window.game; const d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(false); d.clearLoot(); const out = {};
+    for (const [kind, rar] of [['small', 'common'], ['large', 'uncommon'], ['large', 'legendary'], ['free', 'uncommon']]) {
+      d.giveXp(500); const c = d.spawnChest(kind, 1.2, 0, rar); d.clearCueLog(); const ok = d.openChestById(c.id); g.sim(0.1);
+      out[`${kind}:${rar}`] = { ok, cues: d.cueLog(0).map((x) => `${x.key}${x.loaded ? '' : '(fallback)'}`), ducked: d.islandAudio().ducked }; }
+    return out; });
+  const ck = (o, want) => o.ok && o.cues.filter((k) => k.startsWith('cue:chest_')).length === 1 && o.cues.includes(`cue:${want}`) && o.cues.includes('cue:pickup_banner') && !o.cues.some((k) => k.startsWith('cue:relic_pickup_'));
+  check('audio v0.3.1: opening a chest plays chest_open_<rarity> (free sketch box: chest_free_open) + pickup_banner, never a relic_pickup cue; legendary ducks bgm/ambience',
+    ck(chestCue['small:common'], 'chest_open_common') && ck(chestCue['large:uncommon'], 'chest_open_uncommon') && ck(chestCue['large:legendary'], 'chest_open_legendary') && ck(chestCue['free:uncommon'], 'chest_free_open')
+      && chestCue['large:legendary'].ducked && !chestCue['small:common'].ducked, JSON.stringify(chestCue));
+
+  const dropCue = await D(() => { const g = window.game; const d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(true); d.setHp(99); d.clearLoot(); const out = {};
+    d.teleportIsland(10); for (let i = 0; i < 60 && !d.getIslandState().enemies.some((e) => e.boss); i++) g.sim(0.25); d.setHp(99);
+    d.clearCueLog(); out.milestoneKill = d.killWhere({ boss: true }); g.sim(0.3); out.milestoneAtKill = d.cueLog(0).map((x) => x.key).filter((k) => /relic_pickup|pickup_banner|boss_defeat/.test(k));
+    d.clearCueLog(); g.sim(6); out.milestoneDeferred = d.cueLog(0).map((x) => x.key).filter((k) => /relic_pickup|pickup_banner/.test(k));
+    d.toTitle(); g.startGame(); d.holdWave(true); d.clearLoot(); d.setHp(99); d.spawnThreat('elite', 4, 0); d.clearCueLog(); out.eliteKill = d.killWhere({ elite: true }); g.sim(0.1);
+    out.eliteDrop = d.cueLog(0).map((x) => x.key).filter((k) => /relic_pickup|pickup_banner/.test(k));
+    d.clearCueLog(); d.giveItem('wake_of_colour', 1); out.debugGive = d.cueLog(0).map((x) => x.key).filter((k) => /relic_pickup|pickup_banner/.test(k));
+    d.clearLoot(); d.holdWave(false); d.toTitle(); return out; });
+  check('audio v0.3.1: boss / elite / debug item drops play relic_pickup_<rarity> + pickup_banner; a milestone boss holds the sting until its deferred item banner',
+    dropCue.milestoneKill && !dropCue.milestoneAtKill.some((k) => /relic_pickup|pickup_banner/.test(k)) && dropCue.milestoneDeferred.filter((k) => k.startsWith('cue:relic_pickup_')).length === 1 && dropCue.milestoneDeferred.includes('cue:pickup_banner')
+      && dropCue.eliteDrop.includes('cue:pickup_banner') && dropCue.eliteDrop.some((k) => k.startsWith('cue:relic_pickup_'))
+      && dropCue.debugGive.includes('cue:relic_pickup_legendary') && dropCue.debugGive.includes('cue:pickup_banner'), JSON.stringify(dropCue));
+
+  const critCue = await D(() => { const g = window.game; const d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(true); d.clearLoot(); d.teleportIsland(5); g.sim(0.6); d.setHp(9);
+    const run = (mode) => { d.setCritMode(mode); d.clearCueLog(); d.hitNearest(1); return d.cueLog(0).map((x) => ({ k: x.key, v: x.vol, d: x.detune })); };
+    const n = run('never'); const c = run('always'); d.setCritMode('random'); d.islandSpawns(false); return { n, c }; });
+  const pitched = (l) => l.some((x) => (x.k === 'hit' && x.d === 520) || (x.k === 'slash' && x.d === 900));
+  check('audio v0.3.1: a crit plays the normal hit at 0.88 (unpitched) + crit_hit at 0.5 on top; the old pitched hit (+520c) / slash (+900c) layers are gone; a normal hit has no crit_hit',
+    critCue.c.some((x) => x.k === 'cue:crit_hit' && Math.abs(x.v - 0.5) < 1e-6 && !x.d) && critCue.c.some((x) => x.k === 'hit' && Math.abs(x.v - 0.88) < 1e-6) && !pitched(critCue.c) && !critCue.n.some((x) => x.k === 'cue:crit_hit'), JSON.stringify(critCue));
+
+  const thr = await D(() => { const g = window.game; const d = g.debug; d.toTitle(); g.startGame(); d.holdWave(true); d.setHp(99); d.spawnEnemy('ash_porter', 3, 0);
+    const cnt = (k) => d.cueLog(0).filter((x) => x.key === k).length; const out = {};
+    d.clearCueLog(); out.launchBurst = d.launchMissiles(5); out.launchCuesBurst = cnt('cue:missile_launch'); g.sim(0.1); d.launchMissiles(2); out.launchCuesAfter100ms = cnt('cue:missile_launch');
+    d.clearCueLog(); out.elites = d.spawnElites(3); out.eliteCuesBurst = cnt('cue:elite_spawn'); g.sim(0.35); d.spawnElites(1); out.eliteCuesAfter350ms = cnt('cue:elite_spawn');
+    d.clearEntities(); d.holdWave(false); d.toTitle(); return out; });
+  check('audio v0.3.1: missile_launch at most once per 40 ms (5 back-to-back launches -> 1 cue, another 100 ms later plays); elite_spawn at most once per 300 ms (3 -> 1, another 350 ms later plays)',
+    thr.launchCuesBurst === 1 && thr.launchCuesAfter100ms === 2 && thr.eliteCuesBurst === 1 && thr.eliteCuesAfter350ms === 2, JSON.stringify(thr));
+
+  const stirsOrder = await D(() => { const g = window.game; const d = g.debug; d.toTitle(); g.startGame(); d.holdWave(true); d.threatSet({ boss: true, lastBossWave: -99 }); d.clearCueLog(); const q = d.beginWaveAt(8);
+    const atTelegraph = d.cueLog(0).map((x) => x.key); g.sim(3.5); const later = d.cueLog(0).map((x) => x.key); d.threatSet({}); d.holdWave(false); d.toTitle();
+    return { q, atTelegraph, later, ducked: null }; });
+  check('audio v0.3.1: colossus_stirs plays at the telegraph; boss_arrive plays only when the wandering colossus actually spawns',
+    colossusCue.atTelegraph.includes('cue:colossus_stirs') && !colossusCue.atTelegraph.includes('boss_arrive') && colossusCue.later.includes('boss_arrive'), JSON.stringify(colossusCue));
+
+  // Icons: every relic and buff has a painted icon; buff chips show no stack badge but a seconds readout + timer sweep.
+  await D(() => { const g = window.game; const d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.clearLoot();
+    for (const [id, n] of [['glint_lens', 3], ['linseed_oil', 1], ['ochre_tonic', 2], ['splatter_brush', 1], ['patrons_coin', 2], ['sable_brush', 2], ['wayward_comet', 1], ['wet_on_wet', 1], ['prism_shard', 1],
+      ['wake_of_colour', 2], ['undying_hue', 1], ['frenzy_varnish', 1], ['gilt_rush', 1]]) d.giveItem(id, n); g.sim(2.5); });
+  await sleep(1500);
+  const chips31 = await D(() => [...document.querySelectorAll('#hud-items .item-chip')].map((c) => { const img = c.querySelector('img'); const bs = c.querySelector('.bs'); const sw = c.querySelector('.sweep');
+    return { k: c.dataset.item, buff: c.classList.contains('buff'), icon: !!img, nat: img ? img.naturalWidth : 0, src: img ? img.getAttribute('src') : null, ph: c.classList.contains('ph'), badge: !!c.querySelector('.n'),
+      secs: bs ? bs.textContent : null, sweep: sw ? getComputedStyle(sw).getPropertyValue('--p').trim() : null }; }));
+  await page.screenshot({ path: `${OUT}/v031_item_icons.png` });
+  check("icons v0.3.1: every relic and buff shows one of Tim's painted icons (128 px, loaded); no placeholder chips remain",
+    chips31.length === 13 && chips31.every((c) => c.icon && c.nat === 128 && !c.ph) && chips31.some((c) => /frenzy_varnish_buff/.test(c.src)) && chips31.some((c) => /ochre_tonic_common/.test(c.src)) && chips31.some((c) => /undying_hue_legendary/.test(c.src)),
+    JSON.stringify(chips31.map((c) => [c.k, c.src])));
+  const buffs31 = chips31.filter((c) => c.buff);
+  check('icons v0.3.1: buff chips carry no stack badge; they show the remaining seconds and a HUD-side timer sweep',
+    buffs31.length === 2 && buffs31.every((c) => !c.badge && /^\d+$/.test(c.secs ?? '') && /deg$/.test(c.sweep ?? '')), JSON.stringify(buffs31));
   await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));

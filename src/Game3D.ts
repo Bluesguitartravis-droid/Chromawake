@@ -1852,7 +1852,7 @@ export class Game3D {
       soundManager.playCue('crit_hit');
       this.procLog.crits++;
     }
-    soundManager.play('paint_splash', 0.72, (Math.random() - 0.5) * 180);
+    soundManager.play('paint_splash', 0.6, (Math.random() - 0.5) * 180);
 
     this.hitstopTimer = res.killed ? 0.068 : crit ? 0.06 : 0.042;
     this.triggerShake(res.killed || crit ? 0.16 : 0.09, res.killed ? 0.28 : crit ? 0.22 : 0.16);
@@ -3216,6 +3216,29 @@ export class Game3D {
           self.leaveMode();
           return out;
         },
+        /** v0.3.1: deal dmg to the nearest live enemy through the normal hit path (crit per setCritMode). */
+        hitNearest: (dmg = 1) => {
+          const p = self.player;
+          const e = self.enemies.filter((q) => q.alive).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+          if (!e) return null;
+          self.onHitEnemy(e, dmg, 1, 0);
+          return { id: e.id, hp: e.hp };
+        },
+        /** v0.3.1: n missile launches back to back (throttle test). */
+        launchMissiles: (n: number) => {
+          let ok = 0;
+          for (let i = 0; i < n; i++) if (self.launchMissile(self.player.x, self.player.y + 1.4, self.player.z, MISSILE_DAMAGE.comet, 1)) ok++;
+          return ok;
+        },
+        /** v0.3.1: n GILDED elites back to back (throttle test). */
+        spawnElites: (n: number) => {
+          for (let i = 0; i < n; i++) {
+            self.pendingSpawns.unshift({ kind: 'ash_porter', mod: 'elite' });
+            self.spawnNextFromQueue(self.player.x + 4 + i, self.player.z);
+          }
+          return self.enemies.filter((e) => e.isElite).length;
+        },
+        registryCues: () => soundManager.audioDebug().cues,
         quitState: () => ({ quits: self.quitCount, screen: self.screenState, mode: self.mode, paused: self.paused, enemies: self.enemies.length, pending: self.pendingSpawns.length, cues: self.pendingCues.length, missiles: self.missiles.active, combo: self.combo, charging: self.player.isDashCharging, dashing: self.player.isDashing }),
         room: () => {
           const p = self.player;
