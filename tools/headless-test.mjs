@@ -1407,7 +1407,7 @@ if (!SKIP_PAD) {
     check('HUD v0.3.2 arena 720x720: slim panel shows tier, combo, wave and score; no overlap / clipping; under 15% coverage',
       ma.bad.length === 0 && ma.out.length === 0 && ma.clip.length === 0 && ma.cov < 15 && /WAVE 1/.test(ma.vibText) && ma.ids.includes('hud-vitals'), JSON.stringify(ma));
     await page.setViewport({ width: 1280, height: 720 }); await sleep(500);
-    await D(() => { window.game.debug.toTitle(); }); await sleep(300);
+    await D(() => { window.game.debug.holdWave?.(false); window.game.debug.toTitle(); }); await sleep(300);
     await hudScenario();
   }
 
