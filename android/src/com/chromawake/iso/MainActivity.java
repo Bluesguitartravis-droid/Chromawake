@@ -26,6 +26,7 @@ public class MainActivity extends Activity {
   final boolean[] btn = new boolean[17];
   final float[] ax = new float[4];
   volatile boolean padSeen = false;
+  NativeUpdater updater;
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
@@ -56,6 +57,8 @@ public class MainActivity extends Activity {
     web.addJavascriptInterface(new Object() {
       @JavascriptInterface public void exit() { runOnUiThread(new Runnable() { public void run() { finish(); } }); }
     }, "NativeApp");
+    updater = new NativeUpdater(this, web);
+    web.addJavascriptInterface(updater, "NativeUpdater");
     web.setWebViewClient(new WebViewClient() {
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
         if (!HOST.equals(r.getUrl().getHost())) {
@@ -120,7 +123,7 @@ public class MainActivity extends Activity {
   }
   @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) immersive(); }
   @Override protected void onPause() { super.onPause(); web.onPause(); }
-  @Override protected void onResume() { super.onResume(); web.onResume(); }
+  @Override protected void onResume() { super.onResume(); web.onResume(); if (updater != null) updater.resumeIfPending(); }
   @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
 
   static int map(int kc) {

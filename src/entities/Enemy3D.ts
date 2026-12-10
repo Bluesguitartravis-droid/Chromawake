@@ -23,6 +23,13 @@ export interface RopeProjectile3D {
 
 let nextEnemyId = 1;
 
+/** Shockwave tuning: full reach (x sizeScale), band speed (m/s), band inner edge as a fraction of the radius. */
+export const SHOCK_REACH = 3.65;
+export const SHOCK_SPEED = 9;
+export const SHOCK_BAND_INNER = 0.78;
+/** Feet more than this above the shockwave's ground plane when the band passes = clean hop (miss). */
+export const SHOCK_CLEAR_HEIGHT = 0.45;
+
 export class Enemy3D {
   public readonly id: number;
   public readonly kind: EnemyKind;
@@ -74,6 +81,14 @@ export class Enemy3D {
   public xpValue = 0;
   public damage = 1;
   public damaged = false;
+  /** v0.3.0 threat scaling: movement speed and attack-recovery multipliers (wave / island x combo-tier threat). */
+  public baseSpeedMult = 1;
+  public baseAttackRate = 1;
+  public speedMult = 1;
+  public attackRate = 1;
+  /** v0.3.0 GILDED elite (tougher, faster, +1 damage, gold ring) and random (non-milestone) bosses. */
+  public isElite = false;
+  public randomBoss = false;
 
   private phaseTimer = 0;
   private attackCooldown = 0.75;
@@ -84,6 +99,13 @@ export class Enemy3D {
   private hitFlashTimer = 0;
   private paintedLevel = 0;
   private attackHitAlready = false;
+  /** v0.3.0 ground shockwave (dock capstan + boss slam): a band travelling outward you can hop over. */
+  public ringR = 0;
+  public ringMax = 0;
+  private ringDodged = false;
+  private waveRing?: THREE.Mesh;
+  public onRingCheck?: (x: number, groundY: number, z: number, rIn: number, rOut: number, kind: EnemyKind) => 'hit' | 'dodged' | 'none';
+  public onRingDodged?: () => void;
 
   public onSpawnRope?: (rx: number, ry: number, rz: number, vx: number, vy: number, vz: number) => void;
   public onCheckPlayerHit?: (
@@ -223,8 +245,17 @@ export class Enemy3D {
       this.targetRing.rotation.x = -Math.PI / 2;
       this.telegraphGroup.add(this.sightLine, this.targetRing);
     } else {
+      // Windup: a thin outline at the shockwave's full reach. Attack: the travelling band (waveRing).
+      this.waveRing = new THREE.Mesh(
+        new THREE.RingGeometry(SHOCK_BAND_INNER, 1.0, 56),
+        new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
+      );
+      this.waveRing.name = 'shockwave_band';
+      this.waveRing.rotation.x = -Math.PI / 2;
+      this.waveRing.visible = false;
+      this.scene.add(this.waveRing);
       this.shockRing = new THREE.Mesh(
-        new THREE.RingGeometry(1.4, 3.6, 32),
+        new THREE.RingGeometry(0.9, 1.0, 48),
         new THREE.MeshBasicMaterial({
           color: PALETTE.VERMILION,
           transparent: true,
@@ -253,6 +284,22 @@ export class Enemy3D {
     this.radius *= sizeScale;
     this.maxHp = Math.round(this.maxHp * hpMult);
     this.hp = this.maxHp;
+  }
+
+  /** v0.3.0 GILDED elite: x2.6 HP, +dmgAdd damage, 15% faster, 22% bigger, gold under-ring. */
+  public makeElite(hpMult = 2.6, dmgAdd = 1): void {
+    this.isElite = true;
+    this.sizeScale *= 1.22;
+    this.model.scale.multiplyScalar(1.22);
+    this.radius *= 1.22;
+    this.shadowDisc.scale.setScalar(1.22);
+    this.maxHp = Math.round(this.maxHp * hpMult);
+    this.hp = this.maxHp;
+    this.damage += dmgAdd;
+    this.baseSpeedMult *= 1.15;
+    const m = this.shadowDisc.material as THREE.MeshBasicMaterial;
+    m.color.set(PALETTE.GOLD);
+    m.opacity = 0.62;
   }
 
   /** Replace the visual model (same pivot names), e.g. the boss colossus over dock_capstan behaviour. */
@@ -296,6 +343,7 @@ export class Enemy3D {
     if (this.hp <= 0) {
       this.alive = false;
       this.telegraphGroup.visible = false;
+      this.endShockwave();
       return { killed: true, damage: amount };
     }
     return { killed: false, damage: amount };
@@ -307,7 +355,7 @@ export class Enemy3D {
 
     const vivid = roomVibrancy >= 0.45 || this.paintedLevel >= 0.85;
     this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
-    this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    this.attackCooldown = Math.max(0, this.attackCooldown - dt * this.attackRate);
 
     const dx = playerX - this.x;
     const dz = playerZ - this.z;
@@ -403,6 +451,8 @@ export class Enemy3D {
           this.beginWindup(0.86, playerX, 0, playerZ);
         }
       }
+      this.vx *= this.speedMult;
+      this.vz *= this.speedMult;
     } else if (this.phase === 'windup') {
       this.phaseTimer -= dt;
       this.vx = 0;
@@ -428,12 +478,9 @@ export class Enemy3D {
           if (this.onCheckPlayerHit(this.x, this.y + this.baseY, this.z, 1.15, this.kind, fx, fz)) {
             this.attackHitAlready = true;
           }
-        } else if (this.kind === 'dock_capstan') {
-          if (this.onCheckPlayerHit(this.x, this.baseY, this.z, 3.65 * this.sizeScale, this.kind, fx, fz)) {
-            this.attackHitAlready = true;
-          }
         }
       }
+      if (this.kind === 'dock_capstan') this.updateShockwave(dt);
 
       if (this.kind === 'gull_drone' && this.y <= 0.6) {
         this.y = 0.6;
@@ -445,6 +492,7 @@ export class Enemy3D {
       }
 
       if (this.phase === 'attack' && this.phaseTimer <= 0) {
+        if (this.kind === 'dock_capstan') this.endShockwave();
         this.phase = 'recover';
         this.phaseTimer = this.kind === 'gull_drone' ? 0.45 : 0.5;
         if (this.kind === 'gull_drone') {
@@ -534,10 +582,46 @@ export class Enemy3D {
         );
       }
     } else {
-      this.phaseTimer = 0.32;
+      // Ground shockwave: starts at the body, travels to the full reach at SHOCK_SPEED; airborne heroes pass over it.
+      this.ringR = 0.6 * this.sizeScale;
+      this.ringMax = SHOCK_REACH * this.sizeScale;
+      this.ringDodged = false;
+      this.phaseTimer = (this.ringMax - this.ringR) / SHOCK_SPEED + 0.05;
       this.vx = 0;
       this.vz = 0;
     }
+  }
+
+  /** Band [rIn, rOut] of the live shockwave (rOut = ringR). */
+  public shockBand(): { rIn: number; rOut: number } {
+    return { rIn: Math.max(0, this.ringR * SHOCK_BAND_INNER), rOut: this.ringR };
+  }
+
+  private updateShockwave(dt: number): void {
+    if (this.ringMax <= 0) return;
+    this.ringR = Math.min(this.ringMax, this.ringR + SHOCK_SPEED * dt);
+    const { rIn, rOut } = this.shockBand();
+    if (!this.attackHitAlready && this.onRingCheck) {
+      const res = this.onRingCheck(this.x, this.baseY, this.z, rIn, rOut, this.kind);
+      if (res === 'hit') this.attackHitAlready = true;
+      else if (res === 'dodged' && !this.ringDodged) {
+        this.ringDodged = true;
+        this.onRingDodged?.();
+      }
+    }
+    if (this.waveRing) {
+      this.waveRing.visible = true;
+      this.waveRing.position.set(this.x, this.baseY + 0.08, this.z);
+      this.waveRing.scale.setScalar(Math.max(0.01, this.ringR));
+      (this.waveRing.material as THREE.MeshBasicMaterial).opacity = 0.95 * (1 - 0.5 * (this.ringR / this.ringMax));
+    }
+    if (this.ringR >= this.ringMax - 1e-6 && this.phaseTimer <= 0.05) this.endShockwave();
+  }
+
+  private endShockwave(): void {
+    this.ringMax = 0;
+    this.ringR = 0;
+    if (this.waveRing) this.waveRing.visible = false;
   }
 
   private updateTelegraphVisual(timeSec: number): void {
@@ -582,9 +666,9 @@ export class Enemy3D {
       }
     } else if (this.shockRing) {
       this.telegraphGroup.position.set(this.x, this.baseY, this.z);
-      const scale = (0.45 + (1 - Math.min(1, this.phaseTimer / 0.86)) * 0.6) * this.sizeScale;
-      this.shockRing.scale.setScalar(scale);
-      (this.shockRing.material as THREE.MeshBasicMaterial).opacity = 0.72 * blink;
+      // Full-reach outline that tightens its blink as the slam nears.
+      this.shockRing.scale.setScalar(SHOCK_REACH * this.sizeScale);
+      (this.shockRing.material as THREE.MeshBasicMaterial).opacity = (0.45 + 0.4 * (1 - Math.min(1, this.phaseTimer / 0.86))) * blink;
     }
   }
 
@@ -709,5 +793,13 @@ export class Enemy3D {
     this.scene.remove(this.group);
     this.scene.remove(this.shadowDisc);
     this.scene.remove(this.telegraphGroup);
+    if (this.waveRing) this.scene.remove(this.waveRing);
+  }
+
+  /** Debug: start the slam right now (dock capstan / boss), skipping approach + windup. */
+  public forceSlam(): void {
+    if (this.kind !== 'dock_capstan' || !this.alive) return;
+    this.telegraphGroup.visible = false;
+    this.beginAttack();
   }
 }

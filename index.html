@@ -57,7 +57,8 @@
       position: absolute;
       inset: 0;
       pointer-events: none;
-      padding: 16px;
+      /* v0.3.0: safe-area margin sized for a 1080p handheld at arm's length */
+      padding: max(2.6vh, 16px, env(safe-area-inset-top)) max(2.4vw, 18px, env(safe-area-inset-right)) max(2.6vh, 16px, env(safe-area-inset-bottom)) max(2.4vw, 18px, env(safe-area-inset-left));
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -493,7 +494,104 @@
         padding: 14px;
       }
     }
-  </style>
+
+    /* ---------- v0.3.0 HUD: bigger type, painterly panels, merged vibrance / XP meter ---------- */
+    #ui-root { --hud-s: clamp(1px, 0.135vh, 2.2px); }
+    .hud-top { gap: calc(10 * var(--hud-s)); }
+    .ink-panel { border-radius: calc(4 * var(--hud-s)) calc(10 * var(--hud-s)) calc(5 * var(--hud-s)) calc(12 * var(--hud-s));
+      border-width: calc(2 * var(--hud-s)); padding: calc(7 * var(--hud-s)) calc(12 * var(--hud-s));
+      background: linear-gradient(180deg, rgba(34, 31, 27, 0.9), rgba(24, 22, 19, 0.86)); }
+    .hud-vitals { min-width: calc(210 * var(--hud-s)); }
+    .hp-row { gap: calc(10 * var(--hud-s)); margin: calc(3 * var(--hud-s)) calc(3 * var(--hud-s)) calc(7 * var(--hud-s)); }
+    .hp-diamond { width: calc(17 * var(--hud-s)); height: calc(17 * var(--hud-s)); border-width: calc(2 * var(--hud-s)); }
+    .shield-text, .dash-text { font-size: calc(13 * var(--hud-s)); min-width: calc(92 * var(--hud-s)); }
+    .bar-track { height: calc(9 * var(--hud-s)); }
+    .dash-row { display: flex; align-items: center; justify-content: space-between; gap: calc(8 * var(--hud-s)); margin-top: calc(5 * var(--hud-s)); }
+    .dash-text { font-weight: 700; letter-spacing: 0.04em; white-space: nowrap; color: #9FE8FF; }
+    .dash-text.cool { color: #8a8580; }
+    .dash-fill { background: #9FE8FF; transition: none; }
+    .hud-wave { min-width: calc(190 * var(--hud-s)); align-self: flex-start; }
+    .wave-title { font-size: calc(19 * var(--hud-s)); letter-spacing: 0.08em; }
+    .score-title { font-size: calc(17 * var(--hud-s)); }
+    .hud-right-wrap { gap: calc(8 * var(--hud-s)); }
+    .hud-btns { display: flex; flex-direction: column; gap: calc(6 * var(--hud-s)); }
+    .icon-btn { width: calc(40 * var(--hud-s)); height: calc(40 * var(--hud-s)); font-size: calc(12 * var(--hud-s)); }
+    .hud-combo { min-width: calc(300 * var(--hud-s)); }
+    .hue-state { font-size: calc(18 * var(--hud-s)); letter-spacing: 0.1em; }
+    .combo-val { font-size: calc(18 * var(--hud-s)); }
+    .combo-val .bonus { color: #FFD36B; margin-left: calc(4 * var(--hud-s)); }
+    .hue-track { height: calc(16 * var(--hud-s)); margin: calc(6 * var(--hud-s)) 0 calc(3 * var(--hud-s)); overflow: hidden; border-radius: calc(3 * var(--hud-s)); }
+    .hue-fill { position: absolute; left: 0; top: 0; bottom: 0; opacity: 0.55; }
+    .xp-fill { position: absolute; left: 0; top: 30%; bottom: 30%; width: 0%; background: #F4A261; transition: width 0.2s ease-out; }
+    .combo-timer { height: calc(4 * var(--hud-s)); background: rgba(74, 70, 63, 0.7); }
+    .combo-timer-fill { height: 100%; width: 0%; background: #FFD36B; }
+    .combo-timer-fill.drain { background: #8a8580; }
+    .isl-xp-row { display: flex; gap: calc(12 * var(--hud-s)); justify-content: space-between; font-size: calc(13 * var(--hud-s)); margin-top: calc(5 * var(--hud-s)); }
+    .isl-xp-carried b { color: #F4A261; font-size: calc(17 * var(--hud-s)); }
+    .isl-xp-banked b { color: #8FD6C8; font-size: calc(17 * var(--hud-s)); }
+    .xp-next { color: #bdb7ad; letter-spacing: 0.06em; }
+    .hud-items { position: absolute; left: max(2.4vw, 18px); bottom: max(2.6vh, 16px); display: flex; flex-wrap: wrap; gap: calc(6 * var(--hud-s));
+      max-width: 34vw; pointer-events: none; }
+    .item-chip { position: relative; width: calc(48 * var(--hud-s)); height: calc(48 * var(--hud-s)); display: flex; align-items: center;
+      justify-content: center; font-weight: 700; font-size: calc(15 * var(--hud-s)); letter-spacing: 0.02em; }
+    /* Tim's painted icons: rim baked in, so no CSS border */
+    .item-chip.icon img { width: 100%; height: 100%; display: block; image-rendering: auto; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55)); }
+    /* placeholder plate with a rarity rim (shape + weight follow STYLE_ICONS: round / chamfered / heavy + gold ring) */
+    .item-chip.ph { background: radial-gradient(circle at 35% 30%, #3a3631, #1C1A17 70%); border: calc(2.2 * var(--hud-s)) solid currentColor;
+      border-radius: calc(6 * var(--hud-s)); box-shadow: 0 0 0 1px #1C1A17; }
+    .item-chip.ph .g { color: #E5E1D8; text-shadow: 0 1px 0 #1C1A17; transform: translate(-6%, -6%); }
+    .item-chip.ph.r-uncommon { border-width: calc(3.6 * var(--hud-s)); border-radius: calc(12 * var(--hud-s)) calc(3 * var(--hud-s)); }
+    .item-chip.ph.r-legendary { border-width: calc(4.6 * var(--hud-s)); border-radius: calc(2 * var(--hud-s));
+      box-shadow: inset 0 0 0 calc(2 * var(--hud-s)) #FFD166, 0 0 0 1px #1C1A17; }
+    .item-chip.ph.buff { border-radius: 50%; border-width: calc(2.2 * var(--hud-s)); }
+    /* HUD-side stack badge: ink pill, bone outline, inside the icon's empty badge zone (x >= 86, y >= 100 of 128) */
+    .item-chip .n { position: absolute; right: 0; bottom: 0; min-width: calc(12 * var(--hud-s)); max-width: calc(15.5 * var(--hud-s)); height: calc(10 * var(--hud-s));
+      box-sizing: border-box; padding: 0 calc(1.5 * var(--hud-s)); display: flex; align-items: center; justify-content: center; font-size: calc(8.5 * var(--hud-s));
+      line-height: 1; color: #E5E1D8; background: #1C1A17; border: calc(0.8 * var(--hud-s)) solid #E5E1D8; border-radius: calc(5 * var(--hud-s)); letter-spacing: -0.02em; }
+    .item-chip.ph .n { right: calc(-2.2 * var(--hud-s)); bottom: calc(-2.2 * var(--hud-s)); }
+    .item-chip.ph.r-uncommon .n { right: calc(-3.6 * var(--hud-s)); bottom: calc(-3.6 * var(--hud-s)); }
+    .item-chip.ph.r-legendary .n { right: calc(-4.6 * var(--hud-s)); bottom: calc(-4.6 * var(--hud-s)); }
+    .item-chip .t { position: absolute; left: 0; right: 0; bottom: 0; height: calc(4 * var(--hud-s)); background: currentColor; transform-origin: left; }
+    .item-chip.buff { border-radius: 50%; }
+    /* legendary: a subtle crimson/gold pulse ring */
+    .item-chip.r-legendary::after { content: ''; position: absolute; inset: calc(-3 * var(--hud-s)); border-radius: calc(8 * var(--hud-s));
+      border: calc(1.5 * var(--hud-s)) solid rgba(255, 209, 102, 0.55); animation: legend-pulse 1.8s ease-in-out infinite; pointer-events: none; }
+    @keyframes legend-pulse { 0%, 100% { opacity: 0.15; transform: scale(0.97); } 50% { opacity: 0.75; transform: scale(1.04); } }
+    .isl-boss { bottom: calc(max(2.6vh, 16px) + 8px); width: min(620px, 48vw); }
+    /* relic chips wrap upward and never reach the centred boss bar */
+    .hud-items { max-width: calc(50vw - min(310px, 24vw) - max(2.4vw, 18px) - 14px); flex-wrap: wrap-reverse; }
+    .isl-boss-name { font-size: calc(15 * var(--hud-s)); }
+    .isl-boss-track { height: calc(13 * var(--hud-s)); }
+    .isl-recall { bottom: calc(max(2.6vh, 16px) + 64px); width: calc(280 * var(--hud-s)); }
+    .isl-recall-label { font-size: calc(14 * var(--hud-s)); }
+    .isl-prompt { bottom: calc(max(2.6vh, 16px) + 112px); font-size: calc(16 * var(--hud-s)); }
+    .wave-banner { top: calc(max(2.6vh, 16px) + 120 * var(--hud-s)); }
+    .wave-banner-num { font-size: calc(26 * var(--hud-s)); }
+    .wave-banner-sub { font-size: calc(14 * var(--hud-s)); max-width: 60vw; }
+    .wave-banner.loot { border-color: currentColor; }
+    .float-dmg.crit { font-size: 30px; color: #FFD84A; text-shadow: 0 0 10px rgba(255, 216, 74, 0.7), 0 2px 0 #1C1A17, -1px -1px 0 #1C1A17, 1px 1px 0 #1C1A17; }
+    .float-dmg.proc { font-size: 15px; opacity: 0.9; }
+    .float-dmg.crit.proc { font-size: 22px; }
+    .upg-card { max-width: 600px; max-height: calc(100dvh - 2 * max(2.6vh, 16px) - 12px); }
+    .upg-tabs-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px; }
+    .upg-tabs { display: flex; gap: 6px; }
+    .upg-tab { pointer-events: auto; cursor: pointer; padding: 6px 12px; font-size: 13px; letter-spacing: 0.1em; font-weight: 700; color: #bdb7ad; border: 2px solid rgba(229,225,216,0.35); }
+    .upg-tab.on { color: #1C1A17; background: #F4A261; border-color: #F4A261; }
+    .pad-hint { font-size: 11px; font-weight: 700; color: #1C1A17; background: #C8C4BC; padding: 2px 6px; border-radius: 8px; }
+    .upg-btn { padding: 9px 14px; }
+    .update-status { font-size: 12px; color: #bdb7ad; min-height: 16px; margin-top: 6px; }
+    .upd-card { max-width: 560px; }
+    .upd-version { color: #F4A261; font-size: 18px; letter-spacing: 0.1em; margin-bottom: 8px; }
+    .upd-notes { text-align: left; white-space: pre-wrap; font-size: 14px; max-height: 32vh; overflow: auto; margin-bottom: 10px; color: #E5E1D8; }
+    .upd-progress { height: 10px; background: #4A463F; border: 1px solid #000; margin-bottom: 6px; display: none; }
+    .upd-progress.show { display: block; }
+    .upd-progress-fill { height: 100%; width: 0%; background: #8FD6C8; }
+    .upd-status { font-size: 13px; color: #bdb7ad; min-height: 18px; margin-bottom: 8px; }
+    body.islands-mode .arena-only { display: none !important; }
+      /* v0.3.0: full-screen menus (shrine, update prompt) take the stage; HUD panels step aside so nothing overlaps. */
+    body:has(#upgrade-overlay.show) #hud-top, body:has(#upgrade-overlay.show) #hud-items, body:has(#upgrade-overlay.show) #isl-prompt,
+    body:has(#update-overlay.show) #hud-top, body:has(#update-overlay.show) #hud-items, body:has(#update-overlay.show) #isl-prompt { visibility: hidden; }
+</style>
   <script src="shim/storage.js"></script>
   <script src="shim/gamepad.js"></script>
   <script src="shim/nativepad.js"></script>
@@ -504,38 +602,48 @@
     <div id="world-fx-layer"></div>
     <div id="ui-root">
       <div id="hud-top" class="hud-top" style="display:none;">
-        <div class="ink-panel hud-vitals">
-          <div class="hud-label-sm">VITALITY</div>
+        <div class="ink-panel hud-vitals" id="hud-vitals">
           <div id="hp-row" class="hp-row"></div>
           <div class="shield-row">
             <span id="shield-text" class="shield-text">SHIELD 0/8</span>
             <div class="bar-track"><div id="shield-fill" class="bar-fill"></div></div>
           </div>
+          <div class="dash-row">
+            <span id="dash-text" class="dash-text">DASH READY</span>
+            <div class="bar-track dash-track"><div id="dash-fill" class="bar-fill dash-fill"></div></div>
+          </div>
         </div>
         <div class="ink-panel hud-wave islands-only" id="islands-panel">
           <div id="isl-where" class="wave-title">HOME • TIER 0</div>
-          <div class="isl-xp-row">
-            <span class="isl-xp-carried">CARRIED <b id="isl-carried">0</b> XP</span>
-            <span class="isl-xp-banked">BANKED <b id="isl-banked">0</b> XP</span>
-          </div>
         </div>
-        <div class="ink-panel hud-wave arena-only">
+        <div class="ink-panel hud-wave arena-only" id="arena-panel">
           <div id="wave-text" class="wave-title">WAVE 1 • 4 FOES</div>
           <div id="score-text" class="score-title">SCORE 0</div>
         </div>
         <div class="hud-right-wrap">
-          <div class="ink-panel hud-combo">
+          <div class="ink-panel hud-combo" id="hud-vibrance">
             <div class="combo-header">
-              <span id="combo-val" class="combo-val">0x COMBO</span>
               <span id="hue-state" class="hue-state">BLEACHED 0%</span>
+              <span id="combo-val" class="combo-val">0x COMBO</span>
             </div>
-            <div class="hue-track"><div id="hue-fill" class="hue-fill"></div></div>
-            <div class="hue-caption">HARBOR SATURATION</div>
+            <div id="hue-track" class="hue-track">
+              <div id="hue-fill" class="hue-fill"></div>
+              <div id="xp-fill" class="xp-fill islands-only"></div>
+            </div>
+            <div class="combo-timer"><div id="combo-timer-fill" class="combo-timer-fill"></div></div>
+            <div class="isl-xp-row islands-only">
+              <span class="isl-xp-carried">CARRIED <b id="isl-carried">0</b></span>
+              <span id="xp-next" class="xp-next">NEXT 15</span>
+              <span class="isl-xp-banked">BANKED <b id="isl-banked">0</b></span>
+            </div>
           </div>
-          <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound">SFX</button>
-          <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause Game">II</button>
+          <div class="hud-btns">
+            <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound">SFX</button>
+            <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause Game">II</button>
+          </div>
         </div>
       </div>
+      <div id="hud-items" class="hud-items"></div>
 
       <div id="isl-boss" class="isl-boss"><div id="isl-boss-name" class="isl-boss-name">HARBOR COLOSSUS</div><div class="isl-boss-track"><div id="isl-boss-fill" class="isl-boss-fill"></div></div></div>
       <div id="isl-prompt" class="isl-prompt"></div>
@@ -573,17 +681,32 @@
       <div class="modal-card upg-card">
         <div class="title-logo" style="font-size:28px; margin-bottom:6px;">SHRINE OF HUES</div>
         <div id="upg-bank" class="upg-bank">BANKED 0 XP</div>
+        <div class="upg-tabs-row"><span class="pad-hint">LB</span><div id="upg-tabs" class="upg-tabs"></div><span class="pad-hint">RB</span></div>
         <div id="upg-list" class="upg-list"></div>
         <button id="btn-upg-close" class="cta-btn secondary-btn" data-back type="button">CLOSE</button>
+      </div>
+    </div>
+
+    <div id="update-overlay" class="overlay-backdrop dim">
+      <div class="modal-card upd-card">
+        <div class="title-logo" style="font-size:28px; margin-bottom:6px;">UPDATE AVAILABLE</div>
+        <div id="upd-version" class="upd-version">v0.0.0</div>
+        <div id="upd-notes" class="upd-notes"></div>
+        <div id="upd-progress" class="upd-progress"><div id="upd-progress-fill" class="upd-progress-fill"></div></div>
+        <div id="upd-status" class="upd-status"></div>
+        <button id="btn-upd-go" class="cta-btn" type="button">UPDATE</button>
+        <button id="btn-upd-later" class="cta-btn secondary-btn" data-back type="button">LATER</button>
       </div>
     </div>
 
     <div id="pause-overlay" class="overlay-backdrop dim">
       <div class="modal-card" style="max-width:340px;">
         <div class="title-logo" style="font-size:32px; margin-bottom:18px;">PAUSED</div>
-        <button id="btn-resume" class="cta-btn" type="button">RESUME</button>
+        <button id="btn-resume" class="cta-btn" data-back type="button">RESUME</button>
         <button id="btn-decor" class="cta-btn secondary-btn" type="button" style="display:none;">DECOR: HIGH</button>
-        <button id="btn-leave-room" class="cta-btn secondary-btn" type="button" style="display:none;">LEAVE TEST ROOM</button>
+        <button id="btn-check-update" class="cta-btn secondary-btn" type="button">CHECK FOR UPDATES</button>
+        <button id="btn-leave-room" class="cta-btn secondary-btn" type="button">QUIT TO TITLE</button>
+        <div id="update-status" class="update-status"></div>
       </div>
     </div>
 

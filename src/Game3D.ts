@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { soundManager } from './audio';
 import type { IslandSfxKey, SfxKey } from './audio';
 import { ARENA_HALF_D, ARENA_HALF_W, BOON_POOL, DASH_CONFIG, getWaveSpawns, PALETTE, PLAYER_CONFIG } from './constants';
-import { Enemy3D, RopeProjectile3D } from './entities/Enemy3D';
+import { Enemy3D, RopeProjectile3D, SHOCK_CLEAR_HEIGHT } from './entities/Enemy3D';
 import { Player3D } from './entities/Player3D';
 import { DiagOverlay } from './diagnostics';
 import { getHapticsInfo, Rumble } from './haptics';
@@ -11,7 +11,7 @@ import { PadMenu } from './input/PadMenu';
 import { resolveAim, stickToWorld } from './input/aim';
 import { loadRecords, saveRecords, SaveRecord, setTouchControls } from './platform';
 import { resolveArenaObstacles } from './systems/ArenaPhysics';
-import { DomHud } from './systems/DomHud';
+import { DomHud, type HudExtra } from './systems/DomHud';
 import { HarborArena } from './systems/HarborArena';
 import { ModelLibrary } from './systems/ModelLibrary';
 import { TEST_ROOM_ENEMIES, TEST_ROOM_PIT_Y, TEST_ROOM_SPAWN, TestRoom } from './systems/TestRoom';
@@ -27,11 +27,12 @@ import {
   ISLANDS_PIT_Y,
   IslandDef,
   routeReachable,
+  islandReachability,
 } from './systems/Islands';
 import { DecorQuality, IslandDecor, loadDecorQuality, PALETTES, PickupState, saveDecorQuality } from './systems/IslandDecor';
 import { assetRegistry } from './assets/registry';
 import { IslandKit } from './systems/IslandKit';
-import { HOME_LEVEL, palette, Vibrance } from './systems/Vibrance';
+import { COMBO_DRAIN_RATE, COMBO_HIT_KEEP, COMBO_HOLD, HOME_LEVEL, palette, Vibrance, VIB_COMBO_BONUS, VIB_XP_THRESHOLDS } from './systems/Vibrance';
 import { PaintBloom, PaintMotes } from './systems/PaintFx';
 import { DECOR_DENSITY } from './systems/IslandDecor';
 import {
@@ -42,11 +43,38 @@ import {
   loadIslandSave,
   saveIslandSave,
   UpgradeId,
+  UPGRADES,
 } from './systems/IslandSave';
 import { IslandsHud } from './systems/IslandsHud';
+import { BUFFS, buffDef, combatStats, crateBuffChance, CombatStats, hyper, iconUrl, itemDef, ITEM_ICONS, itemOdds, ITEMS, MAX_PROC_DEPTH, MISSILE_DAMAGE, PROC_COEF, RARITY_COLORS, RARITY_NAMES, itemFromRarity, presetRarity, rollItem, rollRarity, type ChestKind, type Rarity } from './systems/Loot';
+import {
+  arenaBossAllowed,
+  arenaThreat,
+  BOSS_DROP_WEIGHTS,
+  clampTier,
+  ELITE_CHANCE,
+  ELITE_DROP_CHANCE,
+  ELITE_DROP_WEIGHTS,
+  eliteRolls,
+  guaranteedEliteWave,
+  islandBossAllowed,
+  islandEliteRolls,
+  RANDOM_BOSS_CHANCE,
+  rollWeighted,
+  THREAT_OPTS,
+  TIER_THREAT,
+} from './systems/Threat';
+import { Missiles } from './systems/Missiles';
+import { clearUpdateCache, parseRelease, UpdateUi } from './systems/Updater';
 import { EnemyKind, GameStateSnapshot, ScreenState } from './types';
 
 const INV_SQRT2 = Math.SQRT1_2;
+
+/** v0.3.0 arena spawn queue entry: a kind plus an optional GILDED elite / wandering-boss modifier. */
+interface SpawnEntry {
+  kind: EnemyKind;
+  mod?: 'elite' | 'boss';
+}
 
 export class Game3D {
   private canvas: HTMLCanvasElement;
@@ -62,7 +90,7 @@ export class Game3D {
 
   private enemies: Enemy3D[] = [];
   private ropes: RopeProjectile3D[] = [];
-  private pendingSpawns: EnemyKind[] = [];
+  private pendingSpawns: SpawnEntry[] = [];
   private spawnTimer = 0;
 
   private screenState: ScreenState = 'title';
@@ -73,6 +101,9 @@ export class Game3D {
   private maxCombo = 0;
   private comboTimer = 0;
   private comboDecayMult = 1;
+  private comboDrainAcc = 0;
+  private shockHits = 0;
+  private shockDodges = 0;
   private shieldChargeCounter = 0;
   private splashBurstEnabled = false;
 
@@ -83,6 +114,19 @@ export class Game3D {
   private simTime = 0;
   private waveTransitionDelay = 0;
   private debugHoldWave = false;
+  private readonly tmpV = new THREE.Vector3();
+  private readonly tmpBuf = new THREE.Vector2();
+  // v0.3.0 threat: random bosses / elites
+  private lastBossWave = -99;
+  private lastRandomBossIsland = -99;
+  private debugTier: number | null = null;
+  private debugForce: { boss?: boolean; elite?: boolean } = {};
+  private threatLog = { elites: 0, randomBosses: 0, eliteDrops: 0, bossDrops: [] as Rarity[], bossWaves: [] as number[], bossIslands: [] as number[] };
+  /** v0.3.0 arena run loot (boss / elite drops): items + buffs that last for the run only. */
+  private arenaLoot: { items: Record<string, number>; buffs: { id: string; t: number }[] } = { items: {}, buffs: [] };
+  /** v0.3.0 scripted-bot input (difficulty sim): replaces keyboard / pad when set. */
+  private botInput: (() => { moveX: number; moveZ: number; jump: boolean; dash: boolean; strikeAt: { x: number; z: number } | null; aim: { x: number; z: number } | null }) | null = null;
+  private botStrikeAt: { x: number; z: number } | null = null;
   /** 'arena' = the wave game; 'testroom' = platforming sandbox (no waves/boons, pits, dead-zone camera). */
   private mode: 'arena' | 'testroom' | 'islands' = 'arena';
   // ---- ISLANDS mode state ----
@@ -102,6 +146,7 @@ export class Game3D {
   private clearedIslands = new Set<number>();
   private onShrine = false;
   private recallHeld = 0;
+  private quitCount = 0;
   private recallBlocked = false;
   private islandDeaths = 0;
   private recalls = 0;
@@ -127,6 +172,21 @@ export class Game3D {
   /** v0.2.8: what the last boss kill awarded (debug / tests). */
   private lastBossKill: { awakened: boolean; xp: number; bankedAdded: number; carriedAdded: number; island: number } | null = null;
   private chestsOpened = 0;
+  // ---- v0.3.0 loot / crit / procs ----
+  private missiles = new Missiles();
+  private updateUi = new UpdateUi();
+  private stats: CombatStats = { damageMult: 1, atkSpeed: 1, critChance: 0, critMult: 1.75, xpMult: 1, magnet: 0, luck: 0 };
+  private critMode: 'random' | 'always' | 'never' = 'random';
+  private forceMissileNext = false;
+  private lastHitInfo = new Map<number, { coef: number; depth: number }>();
+  private trailPts: { x: number; z: number; y: number; t: number }[] = [];
+  private trailDrop = 0;
+  private trailTick = 0;
+  private buffSaveTimer = 0;
+  private lootNeedMsgAt = -1e9;
+  private procLog = { crits: 0, missiles: 0, missileHits: 0, splashes: 0, wakes: 0, heals: 0, revives: 0, trailHits: 0, procDepthMax: 0, chests: 0, items: 0, buffs: 0 };
+  private lootPrompt: PickupState | null = null;
+  private lastLoot: { id: string; name: string; rarity: string; chest: string; cost: number } | null = null;
   private testRoom: TestRoom | null = null;
   // ---- v0.2.7 vibrance: combo -> world colour ----
   private vib = new Vibrance();
@@ -183,7 +243,13 @@ export class Game3D {
 
     this.arena = new HarborArena(this.scene, this.models);
     this.player = new Player3D(this.scene, this.models);
-    this.scene.add(this.bloom.mesh, this.motes.points);
+    this.scene.add(this.bloom.mesh, this.motes.points, this.missiles.group);
+    // v0.3.0 updater: one (6 h cached) check at launch on the title screen. Automated browsers (headless tests) skip it.
+    if (!navigator.webdriver) {
+      window.setTimeout(() => {
+        if (this.screenState === 'title') void this.updateUi.check(false, false);
+      }, 1500);
+    }
     document.getElementById('btn-testroom')?.addEventListener('click', () => {
       if (this.screenState === 'title') this.loadTestRoom();
     });
@@ -218,6 +284,8 @@ export class Game3D {
       onTogglePause: () => {
         if (this.screenState === 'playing') {
           this.paused = !this.paused;
+          // RESUME is also bound to B (= dash): treat the dash button as already held so resuming never starts a dash.
+          if (!this.paused) this.dashPrevHeld = true;
           soundManager.play('ui_click', 0.7);
         }
       },
@@ -234,7 +302,7 @@ export class Game3D {
     });
 
     this.updateCamera(1);
-    this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+    this.hud.sync(this.getSnapshot(), this.shieldNeed());
   }
 
   public startLoop(): void {
@@ -343,6 +411,8 @@ export class Game3D {
     this.screenState = 'playing';
     this.score = 0;
     this.wave = 1;
+    this.lastBossWave = -99;
+    this.arenaLoot = { items: {}, buffs: [] };
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
@@ -379,6 +449,8 @@ export class Game3D {
     this.player.facingAngle = Math.PI * 0.5;
     this.score = 0;
     this.wave = 1;
+    this.lastBossWave = -99;
+    this.arenaLoot = { items: {}, buffs: [] };
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
@@ -393,11 +465,6 @@ export class Game3D {
     this.paused = false;
     this.screenState = 'playing';
     this.camTarget.set(this.player.x, 0.8, this.player.z);
-    const leave = document.getElementById('btn-leave-room');
-    if (leave) {
-      leave.style.display = '';
-      leave.textContent = 'LEAVE TEST ROOM';
-    }
     setTouchControls(true);
     this.spawnRoomEnemies();
   }
@@ -406,14 +473,37 @@ export class Game3D {
     this.leaveMode();
   }
 
-  /** Pause-menu "LEAVE": test room / islands back to the title (arena restored underneath). */
+  /**
+   * Pause-menu "QUIT TO TITLE" from ANY mode (arena, islands, test room). v0.3.0 fix: this used to return early in the
+   * arena and the button was hidden there, so a paused arena run had no way out but RESUME.
+   */
   public leaveMode(): void {
-    if (this.mode === 'arena') return;
     soundManager.play('ui_click', 0.85);
+    if (this.recallHeld > 0) this.cancelRecallAudio(false);
     if (this.mode === 'testroom') this.unloadTestRoom();
-    else this.unloadIslands();
+    else if (this.mode === 'islands') this.unloadIslands();
+    // Arena (and whatever the unloads restored): no enemies, spawns, delayed cues, missiles, paint or banners left behind.
+    this.clearEntities();
+    this.pendingCues = [];
+    this.recallHeld = 0;
+    soundManager.stopRecallChannel();
+    soundManager.setIslandAmbience(null);
+    this.bloom.clear();
+    this.arena.clearPaint();
+    this.hud.clearWorldFx();
+    this.hud.hideBoons();
+    this.updateUi.hide();
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.comboHold = false;
+    this.vib.reset();
+    this.hitstopTimer = 0;
+    this.player.cancelDashCharge();
+    this.player.reset(0, 0);
+    this.dashPrevHeld = true; // A / B may still be down: never let the title frame start a dash charge
     this.paused = false;
     this.screenState = 'title';
+    this.quitCount++;
     setTouchControls(false);
   }
 
@@ -425,8 +515,6 @@ export class Game3D {
     this.arena.lightFollow = 0.5;
     this.player.world = ARENA_WORLD;
     this.player.reset(0, 0);
-    const leave = document.getElementById('btn-leave-room');
-    if (leave) leave.style.display = 'none';
   }
 
   private spawnRoomEnemies(): void {
@@ -539,6 +627,8 @@ export class Game3D {
     this.pitFalls = 0;
     this.score = 0;
     this.wave = 1;
+    this.lastBossWave = -99;
+    this.arenaLoot = { items: {}, buffs: [] };
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
@@ -554,11 +644,6 @@ export class Game3D {
     this.player.reset(0, 0);
     applyUpgrades(this.player, this.islandSave, true);
     this.respawnAtHome();
-    const leave = document.getElementById('btn-leave-room');
-    if (leave) {
-      leave.style.display = '';
-      leave.textContent = 'LEAVE TO TITLE';
-    }
     this.syncDecorButton(true);
     this.islandsHud.setActive(true);
     setTouchControls(true);
@@ -578,8 +663,6 @@ export class Game3D {
     this.arena.lightFollow = 0.5;
     this.player.world = ARENA_WORLD;
     this.player.reset(0, 0);
-    const leave = document.getElementById('btn-leave-room');
-    if (leave) leave.style.display = 'none';
   }
 
   private buildIslandVisuals(): void {
@@ -667,6 +750,8 @@ export class Game3D {
     }
     if (this.islandKit) this.islandKit.setWindow(wins, this.islandSave.seed, (isl) => PALETTES[isl.decor.palette].tint);
     else this.islandMesh.setBlocks(tinted, (blk) => blk.top - ISLAND_DEPTH);
+    // v0.3.0: chests pre-roll their rarity as they enter the window (Tim's models show it; opening draws from that pool).
+    for (const isl of wins) for (const pk of isl.pickups) if (pk.kind === 'loot' && !pk.rarity) pk.rarity = presetRarity(pk.loot ?? 'small', this.islandSave.upgrades.luck, this.islandSave.seed, pk.id);
     this.decor?.setWindow(wins, this.donePickups());
     this.beaconIsland = -2;
     const big = 1e5;
@@ -731,6 +816,10 @@ export class Game3D {
 
   private grantPickup(p: PickupState): void {
     if (!this.decor || p.done) return;
+    if (p.def.kind === 'loot') {
+      this.openLootChest(p);
+      return;
+    }
     const xp = Math.max(1, Math.round(p.def.baseXp * difficultyFor(Math.max(1, p.island)).xpScale));
     this.carriedXp += xp;
     this.decor.markDone(p);
@@ -741,13 +830,18 @@ export class Game3D {
       saveIslandSave(this.islandSave);
       soundManager.playCue('chest_open', 1, d.where === 'branch' ? 200 : 0);
       this.hud.spawnFloatingText(d.x, d.y + 1.6, d.z, `+${xp} XP`, '#FFD27A');
-      this.hud.showBanner('SECRET CACHE', `+${xp} XP`, 1500);
+      // v0.3.0: a secret cache also holds a free item (small-chest odds).
+      const it = rollItem('secret', this.stats.luck, Math.random);
+      this.lastLoot = { id: it.id, name: it.name, rarity: it.rarity, chest: 'secret', cost: 0 };
+      this.giveLoot(it.id, 1, false);
+      this.hud.showBanner(`SECRET CACHE • ${it.name}`, `+${xp} XP • ${it.desc}`, 2000, RARITY_COLORS[it.rarity]);
       Rumble.dashReset();
     } else if (d.kind === 'crate') {
       this.runPickups.add(d.id);
       soundManager.playCue('crate_break', 1, (Math.random() - 0.5) * 300);
       this.hud.spawnFloatingText(d.x, d.y + 1.2, d.z, `+${xp}`, '#F4A261');
       this.triggerShake(0.05, 0.1);
+      if (Math.random() < crateBuffChance(this.stats.luck)) this.giveLoot(BUFFS[Math.floor(Math.random() * BUFFS.length)].id);
     } else {
       this.runPickups.add(d.id);
       const ladder = [0, 200, 400, 700, 900];
@@ -760,6 +854,7 @@ export class Game3D {
 
   private updatePickups(interact: boolean): void {
     const decor = this.decor;
+    this.lootPrompt = null;
     if (!decor) return;
     const p = this.player;
     for (const pk of decor.pickups) {
@@ -770,9 +865,17 @@ export class Game3D {
       const dxz = Math.hypot(dx, dz);
       if (d.kind === 'chest') {
         if (Math.abs(p.y - d.y) < 1.0 && (dxz < 1.3 || (dxz < 2.2 && interact))) this.grantPickup(pk);
+      } else if (d.kind === 'loot') {
+        // Loot chests open with a strike (or the interact button); the free sketch box also opens by walking into it.
+        if (Math.abs(p.y - d.y) < 1.0 && dxz < 3.2) {
+          const near = dxz < 2.4;
+          if (near) this.lootPrompt = pk;
+          const struck = p.canHitEnemyWithSlash(d.x, d.y, d.z, 0.6);
+          if (struck || (near && interact) || (d.loot === 'free' && dxz < 1.3)) this.openLootChest(pk);
+        }
       } else if (d.kind === 'crate') {
         if (dxz < 3.5 && (p.canHitEnemyWithSlash(d.x, d.y, d.z, 0.45) || p.canHitEnemyWithDash(d.x, d.y, d.z, 0.45))) this.grantPickup(pk);
-      } else if (Math.hypot(dxz, d.y - (p.y + 0.9)) < 1.2) {
+      } else if (Math.hypot(dxz, d.y - (p.y + 0.9)) < 1.2 + this.stats.magnet) {
         this.grantPickup(pk);
       }
     }
@@ -864,6 +967,8 @@ export class Game3D {
       e.confine = confine;
       e.islandIndex = i;
       e.damage = diff.damage;
+      e.baseSpeedMult = diff.speed;
+      e.baseAttackRate = diff.attackRate;
       e.maxHp = Math.round(e.maxHp * diff.hpScale);
       e.hp = e.maxHp;
       e.xpValue = Math.round(BASE_XP[kind] * diff.xpScale);
@@ -897,6 +1002,20 @@ export class Game3D {
         if (kind === 'dock_capstan') capstans++;
         const sp = isl.spawnSpots[k % isl.spawnSpots.length];
         add(kind, sp.x, sp.z);
+      }
+      // v0.3.0 GILDED elites (tier-scaled rolls from island 3) and the rare wandering colossus (no NEW HOME).
+      const tier = this.threatTier();
+      const mine = this.enemies.filter((e) => e.islandIndex === i && !e.isElite);
+      for (let k = 0; k < islandEliteRolls(i) && k < mine.length; k++) {
+        if (this.debugForce.elite || Math.random() < ELITE_CHANCE[tier]) this.makeEliteEnemy(mine[k]);
+      }
+      if (islandBossAllowed(i, this.lastRandomBossIsland, BOSS_EVERY) && (this.debugForce.boss || Math.random() < RANDOM_BOSS_CHANCE[tier])) {
+        this.lastRandomBossIsland = i;
+        this.threatLog.bossIslands.push(i);
+        const boss = add('dock_capstan', isl.center.x + 3, isl.center.z);
+        this.makeRandomBoss(boss, diff.damage + 1, 4);
+        boss.xpValue = Math.round(BOSS_XP * 0.75 * diff.xpScale);
+        this.colossusStirs(`ISLAND ${i}`);
       }
     }
     this.spawnedIslands.add(i);
@@ -963,7 +1082,11 @@ export class Game3D {
 
     let prompt: string | null = null;
     if (onShrine) prompt = 'SHRINE — LB / E: UPGRADES';
-    else if (c === home) prompt = 'STEP ON THE SHRINE TO BANK XP';
+    else if (this.lootPrompt && !this.lootPrompt.done) {
+      const cost = this.lootCost(this.lootPrompt);
+      const kind = this.lootPrompt.def.loot === 'large' ? 'GRAND CHEST' : this.lootPrompt.def.loot === 'free' ? 'SKETCH BOX' : 'PAINTED CHEST';
+      prompt = cost === 0 ? `${kind} — STRIKE TO OPEN (FREE)` : this.carriedXp >= cost ? `${kind} — STRIKE: OPEN FOR ${cost} XP` : `${kind} — NEEDS ${cost} CARRIED XP`;
+    } else if (c === home) prompt = 'STEP ON THE SHRINE TO BANK XP';
     else if (this.recallBlocked) prompt = 'RECALL INTERRUPTED — RELEASE TO RETRY';
     this.islandsHud.setPrompt(prompt);
 
@@ -1007,7 +1130,7 @@ export class Game3D {
     if (buyUpgrade(this.islandSave, id)) {
       saveIslandSave(this.islandSave);
       applyUpgrades(this.player, this.islandSave, false);
-      soundManager.play('upgrade_buy', 0.8, [0, 200, 400, 700][['charge', 'cooldown', 'distance', 'maxHp'].indexOf(id)] ?? 0);
+      soundManager.play('upgrade_buy', 0.8, [0, 200, 400, 700, 900, 100, 300, 500, 800, 1000][UPGRADES.findIndex((u) => u.id === id)] ?? 0);
       Rumble.dashReset();
     } else {
       soundManager.play('ui_click', 0.5, -600);
@@ -1049,6 +1172,14 @@ export class Game3D {
     this.cancelRecallAudio(false);
     this.carriedXp = 0;
     this.islandDeaths += 1;
+    // v0.3.0: relics (items) and buffs last until death; banking keeps them.
+    const relics = Object.values(this.islandSave.items).reduce((a, b) => a + b, 0);
+    this.islandSave.items = {};
+    this.islandSave.buffs = [];
+    saveIslandSave(this.islandSave);
+    this.missiles.clear();
+    this.trailPts = [];
+    if (relics > 0) this.pendingBanners.push({ at: this.simTime + 2.3, title: 'RELICS LOST', label: `${relics} ITEM${relics > 1 ? 'S' : ''} SCATTERED`, ms: 1600 });
     this.player.hp = this.player.maxHp;
     this.respawnAtHome();
     this.player.invulnTimer = 1.5;
@@ -1120,6 +1251,8 @@ export class Game3D {
     this.player.reset(0, 0);
     this.score = 0;
     this.wave = 1;
+    this.lastBossWave = -99;
+    this.arenaLoot = { items: {}, buffs: [] };
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
@@ -1137,6 +1270,9 @@ export class Game3D {
   }
 
   private clearEntities(): void {
+    this.missiles.clear();
+    this.trailPts = [];
+    this.lastHitInfo.clear();
     for (const e of this.enemies) e.destroy();
     this.enemies = [];
     for (const r of this.ropes) this.scene.remove(r.mesh);
@@ -1150,26 +1286,49 @@ export class Game3D {
     this.pendingSpawns = [];
     for (const s of cfg.spawns) {
       for (let i = 0; i < s.count; i++) {
-        this.pendingSpawns.push(s.kind);
+        this.pendingSpawns.push({ kind: s.kind });
       }
     }
-    this.pendingSpawns.sort((a, b) => (a === 'dock_capstan' ? 1 : b === 'dock_capstan' ? -1 : Math.random() - 0.5));
+    // v0.3.0 combo threat: a hot streak adds bodies to the wave (up to +40% at AWAKENED).
+    const tier = this.threatTier();
+    const extra = Math.round(this.pendingSpawns.length * TIER_THREAT.spawnExtra[tier]);
+    const mix: EnemyKind[] = ['gull_drone', 'rope_wight', 'ash_porter', 'gull_drone', 'rope_wight'];
+    for (let k = 0; k < extra; k++) this.pendingSpawns.push({ kind: mix[k % mix.length] });
+    this.pendingSpawns.sort((a, b) => (a.kind === 'dock_capstan' ? 1 : b.kind === 'dock_capstan' ? -1 : Math.random() - 0.5));
+    // GILDED elites: guaranteed on waves 5, 8, 12, 16 ..., plus tier-scaled rolls.
+    let elites = guaranteedEliteWave(waveNum) && !THREAT_OPTS.legacy ? 1 : 0;
+    for (let k = 0; k < (THREAT_OPTS.legacy ? 0 : eliteRolls(waveNum)); k++) if (this.debugForce.elite || Math.random() < ELITE_CHANCE[tier]) elites++;
+    for (let k = 0, placed = 0; k < this.pendingSpawns.length && placed < elites; k++) {
+      const q = this.pendingSpawns[this.pendingSpawns.length - 1 - k];
+      if (q.kind === 'gull_drone') continue;
+      q.mod = 'elite';
+      placed++;
+    }
     this.spawnTimer = 0.25;
     this.waveTransitionDelay = 0;
     this.hud.showWaveBanner(waveNum, cfg.label);
+    // Random boss: tier-scaled, none before wave 6, never within 4 waves of the last one.
+    if (!THREAT_OPTS.legacy && arenaBossAllowed(waveNum, this.lastBossWave) && (this.debugForce.boss || Math.random() < RANDOM_BOSS_CHANCE[tier])) {
+      this.lastBossWave = waveNum;
+      this.threatLog.bossWaves.push(waveNum);
+      this.pendingSpawns.splice(Math.min(2, this.pendingSpawns.length), 0, { kind: 'dock_capstan', mod: 'boss' });
+      this.colossusStirs(`WAVE ${waveNum}`);
+      this.spawnTimer = 1.8;
+    }
 
     this.spawnNextFromQueue();
     this.spawnNextFromQueue();
   }
 
   private debugSpawn(kind: EnemyKind, x: number, z: number): void {
-    this.pendingSpawns.unshift(kind);
+    this.pendingSpawns.unshift({ kind });
     this.spawnNextFromQueue(x, z);
   }
 
   private spawnNextFromQueue(forceX?: number, forceZ?: number): void {
-    const kind = this.pendingSpawns.shift();
-    if (!kind) return;
+    const entry = this.pendingSpawns.shift();
+    if (!entry) return;
+    const kind = entry.kind;
 
     // Spawn around arena perimeter at safe distance from player
     let sx = 0;
@@ -1190,8 +1349,16 @@ export class Game3D {
       sx = forceX;
       sz = forceZ;
     }
-    const waveScale = 1 + (this.wave - 1) * 0.14;
+    const arenaT = this.mode === 'arena' ? arenaThreat(this.wave) : null;
+    const waveScale = arenaT ? arenaT.hp : 1 + (this.wave - 1) * 0.14;
     const enemy = new Enemy3D(this.scene, this.models, kind, sx, sz, waveScale);
+    if (arenaT) {
+      enemy.damage = arenaT.damage;
+      enemy.baseSpeedMult = arenaT.speed;
+      enemy.baseAttackRate = arenaT.attackRate;
+    }
+    if (entry.mod === 'elite') this.makeEliteEnemy(enemy);
+    else if (entry.mod === 'boss') this.makeRandomBoss(enemy, (arenaT?.damage ?? 1) + 1, 5);
 
     enemy.onSpawnRope = (rx, ry, rz, vx, vy, vz) => {
       const ropeGroup = new THREE.Group();
@@ -1214,31 +1381,144 @@ export class Game3D {
       const distXZ = Math.hypot(this.player.x - ax, this.player.z - az);
       const distY = Math.abs(this.player.y - ay);
       if (distXZ > hitRadius + PLAYER_CONFIG.radius || distY > 2.2) return false;
-
-      const outcome = this.player.takeHit(dirX, dirZ);
-      if (outcome !== 'invuln') this.interruptRecall();
-      if (outcome === 'shield_blocked') {
-        Rumble.shieldBreak();
-        this.triggerShake(0.18, 0.35);
-        this.hud.spawnFloatingText(this.player.x, this.player.y + 2.5, this.player.z, 'SHIELD BLOCKED!', '#F4A261');
-        this.arena.splashPaint(this.player.x, this.player.z, 1.35, PALETTE.GOLD);
-      } else if (outcome === 'damaged') {
-        Rumble.hurt();
-        this.combo = 0;
-        this.comboTimer = 0;
-        this.shieldChargeCounter = 0;
-        this.triggerShake(0.24, 0.52);
-        this.hitstopTimer = 0.06;
-        if (enemy.damage > 1) this.player.hp = Math.max(0, this.player.hp - (enemy.damage - 1));
-        if (this.player.hp <= 0) {
-          if (this.mode === 'islands') this.islandDeath();
-          else this.triggerGameOver();
-        }
-      }
+      this.enemyHitsPlayer(enemy, dirX, dirZ);
       return true;
+    };
+    // v0.3.0: ground shockwave (capstan / boss slam). The band hits only if the hero's feet are within
+    // SHOCK_CLEAR_HEIGHT of the slam's ground plane while it passes; airborne = hop over it.
+    enemy.onRingCheck = (ax, groundY, az, rIn, rOut) => {
+      const d = Math.hypot(this.player.x - ax, this.player.z - az);
+      const pr = PLAYER_CONFIG.radius;
+      if (d + pr < rIn || d - pr > rOut) return 'none';
+      const lift = this.player.y - groundY;
+      if (lift > SHOCK_CLEAR_HEIGHT) return this.player.grounded ? 'none' : 'dodged';
+      if (lift < -SHOCK_CLEAR_HEIGHT) return 'none'; // lower ground (a bowl): the wave rolls over the rim
+      const l = Math.max(0.001, d);
+      this.enemyHitsPlayer(enemy, (this.player.x - ax) / l, (this.player.z - az) / l);
+      this.shockHits++;
+      return 'hit';
+    };
+    enemy.onRingDodged = () => {
+      this.shockDodges++;
+      this.hud.spawnFloatingText(this.player.x, this.player.y + 2.3, this.player.z, 'OVER!', '#FFE08A');
+      this.arena.splashPaint(this.player.x, this.player.z, 0.9, PALETTE.GOLD);
+      soundManager.play('dash', 0.35, 900);
+      // Small reward: +2 combo and a refreshed hold window.
+      this.combo += 2;
+      this.maxCombo = Math.max(this.maxCombo, this.combo);
+      this.comboTimer = this.comboHoldTime();
     };
 
     this.enemies.push(enemy);
+  }
+
+  private enemyHitsPlayer(enemy: Enemy3D, dirX: number, dirZ: number): void {
+    const outcome = this.player.takeHit(dirX, dirZ);
+    if (outcome !== 'invuln') this.interruptRecall();
+    if (outcome === 'shield_blocked') {
+      Rumble.shieldBreak();
+      this.triggerShake(0.18, 0.35);
+      this.hud.spawnFloatingText(this.player.x, this.player.y + 2.5, this.player.z, 'SHIELD BLOCKED!', '#F4A261');
+      this.arena.splashPaint(this.player.x, this.player.z, 1.35, PALETTE.GOLD);
+    } else if (outcome === 'damaged') {
+      Rumble.hurt();
+      // v0.3.0 islands: a hit knocks off some combo (never carried-XP vibrance); the arena keeps the classic reset.
+      if (this.mode === 'islands') {
+        this.combo = Math.floor(this.combo * COMBO_HIT_KEEP);
+        this.comboHold = false;
+      } else {
+        this.combo = 0;
+        this.comboTimer = 0;
+      }
+      this.shieldChargeCounter = 0;
+      this.triggerShake(0.24, 0.52);
+      this.hitstopTimer = 0.06;
+      if (enemy.damage > 1) this.player.hp = Math.max(0, this.player.hp - (enemy.damage - 1));
+      if (this.player.hp <= 0) {
+        if (this.mode === 'islands' && this.stack('undying_hue') > 0) {
+          // UNDYING HUE: consumed to cheat death.
+          this.islandSave.items.undying_hue -= 1;
+          if (this.islandSave.items.undying_hue <= 0) delete this.islandSave.items.undying_hue;
+          saveIslandSave(this.islandSave);
+          this.procLog.revives++;
+          this.player.hp = this.player.maxHp;
+          this.player.invulnTimer = 2.0;
+          this.spawnBloom(this.player.x, this.player.z, this.player.y, 3.0);
+          this.hud.showBanner('UNDYING HUE', 'DEATH CHEATED • RELIC CONSUMED', 1800, RARITY_COLORS.legendary);
+          soundManager.play('shrine_bank', 0.8, 300);
+        } else if (this.mode === 'islands') this.islandDeath();
+        else this.triggerGameOver();
+      }
+    }
+  }
+
+  /** Hits needed to charge the colour shield: boon threshold, +1 per 4 arena waves (fewer free blocks later). */
+  private shieldNeed(): number {
+    return this.player.boons.shieldThreshold + (this.mode === 'arena' ? arenaThreat(this.wave).shieldExtra : 0);
+  }
+
+  /** Combo / vibrance tier that drives threat (0 BLEACHED .. 4 AWAKENED). */
+  private threatTier(): number {
+    if (THREAT_OPTS.legacy) return 0;
+    return clampTier(this.debugTier ?? this.vib.tier);
+  }
+
+  /** GILDED: +1 damage only from arena wave 10 / island 8 (earlier elites are tanky and quick, not deadlier). */
+  private makeEliteEnemy(e: Enemy3D): void {
+    const late = this.mode === 'islands' ? e.islandIndex >= 8 : this.wave >= 10;
+    e.makeElite(2.6, late ? 1 : 0);
+    this.threatLog.elites++;
+    this.hud.spawnFloatingText(e.x, e.baseY + e.getHpBarHeight() + 0.5, e.z, 'GILDED', '#F4C95D');
+    soundManager.play('shield_up', 0.55, -500);
+  }
+
+  /** Tim's Harbor Colossus as a wandering boss (dock_capstan behaviour), scaled by the wave / island. */
+  private makeRandomBoss(e: Enemy3D, damage: number, hpMult: number): void {
+    if (this.models.has('harbor_colossus')) {
+      e.setModel(this.models.instantiate('harbor_colossus', true));
+      e.model.traverse((o) => {
+        o.castShadow = false;
+      });
+      e.makeBoss(2.0, hpMult, false);
+    } else e.makeBoss(2.0, hpMult);
+    e.randomBoss = true;
+    e.damage = damage;
+    this.threatLog.randomBosses++;
+  }
+
+  /** Telegraph: banner + a low telegraph hit layered under boss_arrive (existing cues). */
+  private colossusStirs(where: string): void {
+    this.pendingBanners.push({ at: this.simTime + 0.9, title: 'A COLOSSUS STIRS', label: `${where} • A WANDERING BOSS`, ms: 2400 });
+    soundManager.play('telegraph', 0.85, -700);
+    soundManager.play('boss_arrive', 0.9);
+    soundManager.duck(2.8);
+    Rumble.shieldBreak();
+  }
+
+  /** Boss: guaranteed item, uncommon+ (~30% legendary). Elite: 18% item, mostly uncommon. */
+  private threatDrop(enemy: Enemy3D): void {
+    let rar: Rarity | null = null;
+    if (enemy.isBoss) rar = rollWeighted(BOSS_DROP_WEIGHTS, Math.random);
+    else if (enemy.isElite && Math.random() < ELITE_DROP_CHANCE) rar = rollWeighted(ELITE_DROP_WEIGHTS, Math.random);
+    if (!rar) return;
+    const it = itemFromRarity(rar, Math.random);
+    if (enemy.isBoss) this.threatLog.bossDrops.push(rar);
+    else this.threatLog.eliteDrops++;
+    const milestone = enemy.isBoss && !enemy.randomBoss && this.mode === 'islands';
+    // Milestone bosses already show NEW HOME: the item banner waits its turn.
+    this.giveLoot(it.id, 1, !milestone);
+    if (milestone) this.pendingBanners.push({ at: this.simTime + 5.4, title: it.name, label: `${RARITY_NAMES[it.rarity]} • ${it.desc}`, ms: 2200 });
+    this.hud.spawnFloatingText(enemy.x, enemy.baseY + enemy.getHpBarHeight() + 1.1, enemy.z, it.name, RARITY_COLORS[it.rarity]);
+    if (!enemy.isBoss) this.spawnBloom(enemy.x, enemy.z, enemy.baseY, 1.2); // bosses already burst on death
+  }
+
+  private lootActive(): boolean {
+    return this.mode === 'islands' || this.mode === 'arena';
+  }
+
+  /** Item / buff store for the current mode: the islands save, or the arena run. */
+  private lootStore(): { items: Record<string, number>; buffs: { id: string; t: number }[] } {
+    return this.mode === 'arena' ? this.arenaLoot : this.islandSave;
   }
 
   private triggerGameOver(): void {
@@ -1294,7 +1574,7 @@ export class Game3D {
       }
       this.keysJustPressed.clear();
       this.updateCamera(dt);
-      this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+      this.hud.sync(this.getSnapshot(), this.shieldNeed());
       return;
     }
 
@@ -1313,7 +1593,7 @@ export class Game3D {
       }
       this.keysJustPressed.clear();
       this.updateCamera(dt);
-      this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+      this.hud.sync(this.getSnapshot(), this.shieldNeed());
       return;
     }
 
@@ -1324,7 +1604,7 @@ export class Game3D {
       }
       this.keysJustPressed.clear();
       this.updateCamera(dt);
-      this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+      this.hud.sync(this.getSnapshot(), this.shieldNeed());
       return;
     }
 
@@ -1335,11 +1615,12 @@ export class Game3D {
       this.dashPrevHeld = this.isDashHeld();
       this.keysJustPressed.clear();
       this.updateCamera(dt);
-      this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+      this.hud.sync(this.getSnapshot(), this.shieldNeed());
       return;
     }
     if (this.consumeJustPressed('KeyP') || this.consumeJustPressed('Escape') || this.pad.consume('start')) {
       this.paused = !this.paused;
+      if (!this.paused) this.dashPrevHeld = true;
     }
     if (this.paused) {
       if (this.recallHeld > 0) {
@@ -1349,7 +1630,7 @@ export class Game3D {
       this.player.cancelDashCharge();
       this.dashPrevHeld = this.isDashHeld();
       this.keysJustPressed.clear();
-      this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+      this.hud.sync(this.getSnapshot(), this.shieldNeed());
       return;
     }
 
@@ -1357,7 +1638,7 @@ export class Game3D {
       this.hitstopTimer -= dt;
       this.keysJustPressed.clear();
       this.updateCamera(dt);
-      this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+      this.hud.sync(this.getSnapshot(), this.shieldNeed());
       return;
     }
 
@@ -1368,7 +1649,8 @@ export class Game3D {
     if (jumpPressed) this.player.queueJump();
     this.updateDashInput(dt, dashHeld, dashAim);
     if (strikePressed) {
-      if (strikeFromPad) this.padStrike();
+      if (this.botInput && this.botStrikeAt) this.player.tryStrike(this.botStrikeAt.x, this.botStrikeAt.z);
+      else if (strikeFromPad) this.padStrike();
       else this.player.tryStrike();
     }
 
@@ -1379,12 +1661,26 @@ export class Game3D {
       this.updateIslands(dt, interactPressed);
     }
 
+    this.updateLoot(dt);
+
     if (this.combo > 0) {
       this.comboTimer -= dt;
-      if (this.comboHold) this.comboTimer = PLAYER_CONFIG.comboDecayTime;
+      if (this.comboHold) this.comboTimer = this.comboHoldTime();
       if (this.comboTimer <= 0) {
-        this.combo = 0;
-        this.shieldChargeCounter = 0;
+        if (this.mode === 'islands') {
+          // v0.3.0: after the hold window the combo drains slowly instead of snapping to 0.
+          this.comboDrainAcc += COMBO_DRAIN_RATE * dt;
+          const drop = Math.floor(this.comboDrainAcc);
+          if (drop > 0) {
+            this.comboDrainAcc -= drop;
+            this.combo = Math.max(0, this.combo - drop);
+          }
+          this.comboTimer = 0;
+          if (this.combo === 0) this.shieldChargeCounter = 0;
+        } else {
+          this.combo = 0;
+          this.shieldChargeCounter = 0;
+        }
       }
     }
 
@@ -1393,15 +1689,19 @@ export class Game3D {
 
     if (this.mode === 'arena' && this.pendingSpawns.length > 0) {
       this.spawnTimer -= dt;
-      if (this.spawnTimer <= 0 && this.enemies.length < 6) {
+      const at = arenaThreat(this.wave);
+      if (this.spawnTimer <= 0 && this.enemies.length < at.maxAlive) {
         this.spawnNextFromQueue();
-        this.spawnTimer = Math.max(0.95, 2.0 - this.wave * 0.12);
+        this.spawnTimer = at.spawnGap;
       }
     }
 
     // Update enemies and check player slash / dash collisions
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
+      const tt = this.mode === 'testroom' ? 0 : this.threatTier();
+      e.speedMult = e.baseSpeedMult * TIER_THREAT.speed[tt];
+      e.attackRate = e.baseAttackRate * TIER_THREAT.attackRate[tt];
       e.update(dt, this.simTime, this.player.x, this.player.y, this.player.z, this.arena.getVibrancy());
 
       const knockX = e.x - this.player.x;
@@ -1447,20 +1747,68 @@ export class Game3D {
     }
 
     this.updateCamera(dt);
-    this.hud.sync(this.getSnapshot(), this.player.boons.shieldThreshold);
+    this.hud.sync(this.getSnapshot(), this.shieldNeed());
+    this.hud.syncExtra(this.hudExtra(), this.combo);
+  }
+
+  /** v0.3.0 HUD extras: dash readout, combo hold / drain, carried-XP meter, item + buff row. */
+  private hudExtra(): HudExtra {
+    const dd = this.player.getDashDebug();
+    const cdMax = Math.max(0.001, dd.lastCooldownApplied || 1);
+    const dash: HudExtra['dash'] = dd.dashing
+      ? { state: 'dashing', frac: 1 }
+      : dd.charging
+        ? { state: 'charging', frac: dd.charge }
+        : dd.cooldown > 0
+          ? { state: 'cool', frac: 1 - dd.cooldown / cdMax }
+          : { state: 'ready', frac: 1 };
+    const isl = this.mode === 'islands';
+    const hold = this.comboHoldTime();
+    const items: HudExtra['items'] = [];
+    if (this.lootActive()) {
+      const store = this.lootStore();
+      for (const b of store.buffs) {
+        const d = buffDef(b.id);
+        if (d) items.push({ key: b.id, glyph: d.glyph, name: d.name, count: 1, color: RARITY_COLORS.buff, buff: true, frac: b.t / d.seconds });
+      }
+      for (const it of ITEMS) {
+        const n = store.items[it.id] ?? 0;
+        if (n > 0) {
+          const ic = ITEM_ICONS[it.id];
+          items.push({ key: it.id, glyph: it.glyph, name: it.name, count: n, color: RARITY_COLORS[it.rarity], buff: false, frac: 1, rarity: it.rarity, icon: ic ? iconUrl(ic) : undefined });
+        }
+      }
+    }
+    return {
+      dash,
+      comboFrac: this.combo > 0 ? (this.comboTimer > 0 ? this.comboTimer / hold : 0) : 0,
+      comboDrain: this.combo > 0 && this.comboTimer <= 0,
+      bonus: isl ? this.vib.bonus : 0,
+      xp: isl ? { carried: this.carriedXp, thresholds: VIB_XP_THRESHOLDS.map((t) => Math.round(t * this.vibXpScale())), xpTier: this.vib.xpTier } : null,
+      items,
+    };
   }
 
   private onHitEnemy(enemy: Enemy3D, damage: number, knockX: number, knockZ: number): void {
+    // v0.3.0 islands: shrine damage upgrade + crits (base 5%, x1.75) on player hits.
+    let crit = false;
+    if (this.lootActive()) {
+      damage = Math.round(damage * this.stats.damageMult);
+      crit = this.rollCrit();
+      if (crit) damage = Math.round(damage * this.stats.critMult);
+    }
     const res = enemy.takeDamage(damage, knockX, knockZ);
+    this.lastHitInfo.set(enemy.id, { coef: PROC_COEF.player, depth: 0 });
 
     this.combo += 1;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
-    this.comboTimer = PLAYER_CONFIG.comboDecayTime * this.comboDecayMult;
+    this.comboTimer = this.comboHoldTime();
+    this.comboDrainAcc = 0;
     this.score += 45 + this.combo * 10;
 
     if (!this.player.shieldActive) {
       this.shieldChargeCounter += 1;
-      if (this.shieldChargeCounter >= this.player.boons.shieldThreshold) {
+      if (this.shieldChargeCounter >= this.shieldNeed()) {
         this.shieldChargeCounter = 0;
         if (this.player.grantShield()) {
           this.hud.spawnFloatingText(this.player.x, this.player.y + 2.6, this.player.z, 'COLOR SHIELD!', '#F4A261');
@@ -1485,15 +1833,260 @@ export class Game3D {
 
     if (res.killed) Rumble.kill();
     else Rumble.hit();
-    soundManager.play('hit', 0.88, (Math.random() - 0.5) * 140);
+    if (crit) {
+      // Crit: the hit SFX pitched up + a bright slash layer, a gold "number!" and a slightly stronger hitstop.
+      soundManager.play('hit', 0.95, 520 + (Math.random() - 0.5) * 80);
+      soundManager.play('slash', 0.5, 900);
+      this.procLog.crits++;
+    } else soundManager.play('hit', 0.88, (Math.random() - 0.5) * 140);
     soundManager.play('paint_splash', 0.72, (Math.random() - 0.5) * 180);
 
-    this.hitstopTimer = res.killed ? 0.068 : 0.042;
-    this.triggerShake(res.killed ? 0.16 : 0.09, res.killed ? 0.28 : 0.16);
-    this.hud.spawnFloatingText(enemy.x, enemy.y + enemy.baseY + enemy.getHpBarHeight(), enemy.z, `${damage}`, '#FF2A3A');
+    this.hitstopTimer = res.killed ? 0.068 : crit ? 0.06 : 0.042;
+    this.triggerShake(res.killed || crit ? 0.16 : 0.09, res.killed ? 0.28 : crit ? 0.22 : 0.16);
+    const ty = enemy.y + enemy.baseY + enemy.getHpBarHeight();
+    if (crit) this.hud.spawnFloatingText(enemy.x, ty + 0.2, enemy.z, `${damage}!`, '#FFD84A', 'crit');
+    else this.hud.spawnFloatingText(enemy.x, ty, enemy.z, `${damage}`, '#FF2A3A');
+    if (this.lootActive()) this.procOnHit(enemy, damage, PROC_COEF.player, 0, crit);
+  }
+
+  // ---------------- v0.3.0 loot: crits, procs, missiles, chests ----------------
+  private rollCrit(): boolean {
+    if (this.critMode === 'always') return true;
+    if (this.critMode === 'never') return false;
+    return Math.random() < this.stats.critChance;
+  }
+
+  private stack(id: string): number {
+    return this.lootStore().items[id] ?? 0;
+  }
+
+  private baseHit(): number {
+    return PLAYER_CONFIG.baseDamage * this.player.boons.damageMult * this.stats.damageMult;
+  }
+
+  /** On-hit procs (SPLATTER BRUSH, PRISM SHARD). coef scales every chance; depth caps chains. */
+  private procOnHit(enemy: Enemy3D, damage: number, coef: number, depth: number, crit: boolean): void {
+    if (depth >= MAX_PROC_DEPTH) return;
+    const sp = this.stack('splatter_brush');
+    if (sp > 0 && Math.random() < 0.15 * coef) {
+      this.procLog.splashes++;
+      const dmg = Math.max(1, Math.round(damage * (0.5 + 0.5 * (sp - 1))));
+      this.spawnBloom(enemy.x, enemy.z, enemy.baseY, 1.4);
+      for (const o of this.enemies) if (o !== enemy && o.alive && Math.hypot(o.x - enemy.x, o.z - enemy.z) < 2.5) this.procDamage(o, dmg, PROC_COEF.splash, depth + 1, o.x - enemy.x, o.z - enemy.z);
+    }
+    const pr = this.stack('prism_shard');
+    if (crit && pr > 0 && Math.random() < hyper(pr, 0.25) * coef) this.launchMissile(enemy.x, enemy.y + enemy.baseY + 1.2, enemy.z, MISSILE_DAMAGE.prism, depth + 1);
+  }
+
+  /** Damage from a proc (missile / splash / trail / wake): may crit, never adds combo, chains with its coefficient. */
+  private procDamage(enemy: Enemy3D, dmg: number, coef: number, depth: number, kx: number, kz: number): void {
+    if (!enemy.alive) return;
+    const crit = this.rollCrit();
+    const d = Math.max(1, Math.round(dmg * (crit ? this.stats.critMult : 1)));
+    if (crit) this.procLog.crits++;
+    enemy.takeDamage(d, kx || 0.01, kz);
+    this.lastHitInfo.set(enemy.id, { coef, depth });
+    this.procLog.procDepthMax = Math.max(this.procLog.procDepthMax, depth);
+    this.hud.spawnFloatingText(enemy.x, enemy.y + enemy.baseY + enemy.getHpBarHeight() - 0.2, enemy.z, crit ? `${d}!` : `${d}`, crit ? '#FFD84A' : '#FF9AA8', crit ? 'crit proc' : 'proc');
+    this.procOnHit(enemy, d, coef, depth, crit);
+  }
+
+  /** On-kill procs (WAYWARD COMET, OCHRE TONIC, WAKE OF COLOUR) using the killing blow's coefficient / depth. */
+  private procOnKill(enemy: Enemy3D): void {
+    const info = this.lastHitInfo.get(enemy.id) ?? { coef: 1, depth: 0 };
+    this.lastHitInfo.delete(enemy.id);
+    const { coef, depth } = info;
+    const y = enemy.y + enemy.baseY + 1.2;
+    const wc = this.stack('wayward_comet');
+    if (this.forceMissileNext || (wc > 0 && depth < MAX_PROC_DEPTH && Math.random() < Math.min(1, 0.05 * wc) * coef)) {
+      this.forceMissileNext = false;
+      this.launchMissile(enemy.x, y, enemy.z, MISSILE_DAMAGE.comet, depth + 1);
+    }
+    const ot = this.stack('ochre_tonic');
+    if (ot > 0 && this.player.hp < this.player.maxHp && Math.random() < hyper(ot, 0.1) * coef) {
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+      this.procLog.heals++;
+      this.hud.spawnFloatingText(this.player.x, this.player.y + 2.4, this.player.z, '+1 ♥', '#FF9DB8');
+      soundManager.play('shield_up', 0.4, 600);
+    }
+    const wk = this.stack('wake_of_colour');
+    if (wk > 0 && depth < MAX_PROC_DEPTH) {
+      this.procLog.wakes++;
+      const dmg = Math.round(this.baseHit() * (1.5 + 1.0 * (wk - 1)));
+      this.spawnBloom(enemy.x, enemy.z, enemy.baseY, 2.4);
+      soundManager.play('paint_splash', 0.8, -300);
+      for (const o of this.enemies) if (o !== enemy && o.alive && Math.hypot(o.x - enemy.x, o.z - enemy.z) < 3.5) this.procDamage(o, dmg, PROC_COEF.wake * coef, depth + 1, o.x - enemy.x, o.z - enemy.z);
+    }
+  }
+
+  private launchMissile(x: number, y: number, z: number, mult: number, depth: number): boolean {
+    const target = this.nearestEnemy(x, z, null);
+    const ok = this.missiles.launch(x, y, z, target ? target.id : null, Math.round(this.baseHit() * mult), PROC_COEF.missile, depth, this.vib.splashColor(Math.random()));
+    if (ok) {
+      this.procLog.missiles++;
+      soundManager.play('dash', 0.38, 700 + Math.random() * 200);
+      soundManager.play('shield_up', 0.25, 1200);
+    }
+    return ok;
+  }
+
+  private nearestEnemy(x: number, z: number, prefer: number | null): Enemy3D | null {
+    if (prefer !== null) {
+      const e = this.enemies.find((q) => q.id === prefer && q.alive);
+      if (e) return e;
+    }
+    let best: Enemy3D | null = null;
+    let bd = 1e9;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      const d = Math.hypot(e.x - x, e.z - z);
+      if (d < bd && d < 30) {
+        bd = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  /** Per-frame loot upkeep: stats, buffs, missiles, dash paint trail. */
+  private updateLoot(dt: number): void {
+    const isl = this.mode === 'islands';
+    if (isl) this.stats = combatStats(this.islandSave);
+    else if (this.mode === 'arena') {
+      // Arena runs: no shrine upgrades and no base crit; only boss / elite drops count.
+      const zero = Object.fromEntries(UPGRADES.map((u) => [u.id, 0])) as IslandSaveData['upgrades'];
+      const st = combatStats({ ...this.islandSave, upgrades: zero, items: this.arenaLoot.items, buffs: this.arenaLoot.buffs });
+      const base = combatStats({ ...this.islandSave, upgrades: zero, items: {}, buffs: [] });
+      this.stats = { ...st, critChance: Math.max(0, st.critChance - base.critChance) };
+    } else this.stats = { damageMult: 1, atkSpeed: 1, critChance: 0, critMult: 1.75, xpMult: 1, magnet: 0, luck: 0 };
+    this.player.attackSpeed = this.stats.atkSpeed;
+    if (!this.lootActive()) return;
+    const sv = this.lootStore();
+    if (sv.buffs.length) {
+      for (const b of sv.buffs) b.t -= dt;
+      const before = sv.buffs.length;
+      sv.buffs = sv.buffs.filter((b) => b.t > 0);
+      this.buffSaveTimer -= dt;
+      if (isl && (sv.buffs.length !== before || this.buffSaveTimer <= 0)) {
+        this.buffSaveTimer = 2;
+        saveIslandSave(this.islandSave);
+      }
+    }
+    this.missiles.update(
+      dt,
+      (x, _y, z, prefer) => {
+        const e = this.nearestEnemy(x, z, prefer);
+        return e ? { id: e.id, x: e.x, y: e.y + e.baseY + 1.0, z: e.z, r: e.radius } : null;
+      },
+      (id, dmg, coef, depth, x, _y, z) => {
+        const e = this.enemies.find((q) => q.id === id && q.alive);
+        if (!e) return;
+        this.procLog.missileHits++;
+        soundManager.play('paint_splash', 0.7, 400 + Math.random() * 150);
+        this.spawnBloom(e.x, e.z, e.baseY, 0.9);
+        this.procDamage(e, dmg, coef, depth, e.x - x, e.z - z);
+      }
+    );
+    // WET-ON-WET: dashing drops paint every ~0.3 s step; each 0.4 s tick burns enemies standing in it.
+    const ww = this.stack('wet_on_wet');
+    if (ww > 0 && this.player.isDashing) {
+      this.trailDrop -= dt;
+      if (this.trailDrop <= 0) {
+        this.trailDrop = 0.04;
+        this.trailPts.push({ x: this.player.x, z: this.player.z, y: this.player.y, t: 2.0 });
+        if (this.trailPts.length % 3 === 0) this.spawnBloom(this.player.x, this.player.z, this.player.y, 0.55);
+        if (this.trailPts.length > 60) this.trailPts.shift();
+      }
+    }
+    if (this.trailPts.length) {
+      for (const q of this.trailPts) q.t -= dt;
+      this.trailPts = this.trailPts.filter((q) => q.t > 0);
+      this.trailTick -= dt;
+      if (this.trailTick <= 0 && ww > 0) {
+        this.trailTick = 0.4;
+        const dmg = Math.max(1, Math.round(this.baseHit() * 0.6 * ww));
+        for (const e of this.enemies) {
+          if (!e.alive) continue;
+          if (this.trailPts.some((q) => Math.hypot(q.x - e.x, q.z - e.z) < 1.0 + e.radius * 0.5)) {
+            this.procLog.trailHits++;
+            this.procDamage(e, dmg, PROC_COEF.trail, 1, 0.01, 0);
+          }
+        }
+      }
+    }
+  }
+
+  /** Give an item (stack +n) or a timed buff (refreshes its timer). Shows the pickup banner. */
+  private giveLoot(id: string, n = 1, banner = true): boolean {
+    const sv = this.lootStore();
+    const persist = (): void => {
+      if (this.mode !== 'arena') saveIslandSave(this.islandSave);
+    };
+    const it = itemDef(id);
+    if (it) {
+      sv.items[id] = (sv.items[id] ?? 0) + n;
+      this.procLog.items += n;
+      persist();
+      if (banner) {
+        const cnt = sv.items[id];
+        this.hud.showBanner(it.name + (cnt > 1 ? `  x${cnt}` : ''), `${RARITY_NAMES[it.rarity]} • ${it.desc}`, 2200, RARITY_COLORS[it.rarity]);
+        soundManager.play('upgrade_buy', 0.75, it.rarity === 'legendary' ? 900 : it.rarity === 'uncommon' ? 450 : 150);
+        if (it.rarity === 'legendary') soundManager.play('shrine_bank', 0.6, 700);
+      }
+      return true;
+    }
+    const bf = buffDef(id);
+    if (bf) {
+      const cur = sv.buffs.find((b) => b.id === id);
+      if (cur) cur.t = bf.seconds;
+      else sv.buffs.push({ id, t: bf.seconds });
+      this.procLog.buffs++;
+      persist();
+      if (banner) {
+        this.hud.showBanner(bf.name, `BUFF • ${bf.desc}`, 2000, RARITY_COLORS.buff);
+        soundManager.play('shield_up', 0.7, 300);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private lootCost(p: PickupState): number {
+    if (p.def.kind !== 'loot' || p.def.loot === 'free') return 0;
+    return Math.max(1, Math.round(p.def.baseXp * difficultyFor(Math.max(1, p.island)).xpScale));
+  }
+
+  /** Open a loot chest: pay carried XP (lowers vibrance!), roll an item, banner it. */
+  private openLootChest(pk: PickupState): boolean {
+    if (!this.decor || pk.done) return false;
+    const cost = this.lootCost(pk);
+    if (this.carriedXp < cost) {
+      if (this.simTime - this.lootNeedMsgAt > 0.8) {
+        this.lootNeedMsgAt = this.simTime;
+        this.hud.spawnFloatingText(pk.def.x, pk.def.y + 1.6, pk.def.z, `NEED ${cost} XP`, '#E9E4DA');
+        soundManager.play('ui_click', 0.5, -600);
+      }
+      return false;
+    }
+    this.carriedXp -= cost;
+    this.decor.markDone(pk);
+    const kind: ChestKind = pk.def.loot ?? 'small';
+    if (kind === 'free') {
+      if (!this.islandSave.chests.includes(pk.def.id)) this.islandSave.chests.push(pk.def.id);
+    } else this.runPickups.add(pk.def.id);
+    const it = pk.def.rarity ? itemFromRarity(pk.def.rarity, Math.random) : rollItem(kind, this.stats.luck, Math.random);
+    this.procLog.chests++;
+    this.lastLoot = { id: it.id, name: it.name, rarity: it.rarity, chest: kind, cost };
+    soundManager.playCue('chest_open', 1, kind === 'large' ? -200 : kind === 'free' ? 300 : 0);
+    if (cost > 0) this.hud.spawnFloatingText(pk.def.x, pk.def.y + 1.9, pk.def.z, `-${cost} XP`, '#BFD8FF');
+    this.giveLoot(it.id, 1, true);
+    this.spawnBloom(pk.def.x, pk.def.z, pk.def.y, 1.2);
+    Rumble.dashReset();
+    return true;
   }
 
   private onKillEnemy(enemy: Enemy3D): void {
+    if (this.lootActive()) this.procOnKill(enemy);
     if (this.mode === 'islands' && enemy.xpValue > 0) {
       // v0.2.8 MASTERPIECE: the killing blow landed while the vibrance tier read AWAKENED (combo 35+).
       const masterpiece = enemy.isBoss && this.vib.tier >= 4;
@@ -1504,15 +2097,18 @@ export class Game3D {
         this.hud.spawnFloatingText(enemy.x, topY, enemy.z, `+${award} XP BANKED`, '#FFD76A');
         this.lastBossKill = { awakened: true, xp: enemy.xpValue, bankedAdded: award, carriedAdded: 0, island: enemy.islandIndex };
       } else {
-        this.carriedXp += enemy.xpValue;
-        this.hud.spawnFloatingText(enemy.x, topY, enemy.z, `+${enemy.xpValue} XP`, '#F4A261');
+        const gain = Math.round(enemy.xpValue * this.stats.xpMult);
+        this.carriedXp += gain;
+        this.hud.spawnFloatingText(enemy.x, topY, enemy.z, `+${gain} XP`, '#F4A261');
         if (enemy.isBoss) this.lastBossKill = { awakened: false, xp: enemy.xpValue, bankedAdded: 0, carriedAdded: enemy.xpValue, island: enemy.islandIndex };
       }
       if (enemy.isBoss) {
         if (masterpiece) this.masterpieceBurst(enemy.x, enemy.z, enemy.baseY);
-        this.onBossDefeated(enemy.islandIndex, masterpiece);
+        // A wandering (random) colossus is a bonus fight: it never founds a NEW HOME.
+        if (!enemy.randomBoss) this.onBossDefeated(enemy.islandIndex, masterpiece);
       }
     }
+    if (this.lootActive()) this.threatDrop(enemy);
     const bonus = enemy.kind === 'dock_capstan' ? 350 : 120;
     this.score += bonus + this.combo * 15;
     const dashKill = this.lastKillDash;
@@ -1566,6 +2162,11 @@ export class Game3D {
     strikePressed: boolean;
     strikeFromPad: boolean;
   } {
+    if (this.botInput) {
+      const b = this.botInput();
+      this.botStrikeAt = b.strikeAt;
+      return { moveX: b.moveX, moveZ: b.moveZ, jumpPressed: b.jump, dashHeld: b.dash, dashAim: b.aim, strikePressed: !!b.strikeAt, strikeFromPad: false };
+    }
     let screenX = 0;
     let screenY = 0;
     if (this.keysDown.has('ArrowLeft') || this.keysDown.has('KeyA')) screenX -= 1;
@@ -1686,6 +2287,7 @@ export class Game3D {
   private handleBack(): void {
     if (this.screenState === 'playing') {
       this.paused = !this.paused;
+      if (!this.paused) this.dashPrevHeld = true;
       return;
     }
     if (this.screenState !== 'title') return;
@@ -1769,6 +2371,16 @@ export class Game3D {
   }
 
   private renderFrame(dt: number): void {
+    if (this.decor && this.mode === 'islands') {
+      // tree cutaway around the hero (IslandDecor tree shader): centre on the torso, radius ~ 1.5 m on screen
+      const buf = this.renderer.getDrawingBufferSize(this.tmpBuf);
+      const c = this.tmpV.set(this.player.x, this.player.y + 0.9, this.player.z).project(this.camera);
+      const cx = (c.x * 0.5 + 0.5) * buf.x;
+      const cy = (c.y * 0.5 + 0.5) * buf.y;
+      const t = this.tmpV.set(this.player.x, this.player.y + 2.4, this.player.z).project(this.camera);
+      const r = Math.max(24, Math.hypot((t.x * 0.5 + 0.5) * buf.x - cx, (t.y * 0.5 + 0.5) * buf.y - cy));
+      this.decor.setHeroScreen(cx, cy, r);
+    }
     this.renderer.render(this.scene, this.camera);
     const ri = this.renderer.info.render; // autoReset is on (default): values are the frame just rendered
     this.diag.sampleRender(performance.now(), ri.calls, ri.triangles);
@@ -1785,13 +2397,22 @@ export class Game3D {
   }
 
   /** Combo -> eased vibrance level, then push the shared palette to every consumer (no per-material work). */
+  /** Carried-XP vibrance thresholds scale with the home's position (enemy XP grows 20% per island index). */
+  private vibXpScale(): number {
+    return 1 + 0.2 * this.islandSave.homeIndex;
+  }
+
+  private comboHoldTime(): number {
+    return (this.mode === 'islands' ? COMBO_HOLD : PLAYER_CONFIG.comboDecayTime) * this.comboDecayMult;
+  }
+
   private updateVibrance(dt: number): void {
     const playing = this.screenState === 'playing' || this.screenState === 'boon';
     const inIslands = this.mode === 'islands' && !!this.islands;
     const home = inIslands && this.curIsland === this.islandSave.homeIndex;
     // v0.2.8: an island a MASTERPIECE painted stays pinned at full vibrance (home or not); a normal home sits at HOME_LEVEL.
     const painted = inIslands && this.islandSave.paintedHomes.includes(this.curIsland);
-    this.vib.update(dt, this.combo, playing, home || painted, painted ? 1 : HOME_LEVEL);
+    this.vib.update(dt, this.combo, playing, home || painted, painted ? 1 : HOME_LEVEL, inIslands ? { carried: this.carriedXp, scale: this.vibXpScale() } : undefined);
     for (let k = this.pendingBanners.length - 1; k >= 0; k--) {
       if (this.simTime >= this.pendingBanners[k].at) {
         const b = this.pendingBanners.splice(k, 1)[0];
@@ -1847,7 +2468,7 @@ export class Game3D {
       vibrancy: Number(this.vib.level.toFixed(3)),
       vibTier: this.vib.tier,
       shieldActive: this.player.shieldActive,
-      shieldCharge: this.shieldChargeCounter / this.player.boons.shieldThreshold,
+      shieldCharge: this.shieldChargeCounter / this.shieldNeed(),
       enemiesAlive: this.enemies.length + this.pendingSpawns.length,
       muted: soundManager.muted,
       paused: this.paused,
@@ -1961,6 +2582,59 @@ export class Game3D {
           self.player.respawnAt(x, isl.top, z);
           self.camTarget.set(x, isl.top + 0.8, z);
         },
+        /**
+         * v0.3.0 shockwave probe: spawn a capstan (or boss-sized one) 2.4 m (boss: 4.5 m) from the hero and slam now.
+         * airborne pins the hero 1 m up for the whole slam; jumpLead (s) does a real jump that long before the band arrives.
+         */
+        slamProbe: (opts?: { airborne?: boolean; boss?: boolean; jumpLead?: number; dist?: number }) => {
+          self.clearEntities();
+          self.pendingSpawns = [];
+          const p = self.player;
+          const g = self.mode === 'arena' ? 0 : (p.world.groundAt(p.x, p.z, p.y + 0.5, 0.6) ?? p.y);
+          p.y = g;
+          p.vy = 0;
+          p.grounded = true;
+          const dist = opts?.dist ?? (opts?.boss ? 4.5 : 2.4);
+          self.debugSpawn('dock_capstan', p.x + dist, p.z);
+          const e = self.enemies[self.enemies.length - 1];
+          e.baseY = g;
+          if (self.mode !== 'arena') e.confine = { minX: p.x - 12, maxX: p.x + 12, minZ: p.z - 12, maxZ: p.z + 12 };
+          e.x = p.x + dist;
+          e.z = p.z;
+          if (opts?.boss) e.makeBoss(2.0, 6, false);
+          p.invulnTimer = 0;
+          const hp0 = p.hp;
+          const h0 = self.shockHits;
+          const d0 = self.shockDodges;
+          const c0 = self.combo;
+          e.forceSlam();
+          const ringMax = e.ringMax;
+          let jumped = false;
+          let minLiftInBand = Infinity;
+          for (let k = 0; k < 90; k++) {
+            if (opts?.airborne) {
+              p.y = g + 1.0;
+              p.vy = 0;
+              p.grounded = false;
+            }
+            if (opts?.jumpLead !== undefined && !jumped) {
+              const arrive = (dist - PLAYER_CONFIG.radius - e.ringR) / 9;
+              if (arrive <= opts.jumpLead) {
+                p.vy = PLAYER_CONFIG.jumpVelocity * p.boons.jumpMult;
+                p.grounded = false;
+                jumped = true;
+              }
+            }
+            self.stepSimulation(1 / 60);
+            const b = e.shockBand();
+            const d = Math.hypot(p.x - e.x, p.z - e.z);
+            if (e.ringMax > 0 && d + PLAYER_CONFIG.radius >= b.rIn && d - PLAYER_CONFIG.radius <= b.rOut) minLiftInBand = Math.min(minLiftInBand, p.y - g);
+            if (e.phase !== 'attack' && k > 5) break;
+          }
+          const out = { hp0, hp1: p.hp, hits: self.shockHits - h0, dodges: self.shockDodges - d0, comboGain: self.combo - c0, ringMax, minLiftInBand: Number.isFinite(minLiftInBand) ? minLiftInBand : null };
+          self.clearEntities();
+          return out;
+        },
         killBoss: () => {
           const b = self.enemies.find((e) => e.isBoss && e.alive);
           if (b) self.onHitEnemy(b, b.hp + 1, 1, 0);
@@ -1976,11 +2650,16 @@ export class Game3D {
             self.maxCombo = Math.max(self.maxCombo, c);
             self.comboTimer = c > 0 ? PLAYER_CONFIG.comboDecayTime : 0;
             self.comboHold = c > 0;
-            self.vib.update(0, c, true, false);
+            if (self.mode === 'islands') {
+              if (opts.awakened) self.carriedXp = Math.max(self.carriedXp, Math.ceil(VIB_XP_THRESHOLDS[2] * self.vibXpScale()));
+              else self.carriedXp = 0;
+              self.vib.update(0, c, true, false, HOME_LEVEL, { carried: self.carriedXp, scale: self.vibXpScale() });
+            } else self.vib.update(0, c, true, false);
           }
           const tier = self.vib.tier;
+          const carried = self.carriedXp;
           self.onHitEnemy(b, b.hp + 1, 1, 0);
-          return { found: true, awakened: tier >= 4, tier, combo: self.combo };
+          return { found: true, awakened: tier >= 4, tier, combo: self.combo, carried };
         },
         /** v0.2.8: foliage growth state: eased level, per-kind scale ranges, visible counts (CPU replica of the shader), blossoms. */
         growth: (near?: { x?: number; z?: number; r: number; dense?: boolean }) => ({
@@ -2036,10 +2715,131 @@ export class Game3D {
           const c = Math.max(0, Math.floor(n));
           self.combo = c;
           self.maxCombo = Math.max(self.maxCombo, c);
-          self.comboTimer = c > 0 ? PLAYER_CONFIG.comboDecayTime : 0;
+          self.comboTimer = c > 0 ? self.comboHoldTime() : 0;
           self.comboHold = hold && c > 0;
+          self.comboDrainAcc = 0;
           if (c === 0) self.shieldChargeCounter = 0;
         },
+        /** v0.3.0: legacy combo->tier mapping for the v0.2.7 grading tests: in ISLANDS sets carried XP so the combined
+         *  tier equals the old combo tier (0/5/10/20/35); elsewhere identical to setCombo. */
+        setComboTier: (n: number, hold = true) => {
+          const c = Math.max(0, Math.floor(n));
+          self.combo = c;
+          self.maxCombo = Math.max(self.maxCombo, c);
+          self.comboTimer = c > 0 ? self.comboHoldTime() : 0;
+          self.comboHold = hold && c > 0;
+          self.comboDrainAcc = 0;
+          if (c === 0) self.shieldChargeCounter = 0;
+          if (self.mode === 'islands') {
+            const legacy = c >= 35 ? 4 : c >= 20 ? 3 : c >= 10 ? 2 : c >= 5 ? 1 : 0;
+            const bonus = c >= VIB_COMBO_BONUS[1] ? 2 : c >= VIB_COMBO_BONUS[0] ? 1 : 0;
+            self.carriedXp = Math.ceil(VIB_XP_THRESHOLDS[Math.max(0, legacy - bonus)] * self.vibXpScale());
+          }
+        },
+        /** v0.3.0: generator-only reachability sweep (no scene changes): every island of every seed must be fully reachable. */
+        islandReach: (seeds: number[], maxIsland = 30) => {
+          const out = { islands: 0, bad: [] as { seed: number; i: number; forward: number; back: number; cells: number }[], features: {} as Record<string, number>, loot: {} as Record<string, number>, lootOffBlock: 0, highLoot: 0, maxRise: 0, flatHomeBoss: true };
+          for (const seed of seeds) {
+            const chain = new IslandChain(seed);
+            for (let i = 0; i <= maxIsland; i++) {
+              const d = chain.get(i);
+              out.islands++;
+              const r = islandReachability(d.blocks, d.footprint, d.entry, d.exit);
+              if (!r.ok) out.bad.push({ seed, i, forward: r.forward, back: r.back, cells: r.cells });
+              if (d.shape !== 'normal' && d.features.length) out.flatHomeBoss = false;
+              for (const f of d.features) out.features[f.kind] = (out.features[f.kind] ?? 0) + 1;
+              const floorTop = Math.min(...d.blocks.map((b) => b.top));
+              out.maxRise = Math.max(out.maxRise, Math.max(...d.blocks.map((b) => b.top)) - floorTop);
+              for (const pk of d.pickups) {
+                if (pk.kind !== 'loot' || !pk.loot) continue;
+                out.loot[pk.loot] = (out.loot[pk.loot] ?? 0) + 1;
+                const under = d.blocks.filter((b) => pk.x >= b.minX && pk.x <= b.maxX && pk.z >= b.minZ && pk.z <= b.maxZ);
+                const top = under.length ? Math.max(...under.map((b) => b.top)) : NaN;
+                if (!(Math.abs(top - pk.y) < 0.05)) out.lootOffBlock++;
+                if (pk.y > floorTop + 1.0) out.highLoot++;
+              }
+            }
+          }
+          return out;
+        },
+        /** v0.3.0 loot hooks. */
+        giveItem: (id: string, n = 1) => self.giveLoot(id, n, true),
+        clearLoot: () => {
+          self.islandSave.items = {};
+          self.islandSave.buffs = [];
+          self.arenaLoot = { items: {}, buffs: [] };
+        },
+        setCritMode: (m: 'random' | 'always' | 'never') => {
+          self.critMode = m;
+        },
+        forceMissile: (fromPlayer = true) => {
+          self.forceMissileNext = true;
+          if (!fromPlayer) return true;
+          return self.launchMissile(self.player.x, self.player.y + 1.4, self.player.z, MISSILE_DAMAGE.comet, 1);
+        },
+        spawnChest: (kind: 'small' | 'large' | 'free' = 'small', dx = 1.8, dz = 0, rarity?: Rarity) => {
+          if (!self.decor || self.mode !== 'islands') return null;
+          const p = self.player;
+          const id = `dbg:loot:${kind}:${Math.round(self.simTime * 1000)}:${self.decor.pickups.length}`;
+          const pk = self.decor.addRuntimePickup({ id, kind: 'loot', loot: kind, rarity: rarity ?? rollRarity(kind, self.stats.luck, Math.random), x: p.x + dx, y: p.y, z: p.z + dz, baseXp: kind === 'large' ? 22 : kind === 'free' ? 0 : 10 }, self.curIsland);
+          return pk ? { id, x: pk.def.x, y: pk.def.y, z: pk.def.z, cost: self.lootCost(pk), rarity: pk.def.rarity, variant: pk.variant ?? null } : null;
+        },
+        openChestById: (id: string) => {
+          const pk = self.decor?.pickups.find((q) => q.def.id === id && q.def.kind === 'loot');
+          return pk ? self.openLootChest(pk) : false;
+        },
+        openNearestChest: () => {
+          if (!self.decor) return false;
+          let best: PickupState | null = null;
+          let bd = 1e9;
+          for (const q of self.decor.pickups) {
+            if (q.done || q.def.kind !== 'loot') continue;
+            const d = Math.hypot(q.def.x - self.player.x, q.def.z - self.player.z);
+            if (d < bd) {
+              bd = d;
+              best = q;
+            }
+          }
+          return best ? self.openLootChest(best) : false;
+        },
+        lootState: () => ({
+          items: { ...self.islandSave.items },
+          buffs: self.islandSave.buffs.map((b) => ({ ...b })),
+          stats: { ...self.stats },
+          attackSpeed: self.player.attackSpeed,
+          procs: { ...self.procLog },
+          missiles: { active: self.missiles.active, launched: self.missiles.launched, impacts: self.missiles.impacts, draws: self.missiles.draws, list: self.missiles.snapshot() },
+          lastLoot: self.lastLoot ? { ...self.lastLoot } : null,
+          prompt: self.lootPrompt ? { id: self.lootPrompt.def.id, cost: self.lootCost(self.lootPrompt) } : null,
+          catalog: ITEMS.map((d) => ({ id: d.id, name: d.name, rarity: d.rarity, stacking: d.stacking })),
+          odds: { small: itemOdds('small', self.islandSave.upgrades.luck), large: itemOdds('large', self.islandSave.upgrades.luck) },
+        }),
+        updaterCheck: (force = true) => self.updateUi.check(force, true),
+        updaterClearCache: () => clearUpdateCache(),
+        updaterParse: (json: unknown) => parseRelease(json),
+        updaterState: () => ({
+          open: self.updateUi.open,
+          release: self.updateUi.release,
+          last: self.updateUi.lastResult,
+          pauseStatus: document.getElementById('update-status')?.textContent ?? '',
+          notes: document.getElementById('upd-notes')?.textContent ?? '',
+          version: document.getElementById('upd-version')?.textContent ?? '',
+        }),
+        updaterHide: () => self.updateUi.hide(),
+        shockStats: () => ({ hits: self.shockHits, dodges: self.shockDodges }),
+        /** v0.3.0: set carried (unbanked) XP directly. */
+        setCarried: (n: number) => {
+          self.carriedXp = Math.max(0, Math.floor(n));
+        },
+        /** v0.3.0: carried XP at exactly the threshold of tier t (0..4), combo 0. */
+        setTier: (t: number) => {
+          const k = Math.max(0, Math.min(4, Math.floor(t)));
+          self.carriedXp = Math.ceil(VIB_XP_THRESHOLDS[k] * self.vibXpScale());
+          self.combo = 0;
+          self.comboHold = false;
+          return self.carriedXp;
+        },
+        comboState: () => ({ combo: self.combo, timer: self.comboTimer, hold: self.comboHold, holdTime: self.comboHoldTime(), mode: self.mode }),
         vibrance: () => ({
           ...self.vib.snapshot(),
           sceneBackground: self.scene.background instanceof THREE.Color ? '#' + self.scene.background.getHexString() : null,
@@ -2142,6 +2942,249 @@ export class Game3D {
           self.camDistOverride = d;
         },
         leaveTestRoom: () => self.leaveTestRoom(),
+
+        /** v0.3.0 threat: force the combo tier used for threat rolls (null = live), force elite / boss rolls. */
+        threatSet: (o: { tier?: number | null; boss?: boolean; elite?: boolean; lastBossWave?: number; lastRandomBossIsland?: number }) => {
+          if (o.tier !== undefined) self.debugTier = o.tier;
+          self.debugForce = { boss: o.boss, elite: o.elite };
+          if (o.lastBossWave !== undefined) self.lastBossWave = o.lastBossWave;
+          if (o.lastRandomBossIsland !== undefined) self.lastRandomBossIsland = o.lastRandomBossIsland;
+          return true;
+        },
+        threatState: () => ({
+          ...self.threatLog,
+          bossDrops: [...self.threatLog.bossDrops],
+          tier: self.threatTier(),
+          wave: self.wave,
+          shieldNeed: self.shieldNeed(),
+          lastBossWave: self.lastBossWave,
+          lastRandomBossIsland: self.lastRandomBossIsland,
+          arenaItems: { ...self.arenaLoot.items },
+          homeIndex: self.islandSave.homeIndex,
+          enemies: self.enemies.map((e) => ({ kind: e.kind, hp: e.maxHp, dmg: e.damage, elite: e.isElite, boss: e.isBoss, random: e.randomBoss, speed: +e.speedMult.toFixed(3), atk: +e.attackRate.toFixed(3), island: e.islandIndex })),
+          pending: self.pendingSpawns.map((q) => q.kind + (q.mod ? ':' + q.mod : '')),
+        }),
+        resetThreatLog: () => {
+          self.threatLog = { elites: 0, randomBosses: 0, eliteDrops: 0, bossDrops: [], bossWaves: [], bossIslands: [] };
+          return true;
+        },
+        /** Roll beginWave(wave) n times at a forced tier; counts GILDED elites and random bosses (spawns cleared each time). */
+        rollWaves: (tier: number, wave: number, n: number) => {
+          self.debugTier = tier;
+          let elites = 0;
+          let bosses = 0;
+          let banners = 0;
+          for (let k = 0; k < n; k++) {
+            self.clearEntities();
+            self.lastBossWave = -99;
+            const b0 = self.pendingBanners.length;
+            self.beginWave(wave);
+            elites += self.pendingSpawns.filter((q) => q.mod === 'elite').length + self.enemies.filter((e) => e.isElite).length;
+            bosses += self.pendingSpawns.filter((q) => q.mod === 'boss').length + self.enemies.filter((e) => e.randomBoss).length;
+            if (self.pendingBanners.length > b0 && self.pendingBanners[self.pendingBanners.length - 1].title === 'A COLOSSUS STIRS') banners++;
+          }
+          self.clearEntities();
+          self.pendingBanners = [];
+          self.debugTier = null;
+          return { tier, wave, n, elites, bosses, banners, elitePerWave: +(elites / n).toFixed(3), bossRate: +(bosses / n).toFixed(3) };
+        },
+        /** Arena waves from..to in order with the boss roll forced: shows the no-early-boss rule and the 4-wave cooldown. */
+        waveSeq: (from: number, to: number) => {
+          self.debugForce = { boss: true };
+          self.lastBossWave = -99;
+          const bosses: number[] = [];
+          for (let w = from; w <= to; w++) {
+            self.clearEntities();
+            self.beginWave(w);
+            if (self.pendingSpawns.some((q) => q.mod === 'boss') || self.enemies.some((e) => e.randomBoss)) bosses.push(w);
+          }
+          self.clearEntities();
+          self.pendingBanners = [];
+          self.debugForce = {};
+          self.lastBossWave = -99;
+          return bosses;
+        },
+        /** Difficulty curves for the report: arena waves 1..n and islands 1..n (v0.3.0 vs v0.2.x). */
+        threatCurves: (n = 30) => {
+          const arena = [];
+          for (let w = 1; w <= n; w++) {
+            const t = arenaThreat(w);
+            THREAT_OPTS.legacy = true;
+            const o = arenaThreat(w);
+            THREAT_OPTS.legacy = false;
+            arena.push({ w, hp: +t.hp.toFixed(2), dmg: t.damage, speed: +t.speed.toFixed(2), atk: +t.attackRate.toFixed(2), alive: t.maxAlive, gap: +t.spawnGap.toFixed(2), shield: t.shieldExtra, oldHp: +o.hp.toFixed(2), count: getWaveSpawns(w).spawns.reduce((a, q) => a + q.count, 0) });
+          }
+          const islands = [];
+          for (let d = 1; d <= n; d++) {
+            const t = difficultyFor(d);
+            islands.push({ d, hp: +t.hpScale.toFixed(2), dmg: t.damage, count: t.count, speed: +t.speed.toFixed(2), atk: +t.attackRate.toFixed(2), oldHp: +(1 + 0.12 * (d - 1)).toFixed(2), oldDmg: 1 + Math.floor(d / 12), oldCount: Math.min(6, 2 + Math.floor(d / 3)) });
+          }
+          return { arena, islands, eliteChance: ELITE_CHANCE, bossChance: RANDOM_BOSS_CHANCE, tierThreat: TIER_THREAT };
+        },
+        /** Start arena wave w now (threat rolls apply). */
+        beginWaveAt: (w: number) => {
+          self.clearEntities();
+          self.beginWave(w);
+          return self.pendingSpawns.map((q) => q.kind + (q.mod ? ':' + q.mod : ''));
+        },
+        /** Spawn one GILDED elite or wandering colossus next to the player (arena / test room). */
+        spawnThreat: (mod: 'elite' | 'boss', dx = 4, dz = 0) => {
+          self.pendingSpawns.unshift({ kind: mod === 'boss' ? 'dock_capstan' : 'ash_porter', mod });
+          self.spawnNextFromQueue(self.player.x + dx, self.player.z + dz);
+          const e = self.enemies[self.enemies.length - 1];
+          return { kind: e.kind, hp: e.maxHp, dmg: e.damage, elite: e.isElite, boss: e.isBoss, random: e.randomBoss, scale: e.sizeScale };
+        },
+        /** Kill one live enemy matching the filter through the normal kill path (drops included). */
+        killWhere: (f: { boss?: boolean; elite?: boolean; random?: boolean }) => {
+          const e = self.enemies.find((q) => q.alive && (f.boss === undefined || q.isBoss === f.boss) && (f.elite === undefined || q.isElite === f.elite) && (f.random === undefined || q.randomBoss === f.random));
+          if (!e) return null;
+          const info = { kind: e.kind, boss: e.isBoss, elite: e.isElite, random: e.randomBoss, island: e.islandIndex };
+          self.onHitEnemy(e, e.hp + 1, 1, 0);
+          if (!e.alive) {
+            self.onKillEnemy(e);
+            e.destroy();
+            self.enemies.splice(self.enemies.indexOf(e), 1);
+          }
+          return info;
+        },
+        /**
+         * v0.3.0 difficulty sim: a scripted bot plays an arena run headlessly (60 Hz fixed steps).
+         * profile 'first' = a decent first pad run (slow reactions, dodges ~45% of telegraphs, hops ~40% of rings);
+         * 'skilled' = fast reactions, dodges ~85%, hops ~85%. Boons are picked at random.
+         */
+        simBot: (profile: 'first' | 'skilled' = 'first', maxWave = 40, maxSeconds = 1500, legacy = false, seed = 0) => {
+          THREAT_OPTS.legacy = legacy;
+          // seed > 0: Math.random is a seeded mulberry32 for the whole run, so a run replays exactly (paired new vs old curve).
+          const realRandom = Math.random;
+          if (seed > 0) {
+            let a = seed >>> 0;
+            Math.random = () => {
+              a = (a + 0x6d2b79f5) >>> 0;
+              let t = a;
+              t = Math.imul(t ^ (t >>> 15), t | 1);
+              t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+              return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+            };
+          }
+          const P = profile === 'skilled' ? { react: 0.18, dodge: 0.85, hop: 0.85, strikeGap: 0.22, reach: 1.9 } : { react: 0.4, dodge: 0.45, hop: 0.4, strikeGap: 0.34, reach: 1.7 };
+          self.leaveMode();
+          self.screenState = 'title';
+          self.startGame();
+          self.debugTier = null;
+          const scr = (): string => self.screenState;
+          const decided = new Map<string, { go: boolean; at: number }>();
+          let dashFrames = 0;
+          let dashAim: { x: number; z: number } | null = null;
+          let lastStrike = -9;
+          let jumpQueued = false;
+          const waveLog: { wave: number; t: number; hp: number }[] = [];
+          let lastWave = 0;
+          let hpLost = 0;
+          let prevHp = self.player.hp;
+          self.botInput = () => {
+            const p = self.player;
+            const t = self.simTime;
+            let mx = 0;
+            let mz = 0;
+            let strikeAt: { x: number; z: number } | null = null;
+            let jump = false;
+            if (dashFrames > 0) {
+              dashFrames--;
+              return { moveX: dashAim!.x, moveZ: dashAim!.z, jump: false, dash: dashFrames > 0, strikeAt: null, aim: dashAim };
+            }
+            const live = self.enemies.filter((e) => e.alive);
+            for (const e of live) {
+              const dx = p.x - e.x;
+              const dz = p.z - e.z;
+              const d = Math.hypot(dx, dz);
+              if (e.phase === 'windup' && d < (e.kind === 'rope_wight' ? 11 : e.kind === 'dock_capstan' ? 3.6 * e.sizeScale : 6)) {
+                const key = `w${e.id}:${Math.floor(t / 1.2)}`;
+                let dec = decided.get(key);
+                if (!dec) decided.set(key, (dec = { go: Math.random() < P.dodge, at: t + P.react }));
+                if (dec.go && t >= dec.at && e.kind !== 'dock_capstan') {
+                  decided.set(key, { go: false, at: 0 });
+                  const l = Math.max(0.01, d);
+                  const side = Math.random() < 0.5 ? 1 : -1;
+                  dashAim = { x: (-dz / l) * side * 0.8 + (dx / l) * 0.6, z: (dx / l) * side * 0.8 + (dz / l) * 0.6 };
+                  dashFrames = 4;
+                  return { moveX: dashAim.x, moveZ: dashAim.z, jump: false, dash: true, strikeAt: null, aim: dashAim };
+                }
+              }
+              if (e.ringR > 0 && p.grounded) {
+                const gap = d - e.ringR;
+                if (gap > 0 && gap < 1.4) {
+                  const key = `r${e.id}:${Math.floor(t / 2)}`;
+                  let dec = decided.get(key);
+                  if (!dec) decided.set(key, (dec = { go: Math.random() < P.hop, at: 0 }));
+                  if (dec.go && !jumpQueued) {
+                    jump = true;
+                    jumpQueued = true;
+                  }
+                }
+              }
+            }
+            if (p.grounded && !jump) jumpQueued = false;
+            const tgt = live.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+            if (tgt) {
+              const dx = tgt.x - p.x;
+              const dz = tgt.z - p.z;
+              const d = Math.hypot(dx, dz);
+              const crowd = live.filter((e) => Math.hypot(e.x - p.x, e.z - p.z) < 2.6).length;
+              if (d > P.reach + tgt.radius * 0.5) {
+                mx = dx / d;
+                mz = dz / d;
+              } else if (crowd >= 3) {
+                mx = -dx / d;
+                mz = -dz / d;
+              }
+              if (d < P.reach + tgt.radius + 0.6 && t - lastStrike >= P.strikeGap) {
+                lastStrike = t;
+                strikeAt = { x: tgt.x, z: tgt.z };
+              }
+            }
+            return { moveX: mx, moveZ: mz, jump, dash: false, strikeAt, aim: null };
+          };
+          const steps = Math.round(maxSeconds * 60);
+          let i = 0;
+          try {
+            for (; i < steps; i++) {
+              if (scr() === 'boon') {
+                const pool = BOON_POOL.filter((b) => !b.maxStacks || self.player.getBoonStacks(b.id) < b.maxStacks);
+                self.selectBoon(pool[Math.floor(Math.random() * pool.length)].id);
+              }
+              if (scr() === 'gameover' || self.wave > maxWave) break;
+              if (self.wave !== lastWave) {
+                lastWave = self.wave;
+                waveLog.push({ wave: self.wave, t: +self.simTime.toFixed(1), hp: self.player.hp });
+              }
+              self.stepSimulation(1 / 60);
+              if (self.player.hp < prevHp) hpLost += prevHp - self.player.hp;
+              prevHp = self.player.hp;
+            }
+          } finally {
+            Math.random = realRandom;
+            THREAT_OPTS.legacy = false;
+            self.botInput = null;
+            self.botStrikeAt = null;
+          }
+          const out = {
+            profile,
+            legacy,
+            seed,
+            died: scr() === 'gameover',
+            wave: self.wave,
+            seconds: Math.round(i / 60),
+            maxCombo: self.maxCombo,
+            score: self.score,
+            hpLost,
+            elites: self.threatLog.elites,
+            randomBosses: self.threatLog.bossWaves.slice(),
+            waves: waveLog,
+          };
+          self.leaveMode();
+          return out;
+        },
+        quitState: () => ({ quits: self.quitCount, screen: self.screenState, mode: self.mode, paused: self.paused, enemies: self.enemies.length, pending: self.pendingSpawns.length, cues: self.pendingCues.length, missiles: self.missiles.active, combo: self.combo, charging: self.player.isDashCharging, dashing: self.player.isDashing }),
         room: () => {
           const p = self.player;
           const g = p.world.groundAt(p.x, p.z, p.y, 0.05);

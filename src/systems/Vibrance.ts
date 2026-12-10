@@ -19,6 +19,27 @@ const SMOOTH_UP = 0.4;
 const SMOOTH_DOWN = 0.5;
 const DRAIN_SECONDS = 0.9;
 
+/**
+ * v0.3.0 ISLANDS model: the base tier comes from carried (unbanked) XP; the combo only adds a temporary bonus.
+ * Thresholds are multiplied by the home's XP scale (1 + 0.2 * homeIndex), matching how enemy XP scales past each home.
+ */
+export const VIB_XP_THRESHOLDS = [0, 15, 40, 90, 160] as const;
+/** Combo needed for +1 / +2 tiers on top of the carried-XP tier. */
+export const VIB_COMBO_BONUS = [8, 20] as const;
+/** Islands combo: held this long after the last hit, then drains at COMBO_DRAIN_RATE per second. A hit taken keeps COMBO_HIT_KEEP. */
+export const COMBO_HOLD = 4.0;
+export const COMBO_DRAIN_RATE = 3;
+export const COMBO_HIT_KEEP = 0.6;
+
+export function tierForCarried(carried: number, scale = 1): number {
+  let t = 0;
+  for (let i = 0; i < VIB_XP_THRESHOLDS.length; i++) if (carried >= VIB_XP_THRESHOLDS[i] * scale) t = i;
+  return t;
+}
+export function comboBonus(combo: number): number {
+  return combo >= VIB_COMBO_BONUS[1] ? 2 : combo >= VIB_COMBO_BONUS[0] ? 1 : 0;
+}
+
 export function tierForCombo(combo: number): number {
   let t = 0;
   for (let i = 0; i < VIB_TIER_COMBOS.length; i++) if (combo >= VIB_TIER_COMBOS[i]) t = i;
@@ -167,6 +188,11 @@ export interface VibranceSnapshot {
   tierName: string;
   combo: number;
   home: boolean;
+  xpModel: boolean;
+  xpTier: number;
+  bonus: number;
+  carried: number;
+  thresholds: number[];
   drain: number;
   sat: number;
   satEnemy: number;
@@ -195,15 +221,40 @@ export class Vibrance {
   private vel = 0;
   private lastCombo = 0;
   public breaks = 0;
+  /** v0.3.0 islands model parts (xpTier from carried XP + combo bonus). xpScale = threshold multiplier. */
+  public xpModel = false;
+  public xpTier = 0;
+  public bonus = 0;
+  public carried = 0;
+  public xpScale = 1;
+  private lastTier = 0;
 
   /** Advance one frame. `enabled` = false pins the target to bleached; `home` pins it to HOME_LEVEL (or `homeLevel`, 1.0 for a MASTERPIECE-painted home). */
-  public update(dt: number, combo: number, enabled: boolean, home: boolean, homeLevel = HOME_LEVEL): void {
+  public update(dt: number, combo: number, enabled: boolean, home: boolean, homeLevel = HOME_LEVEL, xp?: { carried: number; scale: number }): void {
     this.combo = combo;
     this.home = home;
-    const tier = tierForCombo(combo);
-    if (combo === 0 && this.lastCombo >= VIB_TIER_COMBOS[1] && enabled && !home) {
-      this.drain = Math.min(1, 0.45 + 0.14 * tierForCombo(this.lastCombo));
-      this.breaks++;
+    let tier: number;
+    this.xpModel = !!xp;
+    if (xp) {
+      this.carried = xp.carried;
+      this.xpScale = xp.scale;
+      this.xpTier = tierForCarried(xp.carried, xp.scale);
+      this.bonus = comboBonus(combo);
+      tier = Math.min(4, this.xpTier + this.bonus);
+      // Drain pulse when the combined tier falls (combo bonus lost, XP banked / spent / lost on death).
+      if (enabled && !home && tier < this.lastTier && this.lastTier >= 1) {
+        this.drain = Math.min(1, 0.3 + 0.14 * (this.lastTier - tier) + 0.06 * this.lastTier);
+        this.breaks++;
+      }
+      this.lastTier = enabled && !home ? tier : 0;
+    } else {
+      this.bonus = 0;
+      this.xpTier = 0;
+      tier = tierForCombo(combo);
+      if (combo === 0 && this.lastCombo >= VIB_TIER_COMBOS[1] && enabled && !home) {
+        this.drain = Math.min(1, 0.45 + 0.14 * tierForCombo(this.lastCombo));
+        this.breaks++;
+      }
     }
     this.lastCombo = combo;
     this.tier = enabled ? tier : 0;
@@ -232,6 +283,7 @@ export class Vibrance {
     this.vel = 0;
     this.drain = 0;
     this.lastCombo = 0;
+    this.lastTier = 0;
     this.combo = 0;
     this.tier = 0;
     this.writeUniforms();
@@ -297,6 +349,11 @@ export class Vibrance {
       tierName: VIB_TIER_NAMES[this.tier],
       combo: this.combo,
       home: this.home,
+      xpModel: this.xpModel,
+      xpTier: this.xpTier,
+      bonus: this.bonus,
+      carried: this.carried,
+      thresholds: VIB_XP_THRESHOLDS.map((t) => Math.round(t * this.xpScale)),
       drain: Number(this.drain.toFixed(3)),
       sat: Number(w.sat.value.toFixed(3)),
       satEnemy: Number(gradeUniforms.enemy.sat.value.toFixed(3)),

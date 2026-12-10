@@ -3,3 +3,19 @@ dist/
 release/
 apk-stage/
 evidence-tmp/
+# never commit signing material, secrets or build outputs (the repo is public)
+*.keystore
+*.jks
+*.p12
+*.pk8
+*.pem
+*.key
+keystore.properties
+signing.properties
+local.properties
+.env
+.env.*
+*.apk
+*.aab
+*.idsig
+evidence-tmp/

@@ -1,5 +1,5 @@
 // DOM bits for the ISLANDS mode: XP panel, shrine prompt, recall bar, boss bar, shrine upgrade menu.
-import { IslandSaveData, UPGRADES, UpgradeId, upgradeCost } from './IslandSave';
+import { IslandSaveData, UPGRADE_PAGES, UPGRADES, UpgradeId, upgradeCost } from './IslandSave';
 
 export class IslandsHud {
   private where = document.getElementById('isl-where')!;
@@ -15,8 +15,21 @@ export class IslandsHud {
   private list = document.getElementById('upg-list')!;
   private bank = document.getElementById('upg-bank')!;
 
+  private tabs = document.getElementById('upg-tabs')!;
+  /** Shrine menu page (0 = DASH & BODY, 1 = COMBAT & FORTUNE); LB / RB or tapping a tab switches. */
+  public page = 0;
+  private lastSave: IslandSaveData | null = null;
+
   constructor(private onBuy: (id: UpgradeId) => void, private onClose: () => void) {
     document.getElementById('btn-upg-close')!.addEventListener('click', () => this.onClose());
+    this.overlay.addEventListener('padtab', (ev) => this.setPage(this.page + ((ev as CustomEvent<{ dir: number }>).detail.dir > 0 ? 1 : -1), true));
+  }
+
+  public setPage(p: number, focusFirst = false): void {
+    const n = UPGRADE_PAGES.length;
+    this.page = ((p % n) + n) % n;
+    if (this.lastSave) this.renderMenu(this.lastSave);
+    if (focusFirst) this.list.querySelector<HTMLButtonElement>('button')?.focus();
   }
 
   public setActive(on: boolean): void {
@@ -60,6 +73,8 @@ export class IslandsHud {
   }
 
   public openMenu(save: IslandSaveData): void {
+    this.page = 0;
+    (document.activeElement as HTMLElement | null)?.blur?.();
     this.renderMenu(save);
     this.overlay.classList.add('show');
   }
@@ -71,9 +86,20 @@ export class IslandsHud {
   /** Rebuild the upgrade buttons, keeping pad focus on the same upgrade. */
   public renderMenu(save: IslandSaveData): void {
     const focusedId = (document.activeElement as HTMLElement | null)?.dataset?.upg;
+    this.lastSave = save;
     this.bank.textContent = `BANKED ${save.banked} XP`;
+    this.tabs.innerHTML = '';
+    UPGRADE_PAGES.forEach((name, k) => {
+      const t = document.createElement('div');
+      t.className = 'upg-tab' + (k === this.page ? ' on' : '');
+      t.dataset.tab = String(k);
+      t.textContent = name;
+      t.addEventListener('click', () => this.setPage(k));
+      this.tabs.appendChild(t);
+    });
     this.list.innerHTML = '';
     for (const u of UPGRADES) {
+      if (u.page !== this.page) continue;
       const lvl = save.upgrades[u.id];
       const cost = upgradeCost(save, u.id);
       const btn = document.createElement('button');

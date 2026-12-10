@@ -20,6 +20,16 @@ interface FloatingTextItem {
 /** Meter colour per vibrance tier (never red: that stays the hero's). */
 const HUD_TIER_COLORS = ['#C8C4BC', '#D9A5B3', '#5CC8C8', '#B07CFF', '#FF4FB0'];
 
+/** v0.3.0 HUD extras the snapshot does not carry (dash readout, combo hold, carried-XP meter, item row). */
+export interface HudExtra {
+  dash: { state: 'ready' | 'charging' | 'cool' | 'dashing'; frac: number };
+  comboFrac: number;
+  comboDrain: boolean;
+  bonus: number;
+  xp: { carried: number; thresholds: number[]; xpTier: number } | null;
+  items: { key: string; glyph: string; name: string; count: number; color: string; buff: boolean; frac: number; rarity?: 'common' | 'uncommon' | 'legendary'; icon?: string }[];
+}
+
 export class DomHud {
   private cb: HudCallbacks;
 
@@ -100,9 +110,69 @@ export class DomHud {
     this.showBanner(`WAVE ${wave}`, label);
   }
 
-  public showBanner(title: string, label: string, ms = 1750): void {
+  private extraEls: Record<string, HTMLElement> | null = null;
+  private itemSig = '';
+  private extraOn = false;
+
+  public syncExtra(x: HudExtra, combo: number): void {
+    const el = (this.extraEls ??= {
+      dashText: document.getElementById('dash-text')!,
+      dashFill: document.getElementById('dash-fill')!,
+      timer: document.getElementById('combo-timer-fill')!,
+      xpFill: document.getElementById('xp-fill')!,
+      xpNext: document.getElementById('xp-next')!,
+      items: document.getElementById('hud-items')!,
+    });
+    const d = x.dash;
+    const dt = d.state === 'ready' ? 'DASH READY' : d.state === 'charging' ? `CHARGE ${Math.round(d.frac * 100)}%` : d.state === 'dashing' ? 'DASHING' : 'DASH …';
+    if (el.dashText.textContent !== dt) el.dashText.textContent = dt;
+    el.dashText.classList.toggle('cool', d.state === 'cool');
+    el.dashFill.style.width = `${Math.round(Math.max(0, Math.min(1, d.frac)) * 100)}%`;
+    el.timer.style.width = `${Math.round(Math.max(0, Math.min(1, x.comboFrac)) * 100)}%`;
+    el.timer.classList.toggle('drain', x.comboDrain);
+    this.extraOn = !!x.xp;
+    if (x.xp) {
+      const html = `${combo}× COMBO${x.bonus > 0 ? `<span class="bonus">+${x.bonus}</span>` : ''}`;
+      if (this.comboVal.innerHTML !== html) this.comboVal.innerHTML = html;
+    }
+    if (x.xp) {
+      const th = x.xp.thresholds;
+      const k = Math.min(4, x.xp.xpTier);
+      const frac = k >= 4 ? 0 : Math.max(0, Math.min(1, (x.xp.carried - th[k]) / Math.max(1, th[k + 1] - th[k])));
+      el.xpFill.style.width = `${Math.min(100, (k + frac) * 25).toFixed(1)}%`;
+      const nx = k >= 4 ? 'MAX TIER' : `NEXT ${th[k + 1]}`;
+      if (el.xpNext.textContent !== nx) el.xpNext.textContent = nx;
+    }
+    const sig = x.items.map((q) => `${q.key}:${q.count}`).join('|');
+    if (sig !== this.itemSig) {
+      this.itemSig = sig;
+      el.items.innerHTML = '';
+      for (const q of x.items) {
+        const c = document.createElement('div');
+        // v0.3.0: Tim's painted icon (rim baked in) or a placeholder plate with a rarity rim; the xN badge is HUD-side,
+        // inside the icon's reserved bottom-right zone (x >= 86, y >= 100 of 128); legendaries get a subtle pulse ring.
+        c.className = 'item-chip' + (q.buff ? ' buff' : '') + (q.icon ? ' icon' : ' ph') + (q.rarity ? ` r-${q.rarity}` : '');
+        c.dataset.item = q.key;
+        c.style.color = q.color;
+        c.title = q.name;
+        const face = q.icon ? `<img src="${q.icon}" alt="" draggable="false">` : `<span class="g">${q.glyph}</span>`;
+        c.innerHTML = `${face}${q.count > 1 ? `<span class="n">x${q.count}</span>` : ''}${q.buff ? '<span class="t"></span>' : ''}`;
+        el.items.appendChild(c);
+      }
+    }
+    for (const q of x.items) {
+      if (!q.buff) continue;
+      const t = el.items.querySelector<HTMLElement>(`[data-item="${q.key}"] .t`);
+      if (t) t.style.transform = `scaleX(${Math.max(0, Math.min(1, q.frac)).toFixed(3)})`;
+    }
+  }
+
+  public showBanner(title: string, label: string, ms = 1750, color?: string): void {
     this.waveBannerNum.textContent = title;
     this.waveBannerSub.textContent = label;
+    this.waveBannerNum.style.color = color ?? '';
+    this.waveBanner.classList.toggle('loot', !!color);
+    this.waveBannerSub.style.color = color ? '#E5E1D8' : '';
     this.waveBanner.classList.add('show');
     if (this.bannerTimeout !== null) {
       window.clearTimeout(this.bannerTimeout);
@@ -156,9 +226,9 @@ export class DomHud {
     return this.currentBoons[idx]?.id ?? null;
   }
 
-  public spawnFloatingText(x: number, y: number, z: number, text: string, color: string): void {
+  public spawnFloatingText(x: number, y: number, z: number, text: string, color: string, cls?: string): void {
     const el = document.createElement('div');
-    el.className = 'float-dmg';
+    el.className = cls ? `float-dmg ${cls}` : 'float-dmg';
     el.textContent = text;
     el.style.color = color;
     this.worldFxLayer.appendChild(el);
@@ -291,7 +361,7 @@ export class DomHud {
     this.waveText.textContent = `WAVE ${snap.wave} • ${snap.enemiesAlive} FOES`;
     this.scoreText.textContent = `SCORE ${snap.score}`;
 
-    this.comboVal.textContent = `${snap.combo}x COMBO`;
+    if (!this.extraOn) this.comboVal.textContent = `${snap.combo}x COMBO`;
     this.comboVal.style.color = snap.combo >= 8 ? '#FF2A3A' : snap.combo >= 3 ? '#F4A261' : '#E5E1D8';
     if (snap.combo > this.lastCombo && snap.combo > 0) {
       this.comboVal.style.transform = 'scale(1.15)';

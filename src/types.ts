@@ -129,6 +129,8 @@ export interface GameHandle {
       fov: number;
     };
     render: () => { calls: number; triangles: number };
+    /** v0.3.0 hooks (shockwave probe, loot, vibrance-from-XP, HUD layout, reachability...). */
+    [hook: string]: (...args: any[]) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
   };
 }
 

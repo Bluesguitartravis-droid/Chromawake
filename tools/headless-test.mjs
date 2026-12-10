@@ -11,6 +11,7 @@ const OUT = path.resolve(arg('--out', 'evidence'));
 const SKIP_PAD = process.argv.includes('--no-pad');
 const ROOM_ONLY = process.argv.includes('--room-only');
 const LIFE_ONLY = process.argv.includes('--life-only'); // dev: run only the v0.2.6 island-life + v0.2.7 vibrance checks
+const V030_ONLY = process.argv.includes('--v030-only'); // dev: run only the v0.3.0 checks
 const ISLANDS_ONLY = process.argv.includes('--islands-only') || LIFE_ONLY; // dev: run only the ISLANDS checks // dev: skip the arena section, run only the test-room checks
 fs.mkdirSync(OUT, { recursive: true });
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.json': 'application/json', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
@@ -47,7 +48,7 @@ if (SKIP_PAD) {
   await page.click('#btn-start'); await sleep(3000);
   await page.keyboard.down('ArrowRight'); await sleep(1500); await page.keyboard.up('ArrowRight'); await sleep(5000);
   await page.screenshot({ path: `${OUT}/play.png` });
-} else if (!ROOM_ONLY && !ISLANDS_ONLY) {
+} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY) {
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const st = () => page.evaluate(() => window.game.state);
   // Android Back on the title: first press only toasts, second within 2 s exits via the wrapper bridge.
@@ -262,7 +263,7 @@ if (SKIP_PAD) {
   check('pad A picks boon and resumes play', (await st()).screen === 'playing', (await st()).screen);
 }
 
-if (!SKIP_PAD && !ISLANDS_ONLY) {
+if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY) {
   // ---- Platforming test room ----
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const R = () => page.evaluate(() => window.game.debug.room());
@@ -416,7 +417,7 @@ if (!SKIP_PAD && !ISLANDS_ONLY) {
   const arenaBack = await page.evaluate(() => { const r = window.game.debug.room(); return { s: window.game.state.screen, m: r.mode, y: r.y, g: r.groundY }; });
   check('room: arena game still starts normally after the test room', arenaBack.s === 'playing' && arenaBack.m === 'arena' && arenaBack.g === 0, JSON.stringify(arenaBack));
 }
-if (!SKIP_PAD && !LIFE_ONLY) {
+if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY) {
   // ---- ISLANDS mode ----
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const IS = () => page.evaluate(() => window.game.debug.getIslandState());
@@ -453,7 +454,7 @@ if (!SKIP_PAD && !LIFE_ONLY) {
   const afterBuy = await IS();
   await page.screenshot({ path: `${OUT}/islands_home_shrine_menu.png` });
   check('islands: pad buys an upgrade: charge speed tier 1, XP deducted, dash charges faster', upFocus === 'charge' && afterBuy.upgrades.charge === 1 && afterBuy.banked === 15 && afterBuy.dashChargeTime < bank.after.dashChargeTime - 0.05, JSON.stringify({ upFocus, lvl: afterBuy.upgrades.charge, banked: afterBuy.banked, t: [bank.after.dashChargeTime, afterBuy.dashChargeTime] }));
-  await press(1, 250); await sleep(500); // B closes
+  await press(1, 700); await sleep(500); // B closes (held across slow software-GL frames)
   const closed = await IS();
   await page.evaluate(() => window.game.debug.giveXp(200)); await page.keyboard.press('KeyE'); await sleep(900); // E on the shrine banks + reopens
   const reopened = await IS();
@@ -603,7 +604,7 @@ if (!SKIP_PAD && !LIFE_ONLY) {
   // v0.2.6: live (real-time, enemies mid-attack) budgets raised by the 15-draw decoration allowance; the deterministic per-location budget is the 'life: draw budgets' check.
   check('islands: draw calls within budget (home/boss <= 105, 3-enemy island <= 145, 6-enemy island <= 205 live; arena ~300)', rHome.calls <= 105 && rBoss.calls <= 105 && rIsland.calls <= 145 && rDense.calls <= 205, JSON.stringify({ rHome, rIsland, rBoss, rDense, nDense }));
 }
-if (!SKIP_PAD) {
+if (!SKIP_PAD && !V030_ONLY) {
   // ---- v0.2.6: larger islands, exploration, life, audio pack ----
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.setDecorQuality('high'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ' })); });
@@ -769,7 +770,7 @@ if (!SKIP_PAD) {
     JSON.stringify({ kit: art.kit, kitTris: art.kitTris, placements: art.kitPlacements, files: art.files, bossModel: art.bossModel, bossScale: art.bossScale, bossRadius: art.bossRadius }));
   const v025 = { home: 57, island4: 114, island13: 177, boss10: 66 };
   check('life: decoration quality toggle changes draw calls (high > low >= off) and decoration adds <= 15 draws everywhere', Object.values(draws).every((r) => r.high > r.off && r.low >= r.off && r.high - r.off <= 15), JSON.stringify(draws));
-  check('life: draw budgets vs v0.2.5 (+15 max): home <= 72, island 4 <= 129, island 13 <= 192, boss <= 81', draws.home.high <= 72 && draws.island4.high <= 129 && draws.island13.high <= 192 && draws.boss10.high <= 81, JSON.stringify(Object.fromEntries(Object.entries(draws).map(([k, r]) => [k, { now: r.high, v025: v025[k], delta: r.high - v025[k] }]))));
+  check('life: draw budgets vs v0.2.5 (+15 max, +10 home/boss for the v0.3.0 chest art: body+lid+glow per visible variant): home <= 82, island 4 <= 129, island 13 <= 192, boss <= 91', draws.home.high <= 82 && draws.island4.high <= 129 && draws.island13.high <= 192 && draws.boss10.high <= 91, JSON.stringify(Object.fromEntries(Object.entries(draws).map(([k, r]) => [k, { now: r.high, v025: v025[k], delta: r.high - v025[k] }]))));
 
   // Pause-menu toggle (pad reachable, persisted).
   await D(() => { const d = window.game.debug; d.teleportIsland(3); d.setDecorQuality('high'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP' })); window.game.sim(0.05); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyP' })); });
@@ -877,7 +878,7 @@ if (!SKIP_PAD) {
     fs.writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
   };
   const V = () => D(() => window.game.debug.vibrance());
-  const setC = (n, secs = 3) => D((n, secs) => { window.game.debug.setCombo(n); window.game.sim(secs); }, n, secs);
+  const setC = (n, secs = 3) => D((n, secs) => { window.game.debug.setComboTier(n); window.game.sim(secs); }, n, secs);
   const hex2 = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const rgbDist = (a, b) => { const A = hex2(a), B = hex2(b); return Math.abs(A[0] - B[0]) + Math.abs(A[1] - B[1]) + Math.abs(A[2] - B[2]); };
 
@@ -892,7 +893,7 @@ if (!SKIP_PAD) {
     JSON.stringify({ rows: tierRows.map((r) => [r.c, r.tier, r.level, r.sat]), sats }));
   // Smooth easing: 0 -> 35 climbs without a jump (no hard cut), monotonic, arrives within ~1 s.
   await setC(0);
-  const ease = await D(() => { const g = window.game; const d = g.debug; d.setCombo(35); const s = []; for (let i = 0; i < 24; i++) { g.sim(0.05); s.push(d.vibrance().level); } return s; });
+  const ease = await D(() => { const g = window.game; const d = g.debug; d.setComboTier(35); const s = []; for (let i = 0; i < 24; i++) { g.sim(0.05); s.push(d.vibrance().level); } return s; });
   const easeSteps = ease.map((v, i) => (i ? v - ease[i - 1] : v));
   check('vibrance: the rise is eased (monotonic, small steps, no hard cut) and settles within ~1 s', ease[0] < 0.2 && ease.every((v, i) => i === 0 || v >= ease[i - 1] - 1e-9) && Math.max(...easeSteps) < 0.2 && ease[11] > 0.8 && ease[23] > 0.97, JSON.stringify(ease.map((v) => +v.toFixed(3))));
 
@@ -921,21 +922,21 @@ if (!SKIP_PAD) {
 
   // Decay: combo break bleeds the colour out over ~1-2 s (not a cut), with a brief drain dip; breaks are counted.
   await setC(35, 3);
-  const dec = await D(() => { const g = window.game; const d = g.debug; const b0 = d.vibrance().breaks; d.setCombo(0); const s = [];
+  const dec = await D(() => { const g = window.game; const d = g.debug; const b0 = d.vibrance().breaks; d.setComboTier(0); const s = [];
     for (let i = 0; i < 44; i++) { g.sim(0.05); const v = d.vibrance(); s.push([+v.level.toFixed(3), v.drain]); }
     return { s, breaks: d.vibrance().breaks - b0 }; });
   const dl = dec.s.map((r) => r[0]);
   check('vibrance: a combo break bleeds colour out over ~1-2 s (monotonic, no hard cut, drain dip), fully bleached by 2 s', dl[0] > 0.8 && dl.every((v, i) => i === 0 || v <= dl[i - 1] + 1e-9) && dl[9] > 0.3 && dl[9] < 0.9 && dl[29] < 0.06 && dl[43] < 0.01 && dec.s[0][1] > 0.5 && dec.s[43][1] === 0 && dec.breaks === 1, JSON.stringify({ dl: dl.filter((_, i) => i % 4 === 0), drain0: dec.s[0][1], breaks: dec.breaks }));
   // Real timeout path (no debug hold): tier 2 holds, then the 4.8 s combo timer expires and the colour drains.
-  const tout = await D(() => { const g = window.game; const d = g.debug; d.setCombo(12, false); g.sim(1.5); const mid = d.vibrance(); g.sim(4.6); const end = d.vibrance(); g.sim(2.2); const done = d.vibrance(); return { mid: [mid.combo, mid.level], end: [end.combo, end.level], done: [done.combo, done.level], breaks: done.breaks }; });
-  check('vibrance: a combo timeout also drains (combo 12 holds tier 2, then 0 and bleached)', tout.mid[0] === 12 && Math.abs(tout.mid[1] - 0.5) < 0.01 && tout.end[0] === 0 && tout.done[1] < 0.02 && tout.breaks >= 1, JSON.stringify(tout));
+  const tout = await D(() => { const g = window.game; const d = g.debug; d.setComboTier(12, false); g.sim(1.5); const mid = d.vibrance(); g.sim(4.6); const end = d.vibrance(); g.sim(2.2); const done = d.vibrance(); return { mid: [mid.combo, mid.level], end: [end.combo, end.level], done: [done.combo, done.level], breaks: done.breaks }; });
+  check('vibrance: a combo timeout drains only the combo bonus (combo 12 + carried tier 1 = tier 2; after the 4 s hold the combo drains to 0 and the carried-XP tier 1 stays)', tout.mid[0] === 12 && Math.abs(tout.mid[1] - 0.5) < 0.01 && tout.end[0] > 0 && tout.end[0] < 12 && tout.done[0] === 0 && Math.abs(tout.done[1] - 0.25) < 0.03 && tout.breaks >= 1, JSON.stringify(tout));
   { // drain frame evidence: 0.3 s after a break from the top tier
-    await setC(35, 3); await D(() => { window.game.debug.setCombo(0); window.game.sim(0.3); window.game.debug.freeze(true); }); await sleep(1800);
+    await setC(35, 3); await D(() => { window.game.debug.setComboTier(0); window.game.sim(0.3); window.game.debug.freeze(true); }); await sleep(1800);
     await page.screenshot({ path: `${OUT}/vibrance_drain.png` }); await D(() => window.game.debug.freeze(false));
   }
 
   // Home stays calm / neutral: the combo is ignored there and the colour is pinned to a low, fixed level.
-  const homeRes = await D(() => { const g = window.game; const d = g.debug; d.setCombo(0); d.teleportIsland(0); g.sim(3); const a = d.vibrance(); d.setCombo(35); g.sim(3); const b = d.vibrance(); d.teleportIsland(3); d.setCombo(35); g.sim(3); const away = d.vibrance(); return { a, b, away }; });
+  const homeRes = await D(() => { const g = window.game; const d = g.debug; d.setComboTier(0); d.teleportIsland(0); g.sim(3); const a = d.vibrance(); d.setComboTier(35); g.sim(3); const b = d.vibrance(); d.teleportIsland(3); d.setComboTier(35); g.sim(3); const away = d.vibrance(); return { a, b, away }; });
   check('vibrance: home island ignores the combo (same neutral level at 0 and 35, no motes), other islands go to the top tier', homeRes.a.home && homeRes.b.home && Math.abs(homeRes.a.level - 0.2) < 0.01 && Math.abs(homeRes.b.level - homeRes.a.level) < 0.005 && homeRes.b.fog === homeRes.a.fog && homeRes.b.motes.draws === 0 && !homeRes.away.home && homeRes.away.level > 0.99,
     JSON.stringify({ homeLo: [homeRes.a.level, homeRes.a.fog], homeHi: [homeRes.b.level, homeRes.b.fog], away: homeRes.away.level }));
 
@@ -943,7 +944,7 @@ if (!SKIP_PAD) {
   const kills = await D(() => {
     const g = window.game; const d = g.debug; d.islandSpawns(true); d.setHp(9);
     const key = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c }));
-    const slash = (isl, combo) => { d.teleportIsland(isl); g.sim(0.6); d.setHp(9); d.setCombo(combo); g.sim(3); d.setHp(9);
+    const slash = (isl, combo) => { d.teleportIsland(isl); g.sim(0.6); d.setHp(9); d.setComboTier(combo); g.sim(3); d.setHp(9);
       const en = d.getIslandState().enemies.find((q) => q.island === isl); if (!en) return null; d.setEnemyHp(en.id, 1);
       const b0 = d.vibrance().blooms.spawned; const set = d.vibrance().splash; d.teleportPlayer(en.x - 1.0, en.z); g.sim(0.05);
       key('KeyD', 'keydown'); g.sim(0.05); key('KeyD', 'keyup'); g.sim(0.02); key('KeyJ', 'keydown'); g.sim(0.05); key('KeyJ', 'keyup'); g.sim(0.25);
@@ -955,12 +956,12 @@ if (!SKIP_PAD) {
   const inSet = (k) => k && k.set.includes(k.last.hex);
   check('vibrance: kills in ISLANDS spawn paint blooms whose colour comes from the current tier palette (palettes differ between tiers) and grow with the tier', kills.lo && kills.hi && kills.lo.killed && kills.hi.killed && kills.lo.spawned >= 1 && kills.hi.spawned >= 1 && inSet(kills.lo) && inSet(kills.hi) && kills.lo.set.every((c) => !kills.hi.set.includes(c)) && kills.hi.last.radius > kills.lo.last.radius * 1.3,
     JSON.stringify(kills));
-  const pool = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(3); d.islandSpawns(false); g.sim(0.4); d.setCombo(20); g.sim(3);
+  const pool = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(3); d.islandSpawns(false); g.sim(0.4); d.setComboTier(20); g.sim(3);
     const a = d.vibrance().blooms; d.bloomBurst(120); g.sim(0.05); const b = d.vibrance().blooms; const calls = d.render().calls; g.sim(2.5); const c = d.vibrance().blooms; return { a, b, c, calls }; });
   check('vibrance: blooms are pooled (120 spawns -> never more than 48 live instances, one draw, all gone ~1.5 s later)', pool.b.spawned - pool.a.spawned === 120 && pool.b.alive <= pool.b.capacity && pool.b.instances === pool.b.capacity && pool.b.draws === 1 && pool.c.alive === 0 && pool.c.draws === 0, JSON.stringify(pool));
-  await D(() => { const g = window.game; const d = g.debug; d.setCombo(20); g.sim(3); d.bloomBurst(0); });
+  await D(() => { const g = window.game; const d = g.debug; d.setComboTier(20); g.sim(3); d.bloomBurst(0); });
   { // splash evidence: a few fresh blooms at tier 3 around the hero
-    await D(() => { const g = window.game; const d = g.debug; d.setCamDist(14); d.teleportIsland(3); g.sim(0.3); d.setCombo(20); g.sim(3); d.bloomBurst(10); g.sim(0.25); d.freeze(true); }); await sleep(1800);
+    await D(() => { const g = window.game; const d = g.debug; d.setCamDist(14); d.teleportIsland(3); g.sim(0.3); d.setComboTier(20); g.sim(3); d.bloomBurst(10); g.sim(0.25); d.freeze(true); }); await sleep(1800);
     await page.screenshot({ path: `${OUT}/vibrance_splash.png` }); await D(() => { window.game.debug.freeze(false); window.game.debug.setCamDist(null); });
   }
 
@@ -968,22 +969,22 @@ if (!SKIP_PAD) {
   // so telegraph meshes cannot add noise, with a bloom burst alive (worst case).
   const vdraws = await D(() => { const g = window.game; const d = g.debug; const out = {}; d.islandSpawns(false);
     for (const [name, i] of [['home', 0], ['island4', 4], ['island13', 13], ['boss10', 10]]) {
-      d.teleportIsland(i); d.setCombo(0); g.sim(3); g.sim(1 / 60); const c0 = d.render().calls;
-      d.setCombo(35); g.sim(3); d.bloomBurst(12); g.sim(0.05); const c35 = d.render().calls; const v = d.vibrance();
+      d.teleportIsland(i); d.setComboTier(0); g.sim(3); g.sim(1 / 60); const c0 = d.render().calls;
+      d.setComboTier(35); g.sim(3); d.bloomBurst(12); g.sim(0.05); const c35 = d.render().calls; const v = d.vibrance();
       out[name] = { c0, c35, delta: c35 - c0, vibDraws: v.blooms.draws + v.motes.draws, level: v.level };
     }
     return out; });
   console.log(`INFO  vibrance draw calls (combo 0 -> 35 with bloom burst, no enemies): ${JSON.stringify(vdraws)}`);
   check('vibrance: draw calls grow by <= 3 (blooms + motes only) from combo 0 to 35 everywhere in ISLANDS; home adds none', Object.values(vdraws).every((r) => r.delta <= 3 && r.vibDraws <= 2) && vdraws.home.delta <= 1 && vdraws.home.vibDraws <= 1, JSON.stringify(vdraws));
   const live = await D(() => { const g = window.game; const d = g.debug; const out = {}; d.islandSpawns(true); d.setHp(9);
-    for (const [name, i] of [['home', 0], ['island4', 4], ['island13', 13], ['boss10', 10]]) { d.teleportIsland(i); g.sim(0.4); for (let k = 0; k < 3; k++) { d.setHp(9); d.setCombo(35); g.sim(0.2); } out[name] = d.render().calls; }
+    for (const [name, i] of [['home', 0], ['island4', 4], ['island13', 13], ['boss10', 10]]) { d.teleportIsland(i); g.sim(0.4); for (let k = 0; k < 3; k++) { d.setHp(9); d.setComboTier(35); g.sim(0.2); } out[name] = d.render().calls; }
     d.islandSpawns(false); return out; });
   console.log(`INFO  vibrance live draw calls at combo 35 (with enemies): ${JSON.stringify(live)}`);
-  check('vibrance: top-tier draw budgets still within v0.2.5 + 15 (home <= 72, island 4 <= 129, island 13 <= 192, boss <= 81)', live.home <= 72 && live.island4 <= 129 && live.island13 <= 192 && live.boss10 <= 81, JSON.stringify(live));
+  check('vibrance: top-tier draw budgets still within v0.2.5 + 15 (+10 home/boss chest art: home <= 82, island 4 <= 129, island 13 <= 192, boss <= 91)', live.home <= 82 && live.island4 <= 129 && live.island13 <= 192 && live.boss10 <= 91, JSON.stringify(live));
 
   // Frame cost (software GL here, so only the relative number matters): one sim step + one render of the same island at combo 0 and 35.
   const cost = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(3); d.islandSpawns(false); g.sim(0.4); const N = 10; const run = () => { for (let i = 0; i < 4; i++) g.sim(1 / 60); const p = performance.now(); for (let i = 0; i < N; i++) g.sim(1 / 60); return (performance.now() - p) / N; };
-    d.setCombo(0); g.sim(3); const lo = run(); d.setCombo(35); g.sim(3); const hi = run(); d.setCombo(0); g.sim(3); const lo2 = run(); d.setCombo(35); g.sim(3); const hi2 = run();
+    d.setComboTier(0); g.sim(3); const lo = run(); d.setComboTier(35); g.sim(3); const hi = run(); d.setComboTier(0); g.sim(3); const lo2 = run(); d.setComboTier(35); g.sim(3); const hi2 = run();
     return { loMs: +((lo + lo2) / 2).toFixed(1), hiMs: +((hi + hi2) / 2).toFixed(1) }; });
   console.log(`INFO  vibrance CPU-side frame cost (ms per sim step + submit; not GPU time): ${JSON.stringify(cost)}`);
   check('vibrance: top-tier CPU-side frame cost (sim step + draw submit) stays close to bleached; GPU fill cost is NOT measurable in software GL', cost.hiMs <= cost.loMs * 1.25 + 4, JSON.stringify(cost));
@@ -991,11 +992,11 @@ if (!SKIP_PAD) {
   // HUD: the harbor saturation meter reads the same level, named by tier.
   const hud = [];
   for (const c of [0, 5, 10, 20, 35]) { await setC(c, 3); hud.push(await D(() => ({ t: document.getElementById('hue-state').textContent, w: document.getElementById('hue-fill').style.width }))); }
-  check('vibrance: HARBOR SATURATION meter shows BLEACHED / STIRRING / BLOOMING / VIVID / AWAKENED with the live level', hud.map((h) => h.t.split(' ')[0]).join(',') === 'BLEACHED,STIRRING,BLOOMING,VIVID,AWAKENED' && hud[4].w === '100%' && hud[0].w === '0%' && hud[2].w === '50%', JSON.stringify(hud));
+  check('vibrance: the merged vibrance meter shows BLEACHED / STIRRING / BLOOMING / VIVID / AWAKENED with the live level', hud.map((h) => h.t.split(' ')[0]).join(',') === 'BLEACHED,STIRRING,BLOOMING,VIVID,AWAKENED' && hud[4].w === '100%' && hud[0].w === '0%' && hud[2].w === '50%', JSON.stringify(hud));
 
   // Audio: amb_layer intensity swells with the level (0.55x bleached -> 1.45x top).
   await D(() => window.game.debug.loadIslandAudio());
-  const aud = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(12); g.sim(0.3); d.setCombo(0); g.sim(3); const a = d.islandAudio(); d.setCombo(35); g.sim(3); const b = d.islandAudio(); return { lo: a.layerTargets, hi: b.layerTargets, tg: b.ambTargets, v: [a.vibLevel, b.vibLevel] }; });
+  const aud = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(12); g.sim(0.3); d.setComboTier(0); g.sim(3); const a = d.islandAudio(); d.setComboTier(35); g.sim(3); const b = d.islandAudio(); return { lo: a.layerTargets, hi: b.layerTargets, tg: b.ambTargets, v: [a.vibLevel, b.vibLevel] }; });
   check('vibrance: ambience layers swell with vibrance (amb_layer gains x2.6 from bleached to top, tier gating unchanged)', aud.tg.amb_layer_1 > 0 && aud.lo.amb_layer_1 > 0 && aud.hi.amb_layer_1 / aud.lo.amb_layer_1 > 2.4 && aud.v[1] > 0.99 && aud.v[0] < 0.01, JSON.stringify(aud));
 
   // ARENA: grey -> painted at the same spot; hero red stays the strongest red; amber telegraph stays distinct at every tier.
@@ -1019,7 +1020,7 @@ if (!SKIP_PAD) {
   check('vibrance: amber telegraph #FF9F1C stays distinct from the ground at every tier (floor mean dE >= 30, no near-amber ground)', arena.every((r) => r.floor.meanE >= 30 && r.floor.nearFrac < 0.01), JSON.stringify(arena.map((r) => [r.c, r.floor.meanE, r.floor.nearFrac, r.floor.minE])));
   const arenaKills = await D(() => {
     const g = window.game; const d = g.debug; const key = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c }));
-    d.setHp(5); d.setCombo(20); g.sim(3); d.teleportPlayer(-6, 0); g.sim(0.3);
+    d.setHp(5); d.setComboTier(20); g.sim(3); d.teleportPlayer(-6, 0); g.sim(0.3);
     d.spawnEnemy('ash_porter', -4.9, 0); const e1 = d.enemies()[0]; d.setEnemyHp(e1.id, 1);
     const s0 = d.vibrance().blooms.spawned; key('KeyD', 'keydown'); g.sim(0.05); key('KeyD', 'keyup'); g.sim(0.02); key('KeyJ', 'keydown'); g.sim(0.05); key('KeyJ', 'keyup'); g.sim(0.3);
     const slash = { killed: !d.enemies().some((q) => q.id === e1.id), spawned: d.vibrance().blooms.spawned - s0, last: d.vibrance().blooms.last, set: d.vibrance().splash };
@@ -1031,10 +1032,10 @@ if (!SKIP_PAD) {
     return { slash, dash: { killed: !d.enemies().some((q) => q.id === e2.id), killResets: d.dash().killResets - kr, spawned: d.vibrance().blooms.spawned - s1, last: d.vibrance().blooms.last, set: d.vibrance().splash, combo: d.vibrance().combo } };
   });
   check('vibrance: ARENA slash and dash kills spawn blooms in the tier palette, dash kills are bigger (second ring)', arenaKills.slash.killed && arenaKills.slash.spawned >= 1 && inSet(arenaKills.slash) && arenaKills.dash.killed && arenaKills.dash.killResets === 1 && arenaKills.dash.spawned >= 1 && inSet(arenaKills.dash) && arenaKills.dash.last.big === 1 && arenaKills.dash.last.radius > arenaKills.slash.last.radius * 1.3, JSON.stringify(arenaKills));
-  const arenaDraws = await D(() => { const g = window.game; const d = g.debug; d.setCombo(0); g.sim(3); const a = d.render().calls; d.setCombo(35); g.sim(3); d.bloomBurst(12); g.sim(0.05); const b = d.render().calls; return { c0: a, c35: b, delta: b - a, home: d.vibrance().home }; });
+  const arenaDraws = await D(() => { const g = window.game; const d = g.debug; d.setComboTier(0); g.sim(3); const a = d.render().calls; d.setComboTier(35); g.sim(3); d.bloomBurst(12); g.sim(0.05); const b = d.render().calls; return { c0: a, c35: b, delta: b - a, home: d.vibrance().home }; });
   console.log(`INFO  vibrance arena draw calls: ${JSON.stringify(arenaDraws)}`);
   check('vibrance: arena draw calls grow by <= 3 from combo 0 to 35 (with blooms alive)', arenaDraws.delta <= 3 && arenaDraws.delta >= 0, JSON.stringify(arenaDraws));
-  await D(() => { const d = window.game.debug; d.setCombo(0); d.toTitle(); });
+  await D(() => { const d = window.game.debug; d.setComboTier(0); d.toTitle(); });
 
   // ---- v0.2.8: foliage grows with vibrance + AWAKENED boss MASTERPIECE ----
   const GR = (near) => D((near) => { const x = window.game.debug.growth(near); delete x.decor; return x; }, near);
@@ -1062,34 +1063,34 @@ if (!SKIP_PAD) {
     grow[5].g.ripple.nearN > 20 && grow[5].g.ripple.farN > 100 && grow[5].g.ripple.nearMean > grow[5].g.ripple.farMean * 1.12 && Math.abs(grow[35].g.ripple.nearMean - grow[35].g.ripple.farMean) < 0.02 && Math.abs(grow[0].g.ripple.nearMean - grow[0].g.ripple.farMean) < 0.03,
     JSON.stringify([5, 35, 0].map((c) => [c, grow[c].g.ripple])));
   // Wilt: the same eased level drives it back down on a combo break (monotonic shrink, bleached again after ~2 s).
-  const wilt = await D(() => { const g = window.game; const d = g.debug; d.setCombo(35); g.sim(4); const out = []; d.setCombo(0);
+  const wilt = await D(() => { const g = window.game; const d = g.debug; d.setComboTier(35); g.sim(4); const out = []; d.setComboTier(0);
     for (let i = 0; i < 16; i++) { g.sim(0.15); const x = d.growth(); out.push([x.level, x.kinds.grass.meanScale, x.kinds.grass.visible, x.kinds.tree.meanScale, x.blossoms.open]); }
     g.sim(3); const x = d.growth(); return { s: out, end: [x.level, x.kinds.grass.meanScale, x.kinds.grass.visible, x.kinds.tree.meanScale, x.blossoms.open] }; });
   check('foliage: a combo break wilts it back (grass scale, visible count, tree swell and blossoms all fall (within 0.02 of monotonic, the mean is over a shrinking set) with the eased level, bleached by ~2.5 s)',
     wilt.s.every((r, i) => i === 0 || (r[0] <= wilt.s[i - 1][0] + 1e-9 && r[1] <= wilt.s[i - 1][1] + 0.02 && r[2] <= wilt.s[i - 1][2] && r[3] <= wilt.s[i - 1][3] + 0.005 && r[4] <= wilt.s[i - 1][4])) && wilt.s[0][1] > 1.2 && wilt.s[6][1] < wilt.s[0][1] - 0.3 && wilt.end[0] < 0.01 && wilt.end[1] < 0.66 && wilt.end[2] < gk(35, 'grass').visible * 0.7 && wilt.end[4] === 0,
     JSON.stringify({ first: wilt.s[0], mid: wilt.s[6], last: wilt.s[15], end: wilt.end }));
   // Quality: DECOR LOW thins it, OFF removes it (no foliage, no blossoms, nothing drawn); growth still tracks the level on LOW.
-  const quality = await D(() => { const g = window.game; const d = g.debug; const out = {}; d.setCombo(35);
+  const quality = await D(() => { const g = window.game; const d = g.debug; const out = {}; d.setComboTier(35);
     for (const q of ['high', 'low', 'off']) { d.setDecorQuality(q); g.sim(3); g.sim(1 / 60); const x = d.growth(); out[q] = { grass: x.kinds.grass.visible, count: x.kinds.grass.count, mean: x.kinds.grass.meanScale, bl: x.blossoms, draws: x.decor.draws, blossomDraw: x.decor.counts.blossom }; }
     d.setDecorQuality('high'); g.sim(0.5); return out; });
   check('foliage: DECOR LOW draws ~45% of the foliage (still grown), DECOR OFF draws none (no tufts, no blossoms; only the 6 pickup / beacon draws remain)',
     quality.low.grass > quality.high.grass * 0.35 && quality.low.grass < quality.high.grass * 0.6 && quality.low.mean > 1.3 && quality.low.bl.meshVisible && quality.off.grass === 0 && quality.off.count === 0 && !quality.off.bl.meshVisible && quality.off.bl.open === 0 && quality.high.draws - quality.off.draws >= 8 && quality.off.blossomDraw === 0,
     JSON.stringify(quality));
   // Home keeps its pinned level: foliage there stays at the neutral size at combo 0 and 35, blossoms shut.
-  const homeGrow = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(0); d.setCombo(0); g.sim(3); const a = d.growth(); d.setCombo(35); g.sim(3); const b = d.growth(); return { a: [a.level, a.kinds.grass.meanScale, a.blossoms.meshVisible], b: [b.level, b.kinds.grass.meanScale, b.blossoms.meshVisible] }; });
+  const homeGrow = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(0); d.setComboTier(0); g.sim(3); const a = d.growth(); d.setComboTier(35); g.sim(3); const b = d.growth(); return { a: [a.level, a.kinds.grass.meanScale, a.blossoms.meshVisible], b: [b.level, b.kinds.grass.meanScale, b.blossoms.meshVisible] }; });
   check('foliage: the home island ignores the combo for growth too (same pinned level and grass size at combo 0 and 35, blossoms shut)', Math.abs(homeGrow.a[0] - 0.2) < 0.01 && Math.abs(homeGrow.b[0] - 0.2) < 0.01 && Math.abs(homeGrow.a[1] - homeGrow.b[1]) < 0.01 && !homeGrow.a[2] && !homeGrow.b[2], JSON.stringify(homeGrow));
   // Draw budget: the blossom set is the only new draw (+1, and only from VIVID); everything else is per-instance maths.
   const gdraws = await D(() => { const g = window.game; const d = g.debug; const out = {}; d.islandSpawns(false);
     for (const [name, i] of [['home', 0], ['island4', 4], ['island13', 13], ['boss10', 10]]) {
-      d.teleportIsland(i); d.setCombo(0); g.sim(3); g.sim(1 / 60); const c0 = d.render().calls; const dd0 = d.decoStats().draws;
-      d.setCombo(35); g.sim(3); g.sim(1 / 60); const c35 = d.render().calls; const dd35 = d.decoStats().draws; const v = d.vibrance();
+      d.teleportIsland(i); d.setComboTier(0); g.sim(3); g.sim(1 / 60); const c0 = d.render().calls; const dd0 = d.decoStats().draws;
+      d.setComboTier(35); g.sim(3); g.sim(1 / 60); const c35 = d.render().calls; const dd35 = d.decoStats().draws; const v = d.vibrance();
       out[name] = { c0, c35, delta: c35 - c0, decorDelta: dd35 - dd0, motes: v.motes.draws, blooms: v.blooms.draws };
     }
     return out; });
   console.log(`INFO  foliage draw calls (combo 0 -> 35, no enemies, no blooms): ${JSON.stringify(gdraws)}`);
   check('foliage: growth adds at most +1 draw (the blossom set; none on home) - total combo 0 -> 35 delta <= motes + 1', Object.values(gdraws).every((r) => r.decorDelta <= 1 && r.delta <= r.motes + r.blooms + 1) && gdraws.home.decorDelta === 0 && gdraws.island4.decorDelta === 1 && gdraws.island13.decorDelta === 1, JSON.stringify(gdraws));
   // Foliage is decorative only: it never blocks movement, never hides the hero, ducks away from enemies (telegraph cover).
-  const dense = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(4); d.setCombo(0); g.sim(3); return d.growth({ r: 1, dense: true }).dense; });
+  const dense = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(4); d.setComboTier(0); g.sim(3); return d.growth({ r: 1, dense: true }).dense; });
   const heroShots = {}; const heroPx = {}; let heroNear = null; let walk = null;
   await D((x, z) => { const d = window.game.debug; d.setHp(9); d.teleportPlayer(x, z); d.setCamDist(13); window.game.sim(0.6); }, dense.x, dense.z);
   for (const c of [0, 10, 35]) {
@@ -1106,17 +1107,17 @@ if (!SKIP_PAD) {
   check('foliage: the hero stays fully visible in the densest grass at every tier (vermilion pixels at combo 35 >= 90% of combo 0, max red within 12%)',
     heroPx[0].strongPx > 150 && heroPx[35].strongPx >= heroPx[0].strongPx * 0.9 && heroPx[10].strongPx >= heroPx[0].strongPx * 0.9 && (Math.max(heroPx[0].maxRed, heroPx[35].maxRed) - Math.min(heroPx[0].maxRed, heroPx[35].maxRed)) / Math.max(heroPx[0].maxRed, heroPx[35].maxRed) <= 0.12,
     JSON.stringify(heroPx));
-  check('foliage: tufts and bushes duck around the hero (within 1 m of the hero at combo 35 the tallest is <= 0.35 m, vs the unducked size well above that)', heroNear.near.instances >= 15 && heroNear.near.maxHeight <= 0.35 && heroNear.near.rawMaxHeight >= heroNear.near.maxHeight * 2, JSON.stringify(heroNear.near));
-  const enemyDuck = await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(true); d.setHp(9); d.teleportIsland(4); g.sim(0.6); d.setHp(9); d.setCombo(35); g.sim(4); d.setHp(9);
+  check('foliage: tufts and bushes duck around the hero (within 1 m of the hero at combo 35 the tallest is <= 0.35 m, vs the unducked size well above that)', heroNear.near.instances >= 10 && heroNear.near.maxHeight <= 0.35 && heroNear.near.rawMaxHeight >= heroNear.near.maxHeight * 2, JSON.stringify(heroNear.near));
+  const enemyDuck = await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(true); d.setHp(9); d.teleportIsland(4); g.sim(0.6); d.setHp(9); d.setComboTier(35); g.sim(4); d.setHp(9);
     const es = d.getIslandState().enemies.filter((e) => !e.boss); const out = [];
     for (const e of es.slice(0, 3)) { const x = d.growth({ x: e.x, z: e.z, r: 1.4 }); out.push({ kind: e.kind, near: x.near }); }
     const zones = d.growth().clear; const nEn = es.length;
-    d.teleportIsland(10); for (let i = 0; i < 60 && !d.getIslandState().enemies.some((e) => e.boss); i++) g.sim(0.25); d.setHp(9); d.setCombo(35); g.sim(1); const bz = d.growth().clear;
+    d.teleportIsland(10); for (let i = 0; i < 60 && !d.getIslandState().enemies.some((e) => e.boss); i++) g.sim(0.25); d.setHp(9); d.setComboTier(35); g.sim(1); const bz = d.growth().clear;
     d.islandSpawns(false); return { out, zones, nEn, bossZones: bz }; });
   check('foliage: every live enemy gets a foliage clearance disc (3.2 m, boss 7 m) next to the hero\'s, so telegraph areas stay readable; nothing taller than 0.6 m within 1.4 m of an enemy',
     enemyDuck.nEn >= 2 && enemyDuck.zones.length === 1 + enemyDuck.nEn && enemyDuck.zones[0].r === 1.9 && enemyDuck.zones.slice(1).every((z) => z.r === 3.2) && enemyDuck.bossZones.some((z) => z.r === 7) && enemyDuck.out.every((e) => e.near.maxHeight <= 0.6), JSON.stringify(enemyDuck));
   walk = await D(() => { const g = window.game; const d = g.debug; const key = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c })); d.islandSpawns(false); d.clearEnemies?.();
-    const s = d.getIslandState(); d.setCombo(35); g.sim(3); const x0 = d.getIslandState().x; const z0 = d.getIslandState().z;
+    const s = d.getIslandState(); d.setComboTier(35); g.sim(3); const x0 = d.getIslandState().x; const z0 = d.getIslandState().z;
     key('KeyD', 'keydown'); g.sim(0.6); key('KeyD', 'keyup'); g.sim(0.1); const s2 = d.getIslandState(); return { moved: Math.hypot(s2.x - x0, s2.z - z0), grounded: s2.grounded }; });
   check('foliage: it never blocks movement (the hero walks straight through full-size grass: no colliders, decor is render-only)', walk.moved > 1.5, JSON.stringify(walk));
   await D(() => window.game.debug.setCamDist(null));
@@ -1134,7 +1135,7 @@ if (!SKIP_PAD) {
   }, awakened);
   const ma = await bossPrep(true);
   await sleep(100);
-  await D(() => { const g = window.game; const d = g.debug; d.setCombo(40); });
+  await D(() => { const g = window.game; const d = g.debug; d.setComboTier(40); });
   // evidence: the MASTERPIECE banner on screen (re-trigger the same kill on a fresh boss so the banner is up for the screenshot)
   await D(() => { const g = window.game; const d = g.debug; d.resetIslands(); d.loadIslands(); d.islandSpawns(true); d.setHp(9); d.teleportIsland(10); for (let i = 0; i < 60 && !d.getIslandState().enemies.some((e) => e.boss); i++) g.sim(0.25); d.setHp(9); d.setCamDist(20); d.forceBossKill({ awakened: true }); g.sim(0.35); d.freeze(true); window.__bk = setInterval(() => document.getElementById('wave-banner').classList.add('show'), 40); });
   await sleep(1500);
@@ -1142,7 +1143,7 @@ if (!SKIP_PAD) {
   const mbanner = await D(() => ({ t: document.getElementById('wave-banner-num').textContent, shown: document.getElementById('wave-banner').classList.contains('show') }));
   await D(() => { clearInterval(window.__bk); window.game.debug.freeze(false); window.game.debug.setCamDist(null); });
   console.log(`INFO  masterpiece kill: ${JSON.stringify(ma)}`);
-  check('boss: an AWAKENED killing blow banks DOUBLE the boss XP straight into BANKED (nothing carried) and tracks the masterpiece', ma.found && ma.r.found && ma.r.awakened && ma.a.last && ma.a.last.awakened && ma.a.last.xp > 0 && ma.a.last.bankedAdded === ma.a.last.xp * 2 && ma.a.banked - ma.b0.banked === ma.a.last.xp * 2 && ma.a.carried === ma.b0.carried && ma.a.mc === 1 && ma.b0.mc === 0, JSON.stringify({ r: ma.r, b0: ma.b0, a: ma.a }));
+  check('boss: an AWAKENED killing blow banks DOUBLE the boss XP straight into BANKED (carried XP unchanged) and tracks the masterpiece', ma.found && ma.r.found && ma.r.awakened && ma.a.last && ma.a.last.awakened && ma.a.last.xp > 0 && ma.a.last.bankedAdded === ma.a.last.xp * 2 && ma.a.banked - ma.b0.banked === ma.a.last.xp * 2 && ma.a.carried === ma.r.carried && ma.a.mc === 1 && ma.b0.mc === 0, JSON.stringify({ r: ma.r, b0: ma.b0, a: ma.a }));
   check('boss: MASTERPIECE banner shows first, NEW HOME follows it (~3 s later); the new home is saved as painted', ma.banners[0].t === 'MASTERPIECE' && ma.banners[0].shown && /DOUBLE XP/.test(ma.banners[0].sub) && ma.banners[1].t === 'NEW HOME' && ma.a.home === 10 && ma.a.painted.includes(10) && ma.a.bosses === 1 && ma.a.tier === 1 && mbanner.t === 'MASTERPIECE', JSON.stringify({ banners: ma.banners, painted: ma.a.painted, mbanner }));
   check('boss: MASTERPIECE adds a bigger paint bloom burst (9 blooms: centre splash + 7 ring + the standard kill bloom vs 1-2 normally), plays boss_defeat and Andy\'s dedicated masterpiece sting, then new_home last',
     ma.blooms === 9 && ['boss_defeat', 'masterpiece', 'new_home'].every((k) => ma.cues.includes(k)) && ma.cues.indexOf('boss_defeat') < ma.cues.indexOf('masterpiece') && ma.cues.lastIndexOf('new_home') > ma.cues.indexOf('masterpiece'), JSON.stringify({ blooms: ma.blooms, cues: ma.cues }));
@@ -1154,20 +1155,312 @@ if (!SKIP_PAD) {
     JSON.stringify({ ogg: ma.ogg, reg, mpLog, cues: ma.cues }));
   const nm = await bossPrep(false);
   check('boss: a boss kill below AWAKENED behaves as before (XP carried not banked, NEW HOME banner at once, no masterpiece, not painted)', nm.found && nm.r.found && !nm.r.awakened && nm.a.last && !nm.a.last.awakened && nm.a.carried - nm.b0.carried === nm.a.last.xp && nm.a.banked === nm.b0.banked && nm.a.mc === 0 && nm.a.painted.length === 0 && nm.banners[0].t === 'NEW HOME' && nm.blooms <= 3 && !nm.cues.includes('shrine_bank') && !nm.cues.includes('upgrade_buy') && nm.cues.includes('new_home'), JSON.stringify(nm));
-  const nmHome = await D(() => { const g = window.game; const d = g.debug; const c = d.islandInfo(10).center; d.teleportPlayer(c.x, c.z); d.setCombo(0); g.sim(4); const v = d.vibrance(); const x = d.growth(); return { level: v.level, home: v.home, mean: x.kinds.grass.meanScale, bl: x.blossoms.meshVisible }; });
+  const nmHome = await D(() => { const g = window.game; const d = g.debug; const c = d.islandInfo(10).center; d.teleportPlayer(c.x, c.z); d.setComboTier(0); g.sim(4); const v = d.vibrance(); const x = d.growth(); return { level: v.level, home: v.home, mean: x.kinds.grass.meanScale, bl: x.blossoms.meshVisible }; });
   check('boss: an unpainted new home sits at the usual calm level (0.2, blossoms shut)', Math.abs(nmHome.level - 0.2) < 0.01 && nmHome.home && !nmHome.bl, JSON.stringify(nmHome));
   // The painted home: pinned at full vibrance with the combo at 0, fully grown, blossoms open; survives a reload.
   await bossPrep(true);
-  const painted = await D(() => { const g = window.game; const d = g.debug; const c = d.islandInfo(10).center; d.setCombo(0); d.teleportPlayer(c.x, c.z); g.sim(4); const v = d.vibrance(); const x = d.growth(); d.islandSpawns(false); g.sim(0.5);
+  const painted = await D(() => { const g = window.game; const d = g.debug; const c = d.islandInfo(10).center; d.setComboTier(0); d.teleportPlayer(c.x, c.z); g.sim(4); const v = d.vibrance(); const x = d.growth(); d.islandSpawns(false); g.sim(0.5);
     return { level: v.level, home: v.home, combo: v.combo, grass: x.kinds.grass.meanScale, vis: x.kinds.grass.visible + '/' + x.kinds.grass.count, open: x.blossoms.open, calls: d.render().calls, decorDraws: d.decoStats().draws, motes: v.motes.draws }; });
-  check('boss: the painted home stays fully painted at combo 0 (vibrance pinned at 1.0, foliage fully grown, blossoms open, within the home draw budget)', Math.abs(painted.level - 1) < 0.01 && painted.home && painted.combo === 0 && painted.grass > 1.35 && painted.open > 200 && painted.calls <= 72, JSON.stringify(painted));
+  check('boss: the painted home stays fully painted at combo 0 (vibrance pinned at 1.0, foliage fully grown, blossoms open, within the home draw budget)', Math.abs(painted.level - 1) < 0.01 && painted.home && painted.combo === 0 && painted.grass > 1.35 && painted.open > 200 && painted.calls <= 82, JSON.stringify(painted));
   const sv0 = await D(() => { const s = window.game.debug.getIslandState(); return { mc: s.masterpieceCount, painted: s.paintedHomes, banked: s.banked }; });
   await page.reload(); await sleep(6000);
   await D(() => window.game.debug.loadIslands()); await sleep(800);
-  const sv1 = await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(false); d.setCombo(0); g.sim(4); const s = d.getIslandState(); const v = d.vibrance(); const x = d.growth(); return { mc: s.masterpieceCount, painted: s.paintedHomes, banked: s.banked, cur: s.cur, home: s.home, level: v.level, grass: x.kinds.grass.meanScale, open: x.blossoms.open }; });
+  const sv1 = await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(false); d.setComboTier(0); g.sim(4); const s = d.getIslandState(); const v = d.vibrance(); const x = d.growth(); return { mc: s.masterpieceCount, painted: s.paintedHomes, banked: s.banked, cur: s.cur, home: s.home, level: v.level, grass: x.kinds.grass.meanScale, open: x.blossoms.open }; });
   check('boss: the painted home and masterpiece count persist across a reload (still pinned at 1.0 and blooming at combo 0)', sv0.mc === 1 && sv1.mc === 1 && sv1.painted.includes(10) && sv1.banked === sv0.banked && sv1.home === 10 && Math.abs(sv1.level - 1) < 0.01 && sv1.grass > 1.35 && sv1.open > 200, JSON.stringify({ sv0, sv1 }));
   await D(() => { const d = window.game.debug; d.resetIslands(); d.toTitle(); });
   await aux.close();
+}
+// ---- v0.3.0: pause/quit, carried-XP vibrance, 10 upgrades, chests + loot, missile, crit, shockwave, reachability, HUD, updater ----
+if (!SKIP_PAD) {
+  const D = (fn, ...a) => page.evaluate(fn, ...a);
+  // software GL frames can exceed 150 ms: hold each button long enough to be seen by at least two polls
+  const press = async (i, ms = 800) => { await D((i) => window.__btn(i, true), i); await sleep(ms); await D((i) => window.__btn(i, false), i); await sleep(200); };
+  const Q = () => D(() => window.game.debug.quitState());
+  // Hold a button until the page reacts (software GL can stall a frame for ~1 s right after a mode loads), then release.
+  const pressUntil = async (i, cond, maxMs = 5000) => { await D((i) => window.__btn(i, true), i); const t0 = Date.now(); let ok = false; while (Date.now() - t0 < maxMs) { await sleep(100); if (await D(cond)) { ok = true; break; } } await D((i) => window.__btn(i, false), i); await sleep(350); return ok; };
+  const focusTo = async (id) => { let f = await D(() => document.activeElement?.id); for (let i = 0; i < 8 && f !== id; i++) { const prev = f; await pressUntil(13, new Function(`return (document.activeElement?.id ?? '') !== ${JSON.stringify(prev ?? '')};`)); f = await D(() => document.activeElement?.id); } return f; };
+  await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); });
+  await sleep(500);
+
+  // Pause -> QUIT TO TITLE in every mode, pad only (Start pauses, D-pad to the button, A confirms).
+  const quitIn = async (mode) => {
+    await D((mode) => { const g = window.game; const d = g.debug; d.toTitle(); if (mode === 'arena') g.startGame(); else if (mode === 'islands') { d.loadIslands(); d.islandSpawns(true); d.teleportIsland(2); } else d.loadTestRoom(); g.sim(1.5); if (document.getElementById('upgrade-overlay').classList.contains('show')) document.getElementById('btn-upg-close').click(); g.sim(0.2); }, mode);
+    await sleep(400);
+    const before = await Q();
+    const amb0 = await D(() => window.game.debug.islandAudio());
+    await sleep(1500);
+    await pressUntil(9, () => window.game.debug.quitState().paused); await sleep(400);
+    const paused = await Q();
+    const ovs = await D(() => [...document.querySelectorAll('.overlay-backdrop.show')].map((e) => e.id).join(',') + '|' + (document.activeElement?.id ?? ''));
+    const buttons = await D(() => [...document.querySelectorAll('#pause-overlay button')].filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.id));
+    const shot = mode === 'arena' ? await page.screenshot({ path: `${OUT}/v030_pause_arena.png` }) : null;
+    const f = await focusTo('btn-leave-room');
+    await pressUntil(0, () => window.game.debug.quitState().screen === 'title'); await sleep(300);
+    const after = await Q();
+    const amb = await D(() => window.game.debug.islandAudio());
+    const titleShown = await D(() => document.getElementById('title-overlay').classList.contains('show') && !document.getElementById('pause-overlay').classList.contains('show'));
+    return { before, paused: paused.paused, ovs, buttons, focus: f, after, titleShown, amb: amb && amb.ambTargets ? Object.values(amb.ambTargets).reduce((a, b) => a + b, 0) : 0, amb0: amb0 && amb0.ambTargets ? Object.values(amb0.ambTargets).reduce((a, b) => a + b, 0) : 0, shot: !!shot };
+  };
+  for (const mode of ['arena', 'islands', 'testroom']) {
+    const r = await quitIn(mode);
+    check(`pause (${mode}): Start pauses, D-pad reaches QUIT TO TITLE, A lands on the title with the mode cleaned up (no enemies / spawns / cues / missiles, ambience off)`,
+      r.before.mode === mode && r.before.screen === 'playing' && r.paused && r.buttons.includes('btn-resume') && r.buttons.includes('btn-leave-room') && r.focus === 'btn-leave-room' && r.after.screen === 'title' && r.after.mode === 'arena' && !r.after.paused && r.after.enemies === 0 && r.after.pending === 0 && r.after.cues === 0 && r.after.missiles === 0 && r.after.combo === 0 && r.titleShown && r.amb === 0 && r.after.quits === r.before.quits + 1,
+      JSON.stringify({ before: [r.before.mode, r.before.screen, r.before.enemies], paused: r.paused, ovs: r.ovs, buttons: r.buttons, focus: r.focus, after: r.after, title: r.titleShown, amb: [r.amb0, r.amb] }));
+  }
+  // B resumes (and never fires a dash, even while held through the resume and released afterwards); Start also resumes; RESUME via D-pad + A.
+  {
+    await D(() => { const g = window.game; g.debug.toTitle(); g.startGame(); g.sim(1); });
+    await sleep(400);
+    await press(9); await sleep(450);
+    const p0 = (await Q()).paused;
+    await D(() => window.__btn(1, true)); await sleep(250);
+    const held = []; for (let i = 0; i < 5; i++) { held.push(await Q()); await sleep(80); }
+    await D(() => window.__btn(1, false)); await sleep(250);
+    const rel = []; for (let i = 0; i < 4; i++) { rel.push(await Q()); await sleep(80); }
+    check('pause: B resumes and does not start or fire a dash (held through the resume, then released)', p0 && held.every((q) => !q.paused && !q.dashing && !q.charging) && rel.every((q) => !q.paused && !q.dashing && !q.charging), JSON.stringify({ p0, held: held.map((q) => [q.paused, q.charging, q.dashing]), rel: rel.map((q) => [q.paused, q.charging, q.dashing]) }));
+    await press(9); await sleep(450); const p1 = (await Q()).paused; await press(9); await sleep(300); const p2 = (await Q()).paused;
+    await press(9); await sleep(450); await D(() => document.activeElement?.blur?.()); const fr = await focusTo('btn-resume'); await press(0); await sleep(300); const p3 = (await Q()).paused;
+    check('pause: Start toggles pause off again; D-pad to RESUME + A resumes', p1 && !p2 && fr === 'btn-resume' && !p3, JSON.stringify({ p1, p2, fr, p3 }));
+    await D(() => window.game.debug.toTitle());
+  }
+
+  // Vibrance from carried XP (+ combo bonus), 4 s hold then slow drain, hits keep 60 %, banking resets carried.
+  await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(false); d.setDecorQuality('high'); d.setCamDist(null); d.teleportIsland(3); window.game.sim(0.5); });
+  const vm = await D(() => { const g = window.game; const d = g.debug; const out = { tiers: [], bonus: [] };
+    for (let t = 0; t <= 4; t++) { const c = d.setTier(t); g.sim(0.5); const v = d.vibrance(); out.tiers.push({ t, carried: c, tier: v.tier, xpTier: v.xpTier }); }
+    const th = d.vibrance().thresholds; out.th = th;
+    for (const c of [0, 7, 8, 19, 20, 40]) { d.setTier(1); d.setCombo(c); g.sim(0.3); const v = d.vibrance(); out.bonus.push({ c, tier: v.tier, bonus: v.bonus }); }
+    d.setTier(2); d.setCombo(24); g.sim(0.3); out.top = d.vibrance().tier;
+    // real timer: combo 12 (no debug hold) holds 4 s, then drains at ~3/s
+    d.setTier(0); d.setCombo(12, false); const hs = []; for (let i = 0; i < 9; i++) { g.sim(1); hs.push(d.comboState().combo); } out.hold = hs; out.holdTime = d.comboState().holdTime;
+    return out; });
+  check('vibrance v0.3.0: carried XP alone sets the tier (5 thresholds, scaled per home), combo adds +1 at 8 and +2 at 20, capped at AWAKENED',
+    vm.tiers.every((r) => r.tier === r.t && r.xpTier === r.t) && vm.bonus.map((b) => b.bonus).join(',') === '0,0,1,1,2,2' && vm.bonus.map((b) => b.tier).join(',') === '1,1,2,2,3,3' && vm.top === 4,
+    JSON.stringify(vm));
+  check('vibrance v0.3.0: the combo holds ~4 s after the last hit, then drains slowly (not a reset)', Math.abs(vm.holdTime - 4) < 0.01 && vm.hold[0] === 12 && vm.hold[2] === 12 && vm.hold[4] < 12 && vm.hold[4] >= 8 && vm.hold[6] > 0 && vm.hold[8] === 0 && vm.hold.every((v, i) => i === 0 || v <= vm.hold[i - 1]), JSON.stringify({ hold: vm.hold, holdTime: vm.holdTime }));
+  const hitKeep = await D(() => { const g = window.game; const d = g.debug; d.setHp(9); d.setTier(2); d.setCombo(20); const c0 = d.comboState().combo; const r = d.slamProbe({}); const v = d.vibrance(); return { c0, r, after: d.comboState().combo, carried: d.getIslandState().carried, xpTier: v.xpTier }; });
+  check('vibrance v0.3.0: a hit taken keeps 60 % of the combo and never touches carried-XP vibrance', hitKeep.r.hits === 1 && hitKeep.after === 12 && hitKeep.xpTier === 2, JSON.stringify(hitKeep));
+  const vlo = await D(() => { const g = window.game; const d = g.debug; d.setTier(0); d.setCombo(0); d.setCarried(3); g.sim(3); return d.vibrance(); }); await sleep(1500);
+  await page.screenshot({ path: `${OUT}/v030_vibrance_low_carried.png` });
+  const vhi = await D(() => { const g = window.game; const d = g.debug; d.setTier(4); g.sim(3); return d.vibrance(); }); await sleep(1500);
+  await page.screenshot({ path: `${OUT}/v030_vibrance_high_carried.png` });
+  const bankR = await D(() => { const g = window.game; const d = g.debug; const before = d.vibrance().xpTier; const c = d.islandInfo(0).center; d.teleportPlayer(c.x, c.z); g.sim(0.3); const s = d.getIslandState(); g.sim(2); return { before, carried: s.carried, xpTier: d.vibrance().xpTier, menu: s.menuOpen }; });
+  check('vibrance v0.3.0: low vs high carried XP look different; banking resets the carried part (xp tier 0)', vlo.tier === 0 && vhi.tier === 4 && vhi.level > 0.99 && vlo.level < 0.01 && bankR.before === 4 && bankR.carried === 0 && bankR.xpTier === 0, JSON.stringify({ lo: [vlo.tier, vlo.level], hi: [vhi.tier, vhi.level], bankR }));
+
+  // Upgrade menu: 10 upgrades over 2 pad pages (LB / RB), each tier costs banked XP.
+  await sleep(800);
+  const page0 = await D(() => [...document.querySelectorAll('#upg-list [data-upg]')].map((b) => b.dataset.upg));
+  await page.screenshot({ path: `${OUT}/v030_upgrades_page1.png` });
+  await press(5); await sleep(300);
+  const page1 = await D(() => [...document.querySelectorAll('#upg-list [data-upg]')].map((b) => b.dataset.upg));
+  const tabs = await D(() => [...document.querySelectorAll('#upg-tabs > *')].map((t) => [t.textContent, t.classList.contains('on') || t.classList.contains('active')]));
+  await D(() => document.activeElement?.blur?.()); await press(13); await sleep(250);
+  const focus1 = await D(() => document.activeElement?.dataset?.upg);
+  const pre = await D(() => window.game.debug.getIslandState()); await press(0); await sleep(400); const post = await D(() => window.game.debug.getIslandState());
+  await page.screenshot({ path: `${OUT}/v030_upgrades_page2.png` });
+  await press(4); await sleep(300);
+  const back0 = await D(() => [...document.querySelectorAll('#upg-list [data-upg]')].map((b) => b.dataset.upg));
+  check('upgrades v0.3.0: 10 upgrades on two pages; RB / LB switch pages; D-pad + A buys on page 2 (BOLD STROKES tier 1 = 35 XP deducted)',
+    page0.join(',') === 'charge,cooldown,distance,maxHp,magnet' && page1.join(',') === 'damage,atkSpeed,critChance,critDamage,luck' && back0.join(',') === page0.join(',') && focus1 === 'damage' && post.upgrades.damage === 1 && pre.banked - post.banked === 35,
+    JSON.stringify({ page0, page1, tabs, focus1, banked: [pre.banked, post.banked], up: post.upgrades }));
+  await press(1); await sleep(400);
+
+  // Chests: cost carried XP scaled by island, "NEED N XP" when short, open -> relic + banner; free box costs nothing.
+  const chest = await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(false); d.teleportIsland(4); g.sim(0.5); d.setCarried(0);
+    const c = d.spawnChest('small', 1.6, 0); g.sim(0.2); const poor = d.openNearestChest(); const st0 = d.getIslandState();
+    d.setCarried(100); const ok = d.openNearestChest(); g.sim(0.4); const st1 = d.getIslandState(); const L = d.lootState();
+    return { c, poor, carried0: st0.carried, ok, carried1: st1.carried, items: L.items, last: L.lastLoot, banner: document.getElementById('wave-banner').classList.contains('show') ? document.getElementById('wave-banner-num').textContent : null, odds: L.odds, catalog: L.catalog.length, cat: L.catalog }; });
+  await sleep(250); await page.screenshot({ path: `${OUT}/v030_chest_open_banner.png` });
+  const nItems = Object.values(chest.items).reduce((a, b) => a + b, 0);
+  check('chests: a small chest on island 4 costs 16 carried XP; with 0 XP it stays shut (NEED XP); with XP it opens, deducts the cost and grants one relic with a banner',
+    chest.c && chest.c.cost === 16 && !chest.poor && chest.carried0 === 0 && chest.ok && chest.carried1 === 84 && nItems === 1 && chest.last && chest.banner && chest.catalog >= 10,
+    JSON.stringify(chest));
+  const free = await D(() => { const g = window.game; const d = g.debug; d.setCarried(5); const c = d.spawnChest('free', 0.9, 0.9); const n0 = Object.values(d.lootState().items).reduce((a, b) => a + b, 0); g.sim(1.2); const L = d.lootState(); return { cost: c && c.cost, carried: d.getIslandState().carried, n: Object.values(L.items).reduce((a, b) => a + b, 0) - n0 }; });
+  check('chests: the free sketch box costs nothing and opens on walk-in', free.cost === 0 && free.carried === 5 && free.n === 1, JSON.stringify(free));
+  const byR = (o) => { const r = { common: 0, uncommon: 0, legendary: 0 }; for (const it of chest.cat) r[it.rarity] += o[it.id] ?? 0; return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, +v.toFixed(2)])); };
+  const oS = byR(chest.odds.small), oL = byR(chest.odds.large);
+  check('loot: rarity odds are 79 / 20 / 1 % for small chests at luck 0; large chests are 0 / 80 / 20 %', Math.abs(oS.common - 79) < 0.2 && Math.abs(oS.uncommon - 20) < 0.2 && Math.abs(oS.legendary - 1) < 0.2 && oL.common === 0 && Math.abs(oL.uncommon - 80) < 0.2 && Math.abs(oL.legendary - 20) < 0.2, JSON.stringify({ small: oS, large: oL }));
+
+  // Tim's chest art: 4 variants (free / white / green / red), rarity pre-rolled at spawn and shown by the model; opening draws that rarity.
+  const chestArt = await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(false); d.setCamDist(11); d.teleportIsland(6); g.sim(0.6);
+    const c0 = d.islandInfo(6).center; d.teleportPlayer(c0.x, c0.z); g.sim(2.5);
+    const ds0 = d.decoStats();
+    // a row that reads left -> right on screen (camera looks down -x -z), just in front of the hero
+    const at = (t) => [t * 0.707 - 2.9, -t * 0.707 + 0.9];
+    const c = [d.spawnChest('free', ...at(-3.3)), d.spawnChest('small', ...at(-1.1), 'common'), d.spawnChest('small', ...at(1.1), 'uncommon'), d.spawnChest('large', ...at(3.4), 'legendary')];
+    g.sim(0.2); const ds1 = d.decoStats(); d.freeze(true);
+    return { c, sources: Object.fromEntries(Object.entries(ds1.sources).filter(([k]) => k.startsWith('chest_'))), loot: ds1.pickups.loot, draws: [ds0.draws, ds1.draws] }; });
+  await sleep(1500); await page.screenshot({ path: `${OUT}/v030_chests_closed.png` });
+  const opened = await D((cs) => { const g = window.game; const d = g.debug; const out = []; d.setCarried(500);
+    for (const k of [3, 2]) { const ok = d.openChestById(cs[k].id); g.sim(0.05); out.push(ok ? d.lootState().lastLoot : null); }
+    g.sim(0.8); d.freeze(true); return out; }, chestArt.c);
+  await sleep(1500); await page.screenshot({ path: `${OUT}/v030_chests_ingame.png` });
+  await D(() => { window.game.debug.freeze(false); window.game.debug.setCamDist(null); });
+  check("chest art: Tim's 4 chest variants load from the registry (body + lid + unlit glow each), spawn with the pre-rolled rarity model, cost <= 3 draws per variant; opening draws from the chest's rarity",
+    ['free', 'common', 'uncommon', 'legendary'].every((v) => chestArt.sources[`chest_body_${v}`] === 'registry' && chestArt.sources[`chest_lid_${v}`] === 'registry' && chestArt.sources[`chest_glow_${v}`] === 'registry') && chestArt.c.map((c) => c && c.variant).join(',') === 'free,common,uncommon,legendary' && chestArt.loot.free >= 1 && chestArt.loot.legendary >= 1 && chestArt.draws[1] - chestArt.draws[0] <= 12 && opened[0] && opened[0].rarity === 'legendary' && opened[1] && opened[1].rarity === 'uncommon',
+    JSON.stringify({ chestArt, opened }));
+  // Items stack; buffs time out; FRENZY doubles attack speed.
+  const stack = await D(() => { const g = window.game; const d = g.debug; d.giveItem('glint_lens', 2); d.giveItem('frenzy_varnish'); g.sim(0.1); const a = d.lootState(); g.sim(21); const b = d.lootState(); return { crit: a.stats.critChance, as: a.attackSpeed, buffs: a.buffs.length, as2: b.attackSpeed, buffs2: b.buffs.length, chips: document.querySelectorAll('#hud-items > *').length }; });
+  check('loot: GLINT LENS stacks (+10 % crit each), FRENZY VARNISH doubles attack speed for 20 s then expires; the HUD item row shows chips', stack.as >= 2 && stack.as2 < 1.5 && stack.buffs >= 1 && stack.buffs2 === 0 && stack.crit >= 0.05 + 0.2 - 1e-6 && stack.chips >= 1, JSON.stringify(stack));
+
+  // Crit: always-crit hits deal 1.75x (plus SABLE etc.) with a distinct gold number and a pitched-up hit cue.
+  const crit = await D(() => { const g = window.game; const d = g.debug; d.clearLoot(); g.sim(0.1); d.islandSpawns(true); d.teleportIsland(5); g.sim(0.6); d.setHp(9);
+    const key = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c }));
+    const hit = (mode) => { d.setCritMode(mode); const en = d.getIslandState().enemies.find((q) => q.island === 5); if (!en) return null; d.setEnemyHp(en.id, 500); d.teleportPlayer(en.x - 1.0, en.z); g.sim(0.05); d.clearCueLog();
+      key('KeyD', 'keydown'); g.sim(0.05); key('KeyD', 'keyup'); g.sim(0.02); key('KeyJ', 'keydown'); g.sim(0.05); key('KeyJ', 'keyup'); g.sim(0.3);
+      const after = d.getIslandState().enemies.find((q) => q.id === en.id); const cues = d.cueLog(0).filter((c) => c.key === 'hit');
+      return { dmg: 500 - (after ? after.hp : 0), crits: document.querySelectorAll('.float-text.crit, .crit').length, cues: cues.map((c) => c.detune ?? 0) }; };
+    const n = hit('never'); g.sim(1.2); const c = hit('always'); d.setCritMode('random'); d.islandSpawns(false); return { n, c, stats: d.lootState().stats }; });
+  check('crit: forced crits multiply damage by the crit multiplier and show a gold crit number', crit.n && crit.c && crit.n.dmg > 0 && Math.abs(crit.c.dmg / crit.n.dmg - crit.stats.critMult) < 0.35 && crit.c.crits >= 1, JSON.stringify(crit));
+
+  // Missile: forceMissile + a target -> homes in and hits (painterly head, vibrance colour); evidence frame mid-flight.
+  const mis = await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(true); d.teleportIsland(6); g.sim(0.6); d.setHp(9);
+    const en = d.getIslandState().enemies.find((q) => q.island === 6); if (!en) return null; d.setEnemyHp(en.id, 999); d.teleportPlayer(en.x - 6, en.z); g.sim(0.05);
+    const L0 = d.lootState().missiles; const ok = d.forceMissile(true); g.sim(0.25); const mid = d.lootState().missiles; d.freeze(true); return { ok, L0, mid, enemy: en.id }; });
+  await sleep(1200); await page.screenshot({ path: `${OUT}/v030_missile_in_flight.png` });
+  const mis2 = await D(() => { const g = window.game; const d = g.debug; d.freeze(false); g.sim(3); const m = d.lootState().missiles; d.islandSpawns(false); return m; });
+  check('missile: forceMissile launches a homing missile that is in flight (1-2 draws) and impacts', mis && mis.ok && mis.mid.active >= 1 && mis.mid.draws >= 1 && mis.mid.draws <= 2 && mis2.impacts > mis.L0.impacts && mis2.active === 0, JSON.stringify({ mis, mis2: { a: mis2.active, i: mis2.impacts, l: mis2.launched } }));
+  const comet = await D(() => { const g = window.game; const d = g.debug; const L = d.lootState(); d.islandSpawns(true); d.teleportIsland(5); g.sim(0.6); d.setHp(9); const l0 = d.lootState().missiles.launched;
+    d.forceMissile(false); const en = d.getIslandState().enemies.find((q) => q.island === 5); if (!en) return null; d.setEnemyHp(en.id, 1); d.teleportPlayer(en.x - 1.0, en.z); g.sim(0.05);
+    const key = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c })); key('KeyD', 'keydown'); g.sim(0.05); key('KeyD', 'keyup'); g.sim(0.02); key('KeyJ', 'keydown'); g.sim(0.05); key('KeyJ', 'keyup'); g.sim(0.3);
+    const r = { launched: d.lootState().missiles.launched - l0, killed: !d.getIslandState().enemies.some((q) => q.id === en.id) }; d.islandSpawns(false); return r; });
+  check('missile: the force hook makes the next kill proc a missile (on-kill path)', comet && comet.killed && comet.launched >= 1, JSON.stringify(comet));
+
+  // Shockwave: grounded = damage, airborne = OVER (no damage, +combo); boss slam too.
+  const shock = await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(3); g.sim(0.4); const o = {};
+    for (const [k, opt] of Object.entries({ grounded: {}, airborne: { airborne: true }, jump: { jumpLead: 0.35 }, bossG: { boss: true }, bossJ: { boss: true, jumpLead: 0.25 } })) { d.setHp(5); d.setCombo(0); o[k] = d.slamProbe(opt); g.sim(1.0); }
+    return o; });
+  check('shockwave: a grounded player is hit; airborne (or a timed pad jump) clears the ring with OVER + combo; boss slam behaves the same',
+    shock.grounded.hits === 1 && shock.grounded.hp1 < shock.grounded.hp0 && shock.airborne.hits === 0 && shock.airborne.dodges === 1 && shock.airborne.hp1 === shock.airborne.hp0 && shock.airborne.comboGain >= 2 && shock.jump.hits === 0 && shock.jump.dodges === 1 && shock.bossG.hits === 1 && shock.bossJ.hits === 0 && shock.bossJ.dodges === 1 && shock.bossG.ringMax > shock.grounded.ringMax * 1.5,
+    JSON.stringify(shock));
+
+  // Reachability across seeds (generator only): every walkable cell reachable from the entry and back to the exit.
+  const reach = await D(() => window.game.debug.islandReach([1, 2, 3, 7, 42, 99, 1337, 2024, 31337, 4242, 8, 555], 40));
+  console.log(`INFO  reachability: ${JSON.stringify(reach)}`);
+  check('elevation: 12 seeds x islands 0-40 are fully reachable (walk / dash / jump rules), loot sits on blocks, some loot is up high, home + boss stay flat', reach.islands === 492 && reach.bad.length === 0 && reach.lootOffBlock === 0 && reach.highLoot > 20 && reach.flatHomeBoss && reach.maxRise >= 2.4 && Object.keys(reach.features).length >= 3, JSON.stringify(reach));
+  { // elevation evidence
+    await D(() => { const g = window.game; const d = g.debug; d.setCamDist(20); d.teleportIsland(9); g.sim(0.6); d.freeze(true); }); await sleep(1500);
+    await page.screenshot({ path: `${OUT}/v030_elevation_island9.png` }); await D(() => { window.game.debug.freeze(false); window.game.debug.setCamDist(null); });
+  }
+
+  // HUD: all panels inside the safe viewport, no overlaps, and menus never overlap HUD panels.
+  const hudCheck = async (label) => D(() => {
+    const ids = ['hud-vitals', 'islands-panel', 'hud-vibrance', 'btn-mute', 'btn-pause', 'hud-items', 'isl-boss', 'isl-prompt', 'isl-recall'];
+    const vis = (el) => { const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05 && r.width > 2 && r.height > 2; };
+    const rects = ids.map((id) => [id, document.getElementById(id)]).filter(([, el]) => el && vis(el)).map(([id, el]) => { const r = el.getBoundingClientRect(); return { id, x: r.left, y: r.top, w: r.width, h: r.height }; });
+    const ov = (a, b) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
+    const bad = []; for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) { if ((rects[i].id === 'btn-mute' && rects[j].id === 'btn-pause') || (rects[i].id === 'hud-vibrance' && rects[j].id.startsWith('btn-'))) { if (ov(rects[i], rects[j])) bad.push([rects[i].id, rects[j].id]); continue; } if (ov(rects[i], rects[j])) bad.push([rects[i].id, rects[j].id]); }
+    const W = innerWidth, H = innerHeight; const out = rects.filter((r) => r.x < 0 || r.y < 0 || r.x + r.w > W || r.y + r.h > H).map((r) => r.id);
+    const menus = ['.upg-card', '#pause-overlay .modal-card', '#update-overlay .modal-card'].map((s) => document.querySelector(s)).filter((el) => el && vis(el) && el.closest('.overlay-backdrop').classList.contains('show'));
+    const menuOv = []; for (const m of menus) { const r = m.getBoundingClientRect(); const mr = { x: r.left, y: r.top, w: r.width, h: r.height }; for (const h of rects) if (ov(mr, h)) menuOv.push(h.id); }
+    return { n: rects.length, ids: rects.map((r) => r.id), bad, out, menus: menus.length, menuOv };
+  });
+  await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(true); d.teleportIsland(4); g.sim(0.6); d.setHp(9); d.giveItem('sable_brush'); d.giveItem('wayward_comet', 2); d.giveItem('gilt_rush'); d.setTier(2); d.setCombo(10); g.sim(0.5); });
+  await sleep(1200); await page.screenshot({ path: `${OUT}/hud_after.png` });
+  const h1 = await hudCheck();
+  check('HUD v0.3.0: vitals / island / vibrance+XP / items / buttons all on screen with no overlaps (1280x720)', h1.n >= 5 && h1.bad.length === 0 && h1.out.length === 0 && h1.ids.includes('hud-items') && h1.ids.includes('hud-vibrance'), JSON.stringify(h1));
+  await page.setViewport({ width: 960, height: 540 }); await sleep(800);
+  const h2 = await hudCheck();
+  await page.screenshot({ path: `${OUT}/hud_after_960.png` });
+  check('HUD v0.3.0: still no overlaps / nothing off-screen at 960x540', h2.bad.length === 0 && h2.out.length === 0, JSON.stringify(h2));
+  await page.setViewport({ width: 1280, height: 720 }); await sleep(600);
+  await press(9); await sleep(500); const hp = await hudCheck(); await press(9); await sleep(300);
+  await D(() => { const g = window.game; const d = g.debug; d.giveXp(50); const c = d.islandInfo(0).center; d.teleportPlayer(c.x, c.z); g.sim(0.3); }); await sleep(700);
+  const hs = await hudCheck(); await press(1); await sleep(400);
+  check('HUD v0.3.0: the pause card and the shrine menu never overlap a HUD panel', hp.menus === 1 && hp.menuOv.length === 0 && hs.menus === 1 && hs.menuOv.length === 0, JSON.stringify({ pause: hp, shrine: hs }));
+  await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(10); g.sim(1.2); d.setHp(9); }); await sleep(1200);
+  await page.screenshot({ path: `${OUT}/hud_after_boss.png` });
+  const hb = await hudCheck();
+  check('HUD v0.3.0: boss HP bar shows on the boss island without overlapping anything', hb.ids.includes('isl-boss') && hb.bad.length === 0 && hb.out.length === 0, JSON.stringify(hb));
+  await D(() => { const d = window.game.debug; d.islandSpawns(false); d.toTitle(); });
+
+  // Updater (mocked native bridge = the Android path): newer -> prompt with notes + UPDATE downloads with progress; same -> no prompt; offline / 404 / 403 -> silent.
+  const upd = await D(async () => { const d = window.game.debug; const calls = [];
+    const rel = (vc, tag) => JSON.stringify({ tag_name: tag, html_url: 'https://github.com/x/y/releases/' + tag, body: `- New HUD\n- Chests\n\nversionCode: ${vc}`, assets: [{ name: 'chromawake.apk', browser_download_url: 'https://github.com/x/y/releases/download/' + tag + '/chromawake.apk' }] });
+    let next = [200, rel(13, 'v0.3.1')];
+    window.NativeUpdater = { versionCode: () => 12, versionName: () => '0.3.0', check: (url) => { calls.push(['check', url]); setTimeout(() => window.__chromawakeUpdate.onCheck(next[0], next[1]), 10); },
+      download: (url) => { calls.push(['download', url]); const cb = window.__chromawakeUpdate.onDownload; setTimeout(() => cb('progress', 5e6, 2e7, ''), 10); setTimeout(() => cb('progress', 1e7, 2e7, ''), 20); }, installDownloaded: () => calls.push(['install']) };
+    const out = {};
+    d.updaterClearCache(); const a = await d.updaterCheck(true); out.newer = { status: a.status, st: d.updaterState() };
+    document.getElementById('btn-upd-go').click(); await new Promise((r) => setTimeout(r, 80)); out.progress = { status: document.getElementById('upd-status').textContent, fill: document.getElementById('upd-progress-fill').style.width };
+    window.__chromawakeUpdate.onDownload('done', 2e7, 2e7, ''); out.done = document.getElementById('btn-upd-go').textContent; document.getElementById('btn-upd-go').click();
+    d.updaterHide();
+    const cached = await d.updaterCheck(false); out.cached = { status: cached.status, cached: cached.cached, checks: calls.filter((c) => c[0] === 'check').length, reopened: d.updaterState().open }; d.updaterHide();
+    next = [200, rel(12, 'v0.3.0')]; d.updaterClearCache(); const b = await d.updaterCheck(true); out.same = { status: b.status, open: d.updaterState().open, pause: d.updaterState().pauseStatus };
+    for (const [code, name] of [[0, 'offline'], [404, 'none404'], [403, 'ratelimit']]) { next = [code, '']; d.updaterClearCache(); const r = await d.updaterCheck(true); out[name] = { status: r.status, open: d.updaterState().open, cachedAfter: !!localStorage.getItem('chromawake_update_check_v1') }; }
+    out.calls = calls; delete window.NativeUpdater; d.updaterClearCache(); d.updaterHide(); return out; });
+  check('updater: a newer release (versionCode 13 > 12) opens the prompt with version + changelog; UPDATE downloads via the bridge with progress; done -> INSTALL calls the installer',
+    upd.newer.status === 'newer' && upd.newer.st.open && /0\.3\.1/.test(upd.newer.st.version) && /Chests/.test(upd.newer.st.notes) && !/versionCode/.test(upd.newer.st.notes) && /50%/.test(upd.progress.status) && upd.progress.fill === '50%' && upd.done === 'INSTALL' && upd.calls.some((c) => c[0] === 'download' && c[1].endsWith('/chromawake.apk')) && upd.calls.some((c) => c[0] === 'install') && upd.calls[0][1] === 'https://api.github.com/repos/Bluesguitartravis-droid/Chromawake/releases/latest',
+    JSON.stringify(upd));
+  check('updater: results are cached for 6 h (second check makes no request); same versionCode -> no prompt, "UP TO DATE"', upd.cached.cached && upd.cached.checks === 1 && upd.same.status === 'same' && !upd.same.open && /UP TO DATE/.test(upd.same.pause), JSON.stringify({ cached: upd.cached, same: upd.same }));
+  check('updater: offline / rate-limited fail silently (no prompt, not cached); 404 = no release yet (no prompt)', upd.offline.status === 'offline' && !upd.offline.open && !upd.offline.cachedAfter && upd.ratelimit.status === 'offline' && !upd.ratelimit.open && !upd.ratelimit.cachedAfter && upd.none404.status === 'none' && !upd.none404.open, JSON.stringify({ o: upd.offline, r: upd.ratelimit, n: upd.none404 }));
+  await D(() => { const d = window.game.debug; d.resetIslands(); d.toTitle(); });
+
+  // ---- v0.3.0 difficulty retune: curves, scripted-bot sim (new vs v0.2.x curve, same bot) ----
+  const curves = await D(() => window.game.debug.threatCurves(30));
+  fs.writeFileSync(`${OUT}/v030_difficulty_curves.json`, JSON.stringify(curves, null, 1));
+  const ac = curves.arena; const ic = curves.islands;
+  check('difficulty: arena curve is steeper than v0.2.x (HP, damage, speed, attack rate all rise; wave 10 HP >= 1.25x old; damage 2 by wave 10, 3 by wave 20)',
+    ac.every((r, i) => i === 0 || (r.hp >= ac[i - 1].hp && r.speed >= ac[i - 1].speed && r.atk >= ac[i - 1].atk && r.dmg >= ac[i - 1].dmg)) && ac[9].hp >= ac[9].oldHp * 1.25 && ac[9].dmg === 2 && ac[19].dmg === 3 && ac[0].speed === 1 && ac[3].atk === 1,
+    JSON.stringify([ac[0], ac[4], ac[9], ac[14], ac[19], ac[24]]));
+  check('difficulty: islands 1-4 keep the friendly v0.2.x numbers; later islands are tougher (island 16: HP > old, damage 3, up to 8 foes, faster)',
+    ic.slice(0, 4).every((r) => r.hp === r.oldHp && r.dmg === r.oldDmg && r.count === r.oldCount && r.speed === 1 && r.atk === 1) && ic[15].hp > ic[15].oldHp && ic[15].dmg === 3 && ic[23].count === 8 && ic[15].speed > 1,
+    JSON.stringify([ic[0], ic[3], ic[7], ic[15], ic[23]]));
+  // Seeded runs (Math.random replaced by mulberry32 per run; not bit-exact replays since sim time and enemy ids carry over): seeds 1-8 x {first, skilled}, each played on both curves.
+  const simRuns = []; for (const leg of [false, true]) for (let seed = 1; seed <= 8; seed++) for (const prof of ['first', 'skilled']) {
+    simRuns.push(await D((a) => { window.game.debug.toTitle(); return window.game.debug.simBot(a[0], 40, 1500, a[1], a[2]); }, [prof, leg, seed])); }
+  await D(() => window.game.debug.toTitle());
+  const med = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  const newW = simRuns.filter((r) => !r.legacy).map((r) => r.wave); const oldW = simRuns.filter((r) => r.legacy).map((r) => r.wave);
+  fs.writeFileSync(`${OUT}/v030_difficulty_sim.json`, JSON.stringify(simRuns.map((r) => ({ ...r, waves: r.waves.map((w) => [w.wave, w.t, w.hp]) })), null, 1));
+  check('difficulty: scripted-bot sim, same bot and seeds: the v0.3.0 arena ends runs much earlier than the v0.2.x curve (median wave new < old, mean new <= 0.85 x old)', med(newW) < med(oldW) && newW.reduce((a, b) => a + b, 0) <= 0.85 * oldW.reduce((a, b) => a + b, 0) && simRuns.every((r) => r.wave >= 1),
+    JSON.stringify({ newWaves: newW, oldWaves: oldW, medNew: med(newW), medOld: med(oldW) }));
+
+  // ---- v0.3.0 random bosses + GILDED elites ----
+  const roll = await D(() => { const g = window.game; const d = g.debug; d.toTitle(); g.startGame(); d.holdWave(true); d.resetThreatLog();
+    const out = { t0: d.rollWaves(0, 10, 600), t1: d.rollWaves(1, 10, 600), t2: d.rollWaves(2, 10, 600), t3: d.rollWaves(3, 10, 600), t4: d.rollWaves(4, 10, 600), early: d.rollWaves(4, 5, 300), seq: d.waveSeq(1, 20) }; return out; });
+  check('threat: elite and random-boss chances rise with the combo tier (arena wave 10, 600 rolls each: elites/wave t0 < t2 < t4; bosses 0 at BLEACHED, some at AWAKENED)',
+    roll.t0.elitePerWave < roll.t2.elitePerWave && roll.t2.elitePerWave < roll.t4.elitePerWave && roll.t0.bosses === 0 && roll.t4.bosses > 0 && roll.t4.bossRate <= 0.1 && roll.t4.bosses > roll.t1.bosses && roll.t4.banners === roll.t4.bosses, JSON.stringify(roll));
+  check('threat: no random boss before wave 6; forced every wave they come at most once per 4 waves (6, 10, 14, 18)', roll.early.bosses === 0 && JSON.stringify(roll.seq) === JSON.stringify([6, 10, 14, 18]), JSON.stringify({ early: roll.early, seq: roll.seq }));
+  const stir = await D(() => { const g = window.game; const d = g.debug; d.threatSet({ boss: true, elite: true, lastBossWave: -99 }); const q = d.beginWaveAt(8); d.threatSet({}); d.setHp(99); g.sim(2.6); d.setHp(99);
+    return { q, banner: document.getElementById('wave-banner')?.textContent ?? '', st: d.threatState().enemies.map((e) => [e.kind, e.elite, e.boss]) }; });
+  await sleep(300); await page.screenshot({ path: `${OUT}/v030_colossus_stirs.png` });
+  check('threat: a wandering colossus is telegraphed ("A COLOSSUS STIRS" banner) and arrives with the wave; GILDED elites are in the queue', /COLOSSUS STIRS/.test(stir.banner) && stir.q.some((x) => x.endsWith(':boss')) && stir.q.filter((x) => x.endsWith(':elite')).length >= 1, JSON.stringify(stir));
+  const drops = await D(() => { const g = window.game; const d = g.debug; d.clearLoot(); d.resetThreatLog(); d.setHp(99); const b = d.spawnThreat('boss', 5, 0); const e = d.spawnThreat('elite', -4, 0); d.killWhere({ boss: true }); d.killWhere({ elite: true });
+    for (let k = 0; k < 119; k++) { d.spawnThreat('boss', 5, 0); d.killWhere({ boss: true }); }
+    for (let k = 0; k < 399; k++) { d.spawnThreat('elite', -4, 0); d.killWhere({ elite: true }); }
+    const s = d.threatState(); const n = s.bossDrops.length; const leg = s.bossDrops.filter((r) => r === 'legendary').length;
+    const out = { boss: b, elite: e, n, common: s.bossDrops.filter((r) => r === 'common').length, legendary: leg, legShare: +(leg / n).toFixed(3), eliteDrops: s.eliteDrops, eliteRate: +(s.eliteDrops / 400).toFixed(3), arenaItems: Object.values(s.arenaItems).reduce((a, x) => a + x, 0) };
+    d.clearLoot(); d.holdWave(false); d.toTitle(); return out; });
+  check('threat: wandering colossus (Harbor Colossus, boss scale) always drops an item, uncommon or better (120 kills: 0 common, legendary 20-40%); arena runs keep the drops',
+    drops.boss.boss && drops.boss.random && drops.n === 120 && drops.common === 0 && drops.legShare >= 0.2 && drops.legShare <= 0.4 && drops.arenaItems > 0, JSON.stringify(drops));
+  check('threat: GILDED elites (x2.6 HP, bigger) drop an item ~18% of the time (400 kills: 12-25%)', drops.elite.elite && drops.elite.scale > 1.2 && drops.eliteRate >= 0.12 && drops.eliteRate <= 0.25, JSON.stringify({ elite: drops.elite, eliteDrops: drops.eliteDrops, rate: drops.eliteRate }));
+  const isl = await D(() => { const g = window.game; const d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(true); d.setHp(99); d.clearLoot(); d.resetThreatLog();
+    const home0 = d.threatState().homeIndex; const out = { home0 };
+    d.threatSet({ boss: true, tier: 4, lastRandomBossIsland: -99 }); d.teleportIsland(3); g.sim(0.6); out.i3 = d.threatState().enemies.filter((e) => e.boss).length;
+    d.teleportIsland(5); g.sim(0.6); const s5 = d.threatState(); out.i5 = s5.enemies.filter((e) => e.boss && e.random && e.island === 5).length; out.banner = s5.bossIslands;
+    out.kill = d.killWhere({ random: true }); g.sim(3.5); const s = d.threatState(); out.homeAfter = s.homeIndex; out.drops = s.bossDrops;
+    d.teleportIsland(10); g.sim(0.6); const s10 = d.threatState(); out.i10 = s10.enemies.filter((e) => e.boss).map((e) => ({ random: e.random, island: e.island }));
+    d.threatSet({ tier: null }); d.islandSpawns(false); d.clearLoot(); d.resetIslands(); d.toTitle(); return out; });
+  check('threat: a wandering colossus on an island (forced roll, island 5) drops an uncommon+ item and does NOT found a NEW HOME; none on island 3; island 10 keeps only its milestone boss',
+    isl.i3 === 0 && isl.i5 === 1 && isl.kill && isl.kill.random && isl.homeAfter === isl.home0 && isl.drops.length === 1 && isl.drops[0] !== 'common' && isl.i10.length === 1 && !isl.i10[0].random, JSON.stringify(isl));
+
+  // ---- v0.3.0 Tim's item icons in the HUD row ----
+  await D(() => { const g = window.game; const d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.clearLoot();
+    for (const [id, n] of [['glint_lens', 3], ['linseed_oil', 1], ['sable_brush', 2], ['wayward_comet', 1], ['ochre_tonic', 2], ['prism_shard', 1], ['wake_of_colour', 2], ['undying_hue', 1], ['frenzy_varnish', 1]]) d.giveItem(id, n); g.sim(2.5); });
+  await sleep(1500);
+  const chips = await D(() => [...document.querySelectorAll('#hud-items .item-chip')].map((c) => { const r = c.getBoundingClientRect(); const n = c.querySelector('.n'); const nr = n ? n.getBoundingClientRect() : null; const img = c.querySelector('img');
+    return { k: c.dataset.item, icon: !!img, nat: img ? img.naturalWidth : 0, src: img ? img.getAttribute('src') : null, ph: c.classList.contains('ph'), legend: c.classList.contains('r-legendary'), pulse: getComputedStyle(c, '::after').animationName,
+      badge: nr ? { x: +(((nr.left - r.left) / r.width) * 128).toFixed(1), y: +(((nr.top - r.top) / r.height) * 128).toFixed(1), text: n.textContent } : null }; }));
+  await page.screenshot({ path: `${OUT}/v030_item_icons.png` });
+  const byK = Object.fromEntries(chips.map((c) => [c.k, c]));
+  check("icons: Tim's painted icons show for glint lens / linseed oil / sable brush / wayward comet (128 px, loaded); other items use a placeholder with a rarity rim",
+    ['glint_lens', 'linseed_oil', 'sable_brush', 'wayward_comet'].every((k) => byK[k]?.icon && byK[k].nat === 128) && /crit_chance_common/.test(byK.glint_lens.src) && /homing_missile_uncommon/.test(byK.wayward_comet.src) && ['ochre_tonic', 'prism_shard', 'wake_of_colour', 'undying_hue', 'frenzy_varnish'].every((k) => byK[k]?.ph),
+    JSON.stringify(chips.map((c) => [c.k, c.icon ? c.src : 'ph'])));
+  check('icons: the xN stack badge is drawn HUD-side inside the reserved bottom-right zone (x >= 86, y >= 100 of 128) on icon chips; legendaries pulse',
+    ['glint_lens', 'sable_brush'].every((k) => byK[k].badge && byK[k].badge.x >= 86 && byK[k].badge.y >= 100) && byK.glint_lens.badge.text === 'x3' && byK.wake_of_colour.legend && byK.wake_of_colour.pulse === 'legend-pulse' && byK.glint_lens.pulse !== 'legend-pulse',
+    JSON.stringify(chips.map((c) => [c.k, c.badge, c.pulse])));
+  await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();

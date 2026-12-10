@@ -56,7 +56,40 @@ export interface PickupState {
   done: boolean;
   /** Chest lid opening 0..1. */
   anim: number;
+  /** v0.3.0 loot chests: Tim's model variant (free box / rarity); undefined = secret cache (xp_cache model). */
+  variant?: ChestVariant;
 }
+
+/** Tim's loot chests (assets/models/loot/chests): free sketch box + one per rarity. */
+export type ChestVariant = 'free' | 'common' | 'uncommon' | 'legendary';
+export const CHEST_VARIANTS: readonly ChestVariant[] = ['free', 'common', 'uncommon', 'legendary'];
+/** Lid hinge (origin of each _lid file) in chest space, from Tim's registry_chests.proposed.json; lids open to -1.95 rad about X. */
+export const CHEST_HINGE: Record<ChestVariant, [number, number, number]> = {
+  free: [0, 0.33, -0.18],
+  common: [0, 0.55, -0.3],
+  uncommon: [0, 0.6, -0.32],
+  legendary: [0, 0.72, -0.41],
+};
+export const CHEST_OPEN_ANGLE = -1.95;
+export function chestVariant(d: PickupDef): ChestVariant | undefined {
+  if (d.kind !== 'loot') return undefined;
+  if (d.loot === 'free') return 'free';
+  return d.rarity ?? (d.loot === 'large' ? 'uncommon' : 'common');
+}
+/** Instanced-mesh slot group of a pickup: 'chest' (secret caches), 'chest_<variant>', 'crate' or 'mote'. */
+const slotKey = (d: PickupDef): string => {
+  if (d.kind === 'chest') return 'chest';
+  if (d.kind === 'loot') return `chest_${chestVariant(d)}`;
+  return d.kind;
+};
+const slotMeshes = (key: string): PropId[] => {
+  if (key === 'chest') return ['chest_body', 'chest_lid'];
+  if (key.startsWith('chest_')) {
+    const v = key.slice(6);
+    return [`chest_body_${v}`, `chest_lid_${v}`, `chest_glow_${v}`] as PropId[];
+  }
+  return [key as PropId];
+};
 
 interface Bird {
   flock: number;
@@ -188,9 +221,21 @@ function carpGeo(): THREE.BufferGeometry {
   return mergeGeometries([body, tail])!;
 }
 
+/** Placeholder glow: a tiny keyhole quad on the chest front (only used if Tim's _glow.glb fails to load). */
+function chestGlowGeo(h: number): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(0.08, 0.12).translate(0, h * 0.7, 0.33);
+  const n = g.getAttribute('position').count;
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+  return g.toNonIndexed();
+}
+
 const PLACEHOLDERS: Record<PropId, () => THREE.BufferGeometry> = {
   grass: grassGeo, bush: bushGeo, tree: treeGeo, rock: rockGeo, float_rock: floatRockGeo, bird: birdGeo,
-  chest_body: chestBodyGeo, chest_lid: chestLidGeo, crate: crateGeo, mote: moteGeo, beacon: beaconGeo,
+  chest_body: chestBodyGeo, chest_lid: chestLidGeo, crate: crateGeo,
+  chest_body_free: () => chestBodyGeo().scale(0.6, 0.6, 0.6), chest_lid_free: () => chestLidGeo().scale(0.6, 0.6, 0.6), chest_glow_free: () => chestGlowGeo(0.24),
+  chest_body_common: chestBodyGeo, chest_lid_common: chestLidGeo, chest_glow_common: () => chestGlowGeo(0.4),
+  chest_body_uncommon: chestBodyGeo, chest_lid_uncommon: chestLidGeo, chest_glow_uncommon: () => chestGlowGeo(0.45),
+  chest_body_legendary: () => chestBodyGeo().scale(1.3, 1.3, 1.3), chest_lid_legendary: () => chestLidGeo().scale(1.3, 1.3, 1.3), chest_glow_legendary: () => chestGlowGeo(0.55), mote: moteGeo, beacon: beaconGeo,
   crate_debris_a: debrisGeo(0.75, 0.17), crate_debris_b: debrisGeo(0.33, 0.51), crate_debris_c: debrisGeo(0.54, 0.37), carp: carpGeo,
 };
 
@@ -318,6 +363,8 @@ export class IslandDecor {
     uGrowLevel: { value: 0 },
     uGrowCenter: { value: new THREE.Vector3() },
     uClear: { value: Array.from({ length: GROW_CLEAR_SLOTS }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    /** hero position in drawing-buffer pixels (x, y from bottom-left) + cutaway radius in px (0 = off) */
+    uHeroPx: { value: new THREE.Vector3(0, 0, 0) },
   };
   private topOf: Record<GrowKind, number> = { grass: 0.5, bush: 0.8, tree: 2.8 };
   private blossomN = 0;
@@ -340,7 +387,9 @@ export class IslandDecor {
   public readonly sources: Record<string, string> = {};
   private static readonly CAP: Record<PropId, number> = {
     grass: 3200, bush: 160, tree: 120, rock: 140, float_rock: 48, bird: 64,
-    chest_body: 24, chest_lid: 24, crate: 48, mote: 120, beacon: 1,
+    chest_body: 32, chest_lid: 32, crate: 48,
+    chest_body_free: 32, chest_lid_free: 32, chest_glow_free: 32, chest_body_common: 32, chest_lid_common: 32, chest_glow_common: 32,
+    chest_body_uncommon: 32, chest_lid_uncommon: 32, chest_glow_uncommon: 32, chest_body_legendary: 32, chest_lid_legendary: 32, chest_glow_legendary: 32, mote: 120, beacon: 1,
     crate_debris_a: 16, crate_debris_b: 0, crate_debris_c: 0, carp: 4,
   };
   private static readonly BLOSSOM_CAP = 1400;
@@ -381,6 +430,21 @@ export class IslandDecor {
     mk('bird', 'flap', 1);
     mk('chest_body', 'none', 0);
     mk('chest_lid', 'none', 0);
+    // v0.3.0 loot chests: 8 body / lid slots share one toon material (palette in COLOR_0, instance colour stays white);
+    // each variant's Chest_Glow gets its own unlit slot (+1 draw per variant on screen).
+    {
+      const shared = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradient });
+      for (const v of CHEST_VARIANTS) {
+        for (const part of ['body', 'lid'] as const) {
+          const id = `chest_${part}_${v}` as PropId;
+          mk(id, 'none', 0);
+          const im = this.meshes.get(id)!;
+          (im.material as THREE.Material).dispose();
+          im.material = shared;
+        }
+        mk(`chest_glow_${v}` as PropId, 'none', 0, true);
+      }
+    }
     mk('crate', 'none', 0);
     mk('mote', 'none', 0, true);
     mk('beacon', 'none', 0, true);
@@ -468,6 +532,34 @@ export class IslandDecor {
           transformed *= gS;
           transformed.x += (1.0 - gLv) * gAx.z * transformed.y * transformed.y;
         `;
+        if (grow === 'tree') {
+          // v0.3.0 occlusion cutaway: a tree standing between the camera (+x +z) and the hero (uClear[0]) is drawn with a
+          // 1-in-4 screen-door pattern, so the hero always reads through its canopy.
+          pre += 'varying float vOcc;\n';
+          body += `
+          vec2 oRel = gIp.xz - uClear[0].xy;
+          float oAlong = dot(oRel, vec2(0.70710678));
+          float oLat = abs(dot(oRel, vec2(0.70710678, -0.70710678)));
+          vOcc = (uClear[0].z > 0.0 && oAlong > -0.6 && oAlong < 7.0 && oLat < 2.4) ? 1.0 : 0.0;
+          `;
+          sh.uniforms.uHeroPx = gu.uHeroPx;
+          // Cutaway: inside a circle around the hero on screen the occluding tree is not drawn at all, a dithered ring
+          // softens the edge, and the rest of that tree is drawn 3 pixels in 4.
+          sh.fragmentShader =
+            'varying float vOcc;\nuniform vec3 uHeroPx;\n' +
+            sh.fragmentShader.replace(
+              '#include <clipping_planes_fragment>',
+              `#include <clipping_planes_fragment>
+  if (vOcc > 0.5 && uHeroPx.z > 0.0) {
+    float oD = length(gl_FragCoord.xy - uHeroPx.xy) / uHeroPx.z;
+    float oChk = mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0);
+    float oQ = mod(floor(gl_FragCoord.x), 2.0) + mod(floor(gl_FragCoord.y), 2.0);
+    if (oD < 1.0) discard;
+    if (oD < 1.35 && oChk > 0.5) discard;
+    if (oQ < 0.5) discard;
+  }`
+            );
+        }
       }
       sh.vertexShader = pre + sh.vertexShader;
       if (kind === 'sway') {
@@ -569,6 +661,11 @@ export class IslandDecor {
     this.applyBlossomVisible();
   }
 
+  /** Hero position on screen (drawing-buffer px, origin bottom-left) and cutaway radius in px; r = 0 turns it off. */
+  public setHeroScreen(x: number, y: number, r: number): void {
+    this.growU.uHeroPx.value.set(x, y, r);
+  }
+
   /** Clearance discs (x, z, radius): foliage ducks inside them so the hero and enemy telegraphs are never hidden. */
   public setClear(zones: { x: number; z: number; r: number }[]): void {
     const arr = this.growU.uClear.value;
@@ -660,7 +757,10 @@ export class IslandDecor {
       const idx: number[] = [];
       for (let i = 0; i < gm.count; i++) if (Math.hypot(a[i * 16 + 12] - c.x, a[i * 16 + 14] - c.z) < 14) idx.push(i);
       let best = -1;
+      // (a grass-occlusion probe: ignore tufts right beside a chest / crate, which would hide the hero by themselves)
+      const solid = this.pickups.filter((p) => p.def.kind !== 'mote' && !p.done);
       for (const i of idx) {
+        if (solid.some((p) => Math.hypot(p.def.x - a[i * 16 + 12], p.def.z - a[i * 16 + 14]) < 2.2)) continue;
         let nb = 0;
         for (const j of idx) if (Math.hypot(a[i * 16 + 12] - a[j * 16 + 12], a[i * 16 + 14] - a[j * 16 + 14]) < 1.2) nb++;
         if (nb > best) {
@@ -783,24 +883,32 @@ export class IslandDecor {
 
     // Pickups
     this.pickups = [];
-    const slots: Record<string, number> = { chest: 0, crate: 0, mote: 0 };
+    const slots: Record<string, number> = Object.fromEntries(IslandDecor.SLOT_KEYS.map((k) => [k, 0]));
     for (const isl of islands) {
       for (const p of isl.pickups) {
-        const cap = IslandDecor.CAP[p.kind === 'chest' ? 'chest_body' : p.kind];
-        if (slots[p.kind] >= cap) continue;
+        const sk = slotKey(p);
+        const cap = IslandDecor.CAP[slotMeshes(sk)[0]];
+        if (slots[sk] >= cap) continue;
         const isDone = done.has(p.id);
-        this.pickups.push({ def: p, island: isl.index, slot: slots[p.kind]++, done: isDone, anim: isDone ? 1 : 0 });
+        this.pickups.push({ def: p, island: isl.index, slot: slots[sk]++, done: isDone, anim: isDone ? 1 : 0, variant: chestVariant(p) });
       }
     }
-    for (const id of ['chest_body', 'chest_lid', 'crate', 'mote'] as PropId[]) {
-      const im = this.meshes.get(id)!;
-      const kind = id === 'chest_lid' || id === 'chest_body' ? 'chest' : id;
-      im.count = slots[kind];
-      im.visible = im.count > 0;
+    for (const sk of IslandDecor.SLOT_KEYS) {
+      for (const id of slotMeshes(sk)) {
+        const im = this.meshes.get(id)!;
+        im.count = slots[sk];
+        im.visible = im.count > 0;
+      }
     }
     for (const p of this.pickups) this.writePickup(p);
-    for (const id of ['chest_body', 'chest_lid', 'crate', 'mote'] as PropId[]) this.meshes.get(id)!.instanceMatrix.needsUpdate = true;
+    for (const sk of IslandDecor.SLOT_KEYS) for (const id of slotMeshes(sk)) this.meshes.get(id)!.instanceMatrix.needsUpdate = true;
+    for (const id of ['chest_body', 'chest_lid'] as PropId[]) {
+      const ic = this.meshes.get(id)!.instanceColor;
+      if (ic) ic.needsUpdate = true;
+    }
   }
+
+  private static readonly SLOT_KEYS = ['chest', ...CHEST_VARIANTS.map((v) => `chest_${v}`), 'crate', 'mote'];
 
   /** Flowers for ~30% of grass tufts and two per bush, anchored to the parent's matrix + seeds so they grow with it. */
   private fillBlossoms(
@@ -855,15 +963,19 @@ export class IslandDecor {
 
   private writePickup(p: PickupState): void {
     const d = p.def;
-    if (d.kind === 'chest') {
-      const yaw = 0;
-      this.q.setFromEuler(this.e.set(0, yaw, 0));
+    if (d.kind === 'chest' || d.kind === 'loot') {
+      // Models are baked at final size (scale 1); Tim's loot chests use their per-variant hinge, secret caches xp_cache's.
+      const v = p.variant;
+      const [body, lid, glow] = slotMeshes(v ? `chest_${v}` : 'chest').map((id) => this.meshes.get(id)!);
+      const hinge = v ? CHEST_HINGE[v] : CHEST_HINGE.common;
+      this.q.identity();
       this.m.compose(this.v.set(d.x, d.y, d.z), this.q, this.s.setScalar(1));
-      this.meshes.get('chest_body')!.setMatrixAt(p.slot, this.m);
+      body.setMatrixAt(p.slot, this.m);
+      if (glow) glow.setMatrixAt(p.slot, this.m);
       const open = 1 - Math.pow(1 - p.anim, 3);
-      this.q.setFromEuler(this.e.set(-1.95 * open, yaw, 0));
-      this.m.compose(this.v.set(d.x, d.y + 0.55, d.z - 0.3), this.q, this.s.setScalar(1));
-      this.meshes.get('chest_lid')!.setMatrixAt(p.slot, this.m);
+      this.q.setFromEuler(this.e.set(CHEST_OPEN_ANGLE * open, 0, 0));
+      this.m.compose(this.v.set(d.x + hinge[0], d.y + hinge[1], d.z + hinge[2]), this.q, this.s.setScalar(1));
+      lid.setMatrixAt(p.slot, this.m);
     } else if (d.kind === 'crate') {
       this.q.setFromEuler(this.e.set(0, (d.x * 7.1) % Math.PI, 0));
       this.m.compose(this.v.set(d.x, d.y, d.z), this.q, this.s.setScalar(p.done ? 0 : 1));
@@ -876,6 +988,28 @@ export class IslandDecor {
     }
   }
 
+  /** Debug / runtime: add one pickup (e.g. a loot chest) to the live window without a rebuild. Gone on the next setWindow. */
+  public addRuntimePickup(def: PickupDef, island: number): PickupState | null {
+    const sk = slotKey(def);
+    const used = this.pickups.filter((q) => slotKey(q.def) === sk).length;
+    const ids = slotMeshes(sk);
+    if (used >= IslandDecor.CAP[ids[0]]) return null;
+    const p: PickupState = { def, island, slot: used, done: false, anim: 0, variant: chestVariant(def) };
+    this.pickups.push(p);
+    for (const id of ids) {
+      const im = this.meshes.get(id)!;
+      im.count = used + 1;
+      im.visible = true;
+    }
+    this.writePickup(p);
+    for (const id of ids) {
+      const im = this.meshes.get(id)!;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    }
+    return p;
+  }
+
   public markDone(p: PickupState): void {
     p.done = true;
     if (p.def.kind === 'crate' && this.debris.length < IslandDecor.CAP.crate_debris_a) {
@@ -885,7 +1019,7 @@ export class IslandDecor {
       const a = Math.random() * Math.PI * 2;
       this.debris.push({ slot, t: 0, x: p.def.x, y: p.def.y + 0.3, z: p.def.z, vx: Math.cos(a) * 1.5, vy: 4.2, vz: Math.sin(a) * 1.5, ry: a, spin: 6 + Math.random() * 6 });
     }
-    if (p.def.kind !== 'chest') {
+    if (p.def.kind !== 'chest' && p.def.kind !== 'loot') {
       this.writePickup(p);
       this.meshes.get(p.def.kind)!.instanceMatrix.needsUpdate = true;
     }
@@ -911,20 +1045,20 @@ export class IslandDecor {
     const t = this.time.value;
     (this.particleMat.uniforms.uCenter.value as THREE.Vector3).copy(camTarget);
     // pickups (motes spin/bob, chest lids animate)
-    let dirtyChest = false;
+    const dirtyLids = new Set<PropId>();
     let anyMote = false;
     for (const p of this.pickups) {
       if (p.def.kind === 'mote' && !p.done) {
         this.writePickup(p);
         anyMote = true;
-      } else if (p.def.kind === 'chest' && p.done && p.anim < 1) {
+      } else if ((p.def.kind === 'chest' || p.def.kind === 'loot') && p.done && p.anim < 1) {
         p.anim = Math.min(1, p.anim + dt / 0.45);
         this.writePickup(p);
-        dirtyChest = true;
+        dirtyLids.add(slotMeshes(slotKey(p.def))[1]);
       }
     }
     if (anyMote) this.meshes.get('mote')!.instanceMatrix.needsUpdate = true;
-    if (dirtyChest) this.meshes.get('chest_lid')!.instanceMatrix.needsUpdate = true;
+    for (const id of dirtyLids) this.meshes.get(id)!.instanceMatrix.needsUpdate = true;
     if (this.beaconAt) {
       const s = 1 + Math.sin(t * 2.2) * 0.04;
       this.m.compose(this.v.set(this.beaconAt.x, this.beaconAt.y, this.beaconAt.z), this.q.identity(), this.s.set(1, s, 1));
@@ -1062,6 +1196,7 @@ export class IslandDecor {
       birdPositions: this.birds.map((b) => ({ island: this.flocks[b.flock].island, x: +b.pos.x.toFixed(2), y: +b.pos.y.toFixed(2), z: +b.pos.z.toFixed(2) })),
       pickups: {
         chests: this.pickups.filter((p) => p.def.kind === 'chest').length,
+        loot: Object.fromEntries(CHEST_VARIANTS.map((v) => [v, this.pickups.filter((p) => p.variant === v).length])),
         crates: this.pickups.filter((p) => p.def.kind === 'crate').length,
         motes: this.pickups.filter((p) => p.def.kind === 'mote').length,
         done: this.pickups.filter((p) => p.done).length,

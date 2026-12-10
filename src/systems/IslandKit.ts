@@ -57,7 +57,11 @@ function cells(min: number, max: number): { c: number; w: number }[] {
 }
 
 /** Placements for one block. `corridor` z-range gets stone tiles (the main path), elsewhere a third are grass tiles. */
-export function assembleBlock(b: Block, rand: () => number, opts: { hang: boolean; corridor: { minZ: number; maxZ: number } | null }): KitPlacement[] {
+export function assembleBlock(b: Block, rand: () => number, opts: { hang: boolean; corridor: { minZ: number; maxZ: number } | null; neighbors?: readonly Block[] }): KitPlacement[] {
+  // An edge cell is open (no cliff / trim / corner) when the ground just past it is a neighbour at the same height or higher
+  // (split floors around a sunken bowl, the bowl's own rim). Older layouts have no such neighbours, so nothing changes there.
+  const nb = opts.neighbors ?? [];
+  const covered = (x: number, z: number): boolean => nb.some((o) => o !== b && o.top >= b.top - 0.01 && x >= o.minX && x <= o.maxX && z >= o.minZ && z <= o.maxZ);
   const out: KitPlacement[] = [];
   const xs = cells(b.minX, b.maxX);
   const zs = cells(b.minZ, b.maxZ);
@@ -65,7 +69,12 @@ export function assembleBlock(b: Block, rand: () => number, opts: { hang: boolea
     for (let j = 0; j < zs.length; j++) {
       const { c: x, w: wx } = xs[i];
       const { c: z, w: wz } = zs[j];
-      const e = { nx: i === 0, px: i === xs.length - 1, nz: j === 0, pz: j === zs.length - 1 };
+      const e = {
+        nx: i === 0 && !covered(b.minX - 0.3, z),
+        px: i === xs.length - 1 && !covered(b.maxX + 0.3, z),
+        nz: j === 0 && !covered(x, b.minZ - 0.3),
+        pz: j === zs.length - 1 && !covered(x, b.maxZ + 0.3),
+      };
       const ex = e.px && !e.nx ? 1 : e.nx && !e.px ? -1 : 0;
       const ez = e.pz && !e.nz ? 1 : e.nz && !e.pz ? -1 : 0;
       const yT = b.top - TILE_T;
@@ -105,7 +114,7 @@ export function assembleIsland(isl: IslandDef, seed: number): KitPlacement[] {
   const out: KitPlacement[] = [];
   for (const b of isl.blocks) {
     const ground = b.top <= isl.top + 1e-6; // floors and the branch
-    out.push(...assembleBlock(b, rand, { hang: ground, corridor: ground && !/branch/.test(b.name) ? isl.corridor : null }));
+    out.push(...assembleBlock(b, rand, { hang: ground, corridor: ground && !/branch/.test(b.name) ? isl.corridor : null, neighbors: isl.blocks }));
   }
   return out;
 }

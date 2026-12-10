@@ -104,6 +104,8 @@ export class Player3D {
   private dashDirZ = 1;
   private attackTimer = 0;
   private attackCooldownTimer = 0;
+  /** v0.3.0: attack speed multiplier (upgrades x items x buffs), set by the game each frame. Scales slash duration + cooldown. */
+  public attackSpeed = 1;
   private attackStep = 0;
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
@@ -743,7 +745,7 @@ export class Player3D {
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     this.snaredTimer = Math.max(0, this.snaredTimer - dt);
     this.dashCooldownTimer = Math.max(0, this.dashCooldownTimer - dt);
-    this.attackCooldownTimer = Math.max(0, this.attackCooldownTimer - dt);
+    this.attackCooldownTimer = Math.max(0, this.attackCooldownTimer - dt * this.attackSpeed);
     this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
     this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
 
@@ -774,7 +776,7 @@ export class Player3D {
       }
       if (this.dashRemaining <= 1e-4) dashEnding = true;
     } else if (this.isAttacking) {
-      this.attackTimer -= dt;
+      this.attackTimer -= dt * this.attackSpeed;
       const damp = Math.pow(0.03, dt);
       this.vx *= damp;
       this.vz *= damp;

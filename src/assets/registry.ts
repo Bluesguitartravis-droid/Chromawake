@@ -9,7 +9,7 @@ import { LOOP_GAIN, LOOP_KEYS } from '../audio';
 import { KIT_KEYS } from '../systems/IslandKit';
 import type { KitKey } from '../systems/IslandKit';
 
-export const PROP_IDS = ['grass', 'bush', 'tree', 'rock', 'float_rock', 'bird', 'chest_body', 'chest_lid', 'crate', 'crate_debris_a', 'crate_debris_b', 'crate_debris_c', 'mote', 'beacon', 'carp'] as const;
+export const PROP_IDS = ['grass', 'bush', 'tree', 'rock', 'float_rock', 'bird', 'chest_body', 'chest_lid', 'chest_body_free', 'chest_lid_free', 'chest_glow_free', 'chest_body_common', 'chest_lid_common', 'chest_glow_common', 'chest_body_uncommon', 'chest_lid_uncommon', 'chest_glow_uncommon', 'chest_body_legendary', 'chest_lid_legendary', 'chest_glow_legendary', 'crate', 'crate_debris_a', 'crate_debris_b', 'crate_debris_c', 'mote', 'beacon', 'carp'] as const;
 export type PropId = (typeof PROP_IDS)[number];
 export const CUE_IDS = ['chest_open', 'crate_break', 'mote_pickup', 'bird_flap'] as const;
 export type CueId = (typeof CUE_IDS)[number];
@@ -41,7 +41,10 @@ export const DEFAULT_REGISTRY: AssetRegistry = {
   version: 1,
   props: {
     grass: P(1, 60), bush: P(0.5, 300), tree: P(0.25, 900), rock: P(0, 200), float_rock: P(0, 200), bird: P(0, 120),
-    chest_body: P(0, 400), chest_lid: P(0, 300), crate: P(0, 200), crate_debris_a: P(0, 60), crate_debris_b: P(0, 60), crate_debris_c: P(0, 60),
+    chest_body: P(0, 400), chest_lid: P(0, 300),
+    chest_body_free: P(0, 400), chest_lid_free: P(0, 300), chest_glow_free: P(0, 60), chest_body_common: P(0, 400), chest_lid_common: P(0, 300), chest_glow_common: P(0, 60),
+    chest_body_uncommon: P(0, 400), chest_lid_uncommon: P(0, 300), chest_glow_uncommon: P(0, 60), chest_body_legendary: P(0, 400), chest_lid_legendary: P(0, 300), chest_glow_legendary: P(0, 60),
+    crate: P(0, 200), crate_debris_a: P(0, 60), crate_debris_b: P(0, 60), crate_debris_c: P(0, 60),
     mote: P(0, 80), beacon: P(0, 400), carp: P(0, 200),
   },
   sfx: {
@@ -107,7 +110,8 @@ export class AssetRegistryLoader {
         }
         try {
           const gltf = await loader.loadAsync(e.model);
-          const lp = flatten(gltf.scene, e.scale ?? 1);
+          // Tim's v0.3.0 loot chests: the body files also carry Chest_Glow; that is drawn by its own unlit chest_glow_* slot.
+          const lp = flatten(gltf.scene, e.scale ?? 1, id.startsWith('chest_body_'));
           if (!lp) throw new Error('no meshes');
           this.models.set(id, lp);
           this.status[id] = lp.tris > e.maxTris ? `model (${lp.tris} tris, over ${e.maxTris} budget)` : `model (${lp.tris} tris)`;
@@ -120,7 +124,7 @@ export class AssetRegistryLoader {
 }
 
 /** Merge every mesh under `root` (world transforms applied) into one non-indexed geometry with vertex colours. */
-function flatten(root: THREE.Object3D, scale: number): LoadedProp | null {
+function flatten(root: THREE.Object3D, scale: number, skipGlow = false): LoadedProp | null {
   root.updateMatrixWorld(true);
   const parts: THREE.BufferGeometry[] = [];
   let map: THREE.Texture | null = null;
@@ -128,6 +132,7 @@ function flatten(root: THREE.Object3D, scale: number): LoadedProp | null {
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
+    if (skipGlow && /Glow/.test(((Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material | undefined)?.name ?? '')) return;
     let g = m.geometry.clone();
     g = g.index ? g.toNonIndexed() : g;
     g.applyMatrix4(m.matrixWorld);

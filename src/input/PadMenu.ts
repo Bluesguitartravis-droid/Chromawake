@@ -49,6 +49,14 @@ export class PadMenu {
       this.onMove?.(prev ? -1 : 1, overlay.id);
     }
 
+    // LB / RB page through tabbed overlays (the shrine menu listens for 'padtab').
+    const lb = pad.consume('lb');
+    const rb = pad.consume('rb');
+    if (lb || rb) {
+      overlay.dispatchEvent(new CustomEvent('padtab', { detail: { dir: lb ? -1 : 1 } }));
+      this.onMove?.(lb ? -1 : 1, overlay.id);
+    }
+
     if (pad.consume('a')) {
       const target = idx >= 0 ? buttons[idx] : overlay.querySelector<HTMLButtonElement>('.cta-btn') ?? buttons[0];
       this.onConfirm?.(overlay.id);

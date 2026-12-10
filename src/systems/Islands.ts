@@ -3,6 +3,7 @@
 // then each island's detail (floors, terraces/stairs, inner gap, combat zone, side branch, pickups, decoration
 // spots) is built from its own skeleton and its neighbours'. Only a small window is ever turned into geometry.
 import { DASH_CONFIG } from '../constants';
+import { islandThreat } from './Threat';
 import type { EnemyKind } from '../types';
 import type { Block } from './World';
 
@@ -52,7 +53,9 @@ export interface BranchDef {
   block: Block;
 }
 
-export type PickupKind = 'chest' | 'crate' | 'mote';
+export type PickupKind = 'chest' | 'crate' | 'mote' | 'loot';
+/** Loot chests: 'small' / 'large' cost carried XP to open (baseXp = base cost before difficulty scaling); 'free' is a small free sketch box. */
+export type LootChestKind = 'small' | 'large' | 'free';
 export interface PickupDef {
   id: string;
   kind: PickupKind;
@@ -63,7 +66,27 @@ export interface PickupDef {
   baseXp: number;
   /** Chests only: where the secret is ('branch' = side island, 'high' = on top of a stair tower). */
   where?: 'branch' | 'high';
+  /** Loot chests only. */
+  loot?: LootChestKind;
+  /** Loot chests: rarity pre-rolled when the chest enters the play window (the model shows it; opening draws from that pool). */
+  rarity?: 'common' | 'uncommon' | 'legendary';
 }
+
+export type ElevationKind = 'plateau' | 'pillars' | 'bowl' | 'cliff';
+export interface ElevationFeature {
+  kind: ElevationKind;
+  blocks: Block[];
+  /** Best spot for a chest on this feature (top tier / ledge / bowl floor). */
+  spot: { x: number; y: number; z: number };
+  /** Highest walkable top of the feature relative to the island top, in LEVELs (bowl = -1). */
+  levels: number;
+}
+
+/** Base cost (before difficulty scaling) of loot chests, in carried XP. */
+/** Generator diagnostics: why candidate elevation features were rejected (cumulative). */
+export const ELEV_REJECTS: Record<string, number> = {};
+
+export const LOOT_CHEST_COST = { small: 10, large: 22, free: 0 } as const;
 
 export interface DecorSpot {
   x: number;
@@ -107,6 +130,11 @@ export interface IslandDef {
   /** Beacon spot for "the main chain continues here". */
   beacon: { x: number; y: number; z: number };
   decor: IslandDecorSpec;
+  /** Where you land (entry) and the take-off point toward the next island. */
+  entry: { x: number; z: number };
+  exit: { x: number; z: number };
+  /** v0.3.0 elevation features (plateaus, pillar step chains, sunken bowls). */
+  features: ElevationFeature[];
 }
 
 export interface Difficulty {
@@ -116,6 +144,9 @@ export interface Difficulty {
   count: number;
   xpScale: number;
   kinds: EnemyKind[];
+  /** v0.3.0: movement speed and attack-recovery multipliers (1 on islands 1-4). */
+  speed: number;
+  attackRate: number;
 }
 
 /** Difficulty is the island index itself: islands past a home at index 10 (tier 1) start at 11 = tier + 1. */
@@ -125,13 +156,18 @@ export function difficultyFor(index: number): Difficulty {
   if (d >= 3) kinds.push('gull_drone');
   if (d >= 5) kinds.push('rope_wight');
   if (d >= 7) kinds.push('dock_capstan');
+  // v0.3.0: islands 1-4 keep the friendly v0.2.x numbers; HP gets a gentle quadratic, damage +1 every 8 islands,
+  // up to 8 enemies, and speed / attack rate creep up from island 5 (see systems/Threat.ts).
+  const t = islandThreat(d);
   return {
     level: d,
-    hpScale: 1 + 0.12 * (d - 1),
-    damage: 1 + Math.floor(d / 12),
-    count: Math.min(6, 2 + Math.floor(d / 3)),
+    hpScale: t.hpScale,
+    damage: t.damage,
+    count: t.count,
     xpScale: 1 + 0.2 * (d - 1),
     kinds,
+    speed: t.speed,
+    attackRate: t.attackRate,
   };
 }
 
@@ -381,6 +417,10 @@ export class IslandChain {
 
     const footprint: Rect = { minX: x0, maxX: x1, minZ: z0, maxZ: z1 };
     const center = { x: (x0 + x1) / 2, z: S.cz };
+    const entry = i === 0 ? { x: center.x, z: center.z } : { x: x0 + 0.6, z: laneIn };
+    const exit = { x: x1 - 0.6, z: laneOut };
+    const features = this.buildElevation(i, S, floors, blocks, combat, pickups, branch, innerLinks, footprint, entry, exit);
+    this.placeLoot(i, S, features, blocks, terraces, towers, strips, floors, pickups);
     const beacon = { x: x0 + 2.2, y: top, z: laneIn };
     const decor = this.buildDecor(i, S, blocks, { minZ: cMin, maxZ: cMax }, center, branch, pickups);
     return {
@@ -398,12 +438,254 @@ export class IslandChain {
       innerLinks,
       corridor: { minZ: cMin, maxZ: cMax },
       combat,
+      entry,
+      exit,
+      features,
       spawnSpots,
       branch,
       pickups,
       beacon,
       decor,
     };
+  }
+
+  /**
+   * v0.3.0 elevation pass (own RNG stream 3, so older layouts / tests keep their floors, terraces, pickups):
+   * multi-tier plateaus, pillar step chains ending on a high ledge, and sunken bowls, all in the side strips.
+   * Every feature is validated with the full reachability check (walk / one-step dash / jump, gaps <= 7 m) and
+   * dropped if it would strand any cell. Tall (3-level) features only go on the far (-z) strip so the camera
+   * (+x,+z) never looks through them at the hero. Home and boss islands stay flat and readable.
+   */
+  private buildElevation(
+    i: number,
+    S: Skeleton,
+    floors: Block[],
+    blocks: Block[],
+    combat: Rect,
+    pickups: PickupDef[],
+    branch: BranchDef | null,
+    innerLinks: IslandLink[],
+    fp: Rect,
+    entry: { x: number; z: number },
+    exit: { x: number; z: number }
+  ): ElevationFeature[] {
+    const out: ElevationFeature[] = [];
+    if (S.shape !== 'normal') return out;
+    const r = rngFor(this.seed, i, 3);
+    const range = (lo: number, hi: number) => lo + (hi - lo) * r();
+    const top = S.top;
+    const x0 = S.minX;
+    const x1 = S.minX + S.w;
+    const overlaps = (a: Rect, b: Rect, pad: number) => a.minX < b.maxX + pad && a.maxX > b.minX - pad && a.minZ < b.maxZ + pad && a.maxZ > b.minZ - pad;
+    const isFloor = (b: Block) => floors.includes(b) || /_floor/.test(b.name);
+    const why = ELEV_REJECTS;
+    const no = (k: string): null => {
+      why[k] = (why[k] ?? 0) + 1;
+      return null;
+    };
+    const free = (rc: Rect): Block | null => {
+      if (rc.minX < x0 + 3 || rc.maxX > x1 - 2) return no('band'); // keep landing / take-off bands clear
+      const f = floors.find((q) => rc.minX >= q.minX + 0.4 && rc.maxX <= q.maxX - 0.4 && rc.minZ >= q.minZ + 0.2 && rc.maxZ <= q.maxZ - 0.2);
+      if (!f) return no('floor');
+      for (const b of blocks) if (!isFloor(b) && overlaps(rc, b, 0.7)) return no('block');
+      for (const q of pickups) if (q.kind !== 'mote' && q.x > rc.minX - 1.1 && q.x < rc.maxX + 1.1 && q.z > rc.minZ - 1.1 && q.z < rc.maxZ + 1.1) return no('pickup');
+      if (branch && Math.abs(branch.takeoff.x - (rc.minX + rc.maxX) / 2) < (rc.maxX - rc.minX) / 2 + 3) return no('branch');
+      for (const L of innerLinks) if (rc.maxX > L.fromX - 1.5 && rc.minX < L.toX + 1.5) return no('gap');
+      return f;
+    };
+    const valid = () => islandReachability(blocks, fp, entry, exit).ok;
+    const z0 = S.cz - S.d / 2;
+    const z1 = S.cz + S.d / 2;
+    // Cliff terraces: step chains rising outward off the island's z edges (overlapping 0.8 m of the edge band, so the
+    // first step is a single 1.2 climb from the floor). Up to 3 tiers on the far (-z) side; one tier on the camera side.
+    for (const side of [-1, 1]) {
+      if (r() >= (side < 0 ? 0.8 : 0.4)) continue;
+      const tiers = side < 0 ? (i >= 3 && r() < 0.55 ? 3 : 2) : 1;
+      const w = range(6.5, Math.min(11, x1 - x0 - 6));
+      const ax = range(x0 + 3, x1 - 2 - w);
+      if (branch && branch.dir.z === side && ax < branch.block.maxX + 1.5 && ax + w > branch.block.minX - 1.5) continue;
+      const edge = side < 0 ? z0 : z1;
+      const D = 1.8 + 1.7 * tiers;
+      const added: Block[] = [];
+      for (let k = 0; k < tiers; k++) {
+        const inner = edge - side * (0.8 - 1.7 * k);
+        const outer = edge + side * D;
+        const ins = 1.1 * k;
+        added.push({
+          name: `isl${i}_cliff${out.length}_t${k}`,
+          minX: ax + ins, maxX: ax + w - ins,
+          minZ: Math.min(inner, outer), maxZ: Math.max(inner, outer),
+          top: top + (k + 1) * LEVEL,
+        });
+      }
+      const band: Rect = { minX: ax - 0.3, maxX: ax + w + 0.3, minZ: Math.min(edge, edge - side * 1.2), maxZ: Math.max(edge, edge - side * 1.2) };
+      if (blocks.some((b) => !isFloor(b) && overlaps(band, b, 0.2))) continue;
+      if (pickups.some((q) => q.kind !== 'mote' && q.x > band.minX - 1 && q.x < band.maxX + 1 && q.z > band.minZ - 1 && q.z < band.maxZ + 1)) continue;
+      if (innerLinks.some((L) => band.maxX > L.fromX - 1 && band.minX < L.toX + 1)) continue;
+      const fpSave = { ...fp };
+      if (side < 0) fp.minZ = Math.min(fp.minZ, edge - D);
+      else fp.maxZ = Math.max(fp.maxZ, edge + D);
+      blocks.push(...added);
+      if (!valid()) {
+        blocks.splice(blocks.length - added.length, added.length);
+        Object.assign(fp, fpSave);
+        no('reach');
+        continue;
+      }
+      const t = added[added.length - 1];
+      out.push({ kind: 'cliff', blocks: added, spot: { x: (t.minX + t.maxX) / 2, y: t.top, z: (t.minZ + t.maxZ) / 2 }, levels: tiers });
+    }
+    const want = out.length + (i >= 3 ? 1 : 0) + (r() < 0.5 ? 1 : 0);
+    let bowls = 0;
+    for (let tries = 0; out.length < want && tries < 40; tries++) {
+      const roll = r();
+      const kind: ElevationKind = roll < 0.4 ? 'plateau' : roll < 0.75 ? 'pillars' : 'bowl';
+      const added: Block[] = [];
+      let spot = { x: 0, y: top, z: 0 };
+      let levels = 0;
+      // Random rect anywhere on the floors except the combat zone; the side facing the island centre is "inward".
+      const place = (w: number, d: number): Rect | null => {
+        if (x1 - 2 - w <= x0 + 3 || z1 - 0.3 - d <= z0 + 0.3) return null;
+        const bx = range(x0 + 3, x1 - 2 - w);
+        const bz = range(z0 + 0.3, z1 - 0.3 - d);
+        const rc: Rect = { minX: bx, maxX: bx + w, minZ: bz, maxZ: bz + d };
+        if (overlaps(rc, combat, 0.6)) return no('combat');
+        return free(rc) ? rc : null;
+      };
+      if (kind === 'plateau') {
+        const tiers = r() < 0.5 ? 3 : 2;
+        const depth = range(2.6 + 1.4 * (tiers - 1), 3.6 + 1.4 * (tiers - 1));
+        const w = range(Math.max(6.2, 2.6 + 3.0 * (tiers - 1)), 9.5);
+        const base = place(w, depth);
+        if (!base) continue;
+        const tall = base.maxZ < combat.minZ; // 3-tier only on the side away from the camera
+        const nt = tall ? tiers : 2;
+        const inwardPlus = (base.minZ + base.maxZ) / 2 < S.cz; // centre of the island lies toward +z
+        for (let k = 0; k < nt; k++) {
+          const ins = 1.5 * k;
+          const zin = 1.4 * k;
+          const rc = inwardPlus ? { minX: base.minX + ins, maxX: base.maxX - ins, minZ: base.minZ, maxZ: base.maxZ - zin } : { minX: base.minX + ins, maxX: base.maxX - ins, minZ: base.minZ + zin, maxZ: base.maxZ };
+          added.push({ name: `isl${i}_plateau${out.length}_t${k}`, ...rc, top: top + (k + 1) * LEVEL });
+        }
+        const t = added[added.length - 1];
+        spot = { x: (t.minX + t.maxX) / 2, y: t.top, z: (t.minZ + t.maxZ) / 2 };
+        levels = nt;
+      } else if (kind === 'pillars') {
+        const P = 2.4;
+        const ledgeW = 3.0;
+        const ledgeD = 3.0;
+        const nMax = 2; // pillars before the ledge
+        const gaps: number[] = [];
+        for (let k = 0; k < nMax; k++) gaps.push(r() < 0.5 ? 0 : range(0.6, 1.0));
+        const len = nMax * P + gaps.reduce((q, g) => q + g, 0) + ledgeW;
+        const whole = place(len, ledgeD);
+        if (!whole) continue;
+        const n = whole.maxZ < combat.minZ ? nMax : 1;
+        const dir = r() < 0.5 ? 1 : -1;
+        const zc = (whole.minZ + whole.maxZ) / 2;
+        let cx = dir > 0 ? whole.minX : whole.maxX;
+        for (let k = 0; k < n; k++) {
+          const a0 = dir > 0 ? cx : cx - P;
+          added.push({ name: `isl${i}_pillar${out.length}_${k}`, minX: a0, maxX: a0 + P, minZ: zc - P / 2, maxZ: zc + P / 2, top: top + (k + 1) * LEVEL });
+          cx += dir * (P + gaps[k]);
+        }
+        const a0 = dir > 0 ? cx : cx - ledgeW;
+        const ledge: Block = { name: `isl${i}_ledge${out.length}`, minX: a0, maxX: a0 + ledgeW, minZ: zc - ledgeD / 2, maxZ: zc + ledgeD / 2, top: top + (n + 1) * LEVEL };
+        added.push(ledge);
+        spot = { x: (ledge.minX + ledge.maxX) / 2, y: ledge.top, z: zc };
+        levels = n + 1;
+      } else {
+        if (bowls > 0) continue;
+        const rc = place(range(4.6, 6.4), range(3.4, 5.0));
+        if (!rc) continue;
+        const f = free(rc)!;
+        const fi = blocks.indexOf(f);
+        if (fi < 0) continue;
+        // 3x3 split around the hole (8 ground pieces), so every piece side is wholly a seam or wholly a bowl wall.
+        const xsI: [number, number][] = [[f.minX, rc.minX], [rc.minX, rc.maxX], [rc.maxX, f.maxX]];
+        const zsI: [number, number][] = [[f.minZ, rc.minZ], [rc.minZ, rc.maxZ], [rc.maxZ, f.maxZ]];
+        const parts: Block[] = [];
+        for (let a = 0; a < 3; a++) for (let c = 0; c < 3; c++) {
+          if (a === 1 && c === 1) continue;
+          const [ax, bx2] = xsI[a];
+          const [az, bz2] = zsI[c];
+          if (bx2 - ax > 0.05 && bz2 - az > 0.05) parts.push({ name: `${f.name}_b${a}${c}`, minX: ax, maxX: bx2, minZ: az, maxZ: bz2, top });
+        }
+        const bowl: Block = { name: `isl${i}_bowl`, ...rc, top: top - LEVEL };
+        const saved = blocks.slice();
+        blocks.splice(fi, 1, ...parts, bowl);
+        if (!valid()) {
+          blocks.length = 0;
+          blocks.push(...saved);
+          continue;
+        }
+        bowls++;
+        out.push({ kind, blocks: [bowl], spot: { x: (rc.minX + rc.maxX) / 2, y: bowl.top, z: (rc.minZ + rc.maxZ) / 2 }, levels: -1 });
+        continue;
+      }
+      blocks.push(...added);
+      if (!valid()) {
+        no('reach');
+        blocks.splice(blocks.length - added.length, added.length);
+        continue;
+      }
+      out.push({ kind, blocks: added, spot, levels });
+    }
+    return out;
+  }
+
+  /** Loot chests (own RNG stream 4): 0-2 per normal island scaling with depth, preferring high ledges; plus an occasional free sketch box. */
+  private placeLoot(
+    i: number,
+    S: Skeleton,
+    features: ElevationFeature[],
+    blocks: Block[],
+    terraces: Block[],
+    towers: Block[],
+    strips: [number, number][],
+    floors: Block[],
+    pickups: PickupDef[]
+  ): void {
+    if (S.shape !== 'normal') return;
+    const r = rngFor(this.seed, i, 4);
+    const range = (lo: number, hi: number) => lo + (hi - lo) * r();
+    const n = i <= 2 ? (r() < 0.55 ? 1 : 0) : i <= 6 ? 1 + (r() < 0.4 ? 1 : 0) : 1 + (r() < 0.7 ? 1 : 0);
+    const clearOf = (x: number, z: number) => pickups.every((q) => q.kind === 'mote' || Math.hypot(q.x - x, q.z - z) > 2.4);
+    // A chest sits on whatever is highest at its spot (a stair tower can overlap the terrace it stands on).
+    const topAt = (x: number, z: number, y: number) => {
+      let best = -Infinity;
+      for (const b of blocks) if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ && b.top > best) best = b.top;
+      return Number.isFinite(best) ? best : y;
+    };
+    const high = features.filter((f) => f.levels > 0).map((f) => f.spot);
+    const mid = [...towers, ...terraces].map((t) => ({ x: (t.minX + t.maxX) / 2 - 0.9, y: t.top, z: (t.minZ + t.maxZ) / 2 }));
+    const low: { x: number; y: number; z: number }[] = [];
+    for (const [za, zb] of strips) {
+      if (zb - za < 1.4) continue;
+      for (const f of floors) for (let k = 0; k < 3; k++) {
+        const x = range(f.minX + 3, f.maxX - 2);
+        const z = range(za + 0.5, zb - 0.5);
+        let best: number | null = null;
+        for (const b of blocks) if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ && (best === null || b.top > best)) best = b.top;
+        if (best !== null && Math.abs(best - S.top) < 0.01) low.push({ x, y: S.top, z });
+      }
+    }
+    const order = [...high, ...mid, ...low];
+    let placed = 0;
+    for (const s of order) {
+      if (placed >= n) break;
+      if (!clearOf(s.x, s.z)) continue;
+      const large = i >= 5 && r() < 0.25;
+      const kind: LootChestKind = large ? 'large' : 'small';
+      pickups.push({ id: `${i}:loot:${placed}`, kind: 'loot', loot: kind, x: s.x, y: topAt(s.x, s.z, s.y), z: s.z, baseXp: LOOT_CHEST_COST[kind] });
+      placed++;
+    }
+    if (i >= 2 && r() < 0.2) {
+      const bowl = features.find((f) => f.kind === 'bowl');
+      const spots = bowl ? [bowl.spot, ...high, ...mid] : [...high, ...mid];
+      const s = spots.find((q) => clearOf(q.x, q.z));
+      if (s) pickups.push({ id: `${i}:loot:free`, kind: 'loot', loot: 'free', x: s.x, y: topAt(s.x, s.z, s.y), z: s.z, baseXp: 0 });
+    }
   }
 
   /** Decoration spots use their own RNG stream, so density / art changes never move gameplay objects. */
@@ -424,7 +706,7 @@ export class IslandChain {
       return best;
     };
     const area = S.w * S.d;
-    const pick = (n: number, opts: { avoidCorridor: boolean; margin: number; s: [number, number]; clear: number }): DecorSpot[] => {
+    const pick = (n: number, opts: { avoidCorridor: boolean; margin: number; s: [number, number]; clear: number; maxRise?: number }): DecorSpot[] => {
       const out: DecorSpot[] = [];
       for (let k = 0, tries = 0; k < n && tries < n * 6; tries++) {
         const b = blocks[Math.floor(r() * blocks.length)];
@@ -434,9 +716,12 @@ export class IslandChain {
         const z = range(b.minZ + m, b.maxZ - m);
         const y = topAt(x, z);
         if (y === null || y !== b.top) continue; // covered by a higher block
+        if (opts.maxRise !== undefined && b.top > S.top + opts.maxRise + 1e-6) continue; // no tall trees on high tiers (camera)
         if (opts.avoidCorridor && b.top === S.top && !(branch && b === branch.block) && z > corridor.minZ && z < corridor.maxZ) continue;
         if (S.shape === 'home' && Math.hypot(x - center.x, z - center.z) < 3.2) continue; // keep the shrine clear
         if (opts.clear > 0 && pickups.some((q) => q.kind !== 'mote' && Math.hypot(q.x - x, q.z - z) < opts.clear)) continue; // keep chests / crates readable
+        // v0.3.0 chests open their lids up and back (legendary ~1.5 m): keep the -Z side of every chest clear of props.
+        if (pickups.some((q) => (q.kind === 'loot' || q.kind === 'chest') && Math.abs(q.x - x) < 0.9 + opts.margin && z < q.z + 0.1 && z > q.z - 1.9 - opts.margin)) continue;
         out.push({ x, y, z, s: range(opts.s[0], opts.s[1]), r: range(0, Math.PI * 2) });
         k++;
       }
@@ -451,7 +736,7 @@ export class IslandChain {
       palette,
       grass: pick(Math.round(area / 2.4), { avoidCorridor: true, margin: 0.3, s: [1.0, 1.8], clear: 0.7 }),
       bushes: pick(Math.round(area / 45), { avoidCorridor: true, margin: 0.7, s: [0.7, 1.2], clear: 1.8 }),
-      trees: pick(Math.round(area / 75), { avoidCorridor: true, margin: 1.0, s: [0.8, 1.3], clear: 2.6 }),
+      trees: pick(Math.round(area / 75), { avoidCorridor: true, margin: 1.0, s: [0.8, 1.3], clear: 2.6, maxRise: LEVEL }),
       rocks: pick(Math.round(area / 70), { avoidCorridor: true, margin: 0.6, s: [0.5, 1.1], clear: 1.4 }),
       floaters,
       flock: S.shape !== 'boss' && r() < 0.7 ? { x: center.x + range(-4, 4), y: S.top + range(5, 7.5), z: center.z + range(-3, 3), n: 4 + Math.floor(r() * 3) } : null,
@@ -505,4 +790,81 @@ export function routeReachable(isl: IslandDef, exitX: number, exitZ: number): bo
     }
   }
   return false;
+}
+
+export interface ReachReport {
+  ok: boolean;
+  cells: number;
+  forward: number;
+  back: number;
+  /** Cell centres that cannot be reached from the entry or cannot get back to the exit. */
+  stranded: { x: number; z: number; y: number }[];
+}
+
+/**
+ * Full reachability of an island under base movement rules: walking never climbs, a dash (or a jump: apex ~2.09 m)
+ * climbs exactly one LEVEL step, drops are free, and gaps up to 7 m are crossed by a dash. Every walkable cell of the
+ * footprint must be reachable from the entry AND able to get back to the exit (branch islands sit outside the footprint
+ * and are deliberately harder).
+ */
+export function islandReachability(blocks: readonly Block[], fp: Rect, entry: { x: number; z: number }, exit: { x: number; z: number }): ReachReport {
+  const STEP = 0.5;
+  const nx = Math.ceil((fp.maxX - fp.minX) / STEP) + 1;
+  const nz = Math.ceil((fp.maxZ - fp.minZ) / STEP) + 1;
+  const H = new Float64Array(nx * nz).fill(NaN);
+  for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
+    const x = fp.minX + ix * STEP;
+    const z = fp.minZ + iz * STEP;
+    let best = NaN;
+    for (const b of blocks) if (inRect(b, x, z) && (Number.isNaN(best) || b.top > best)) best = b.top;
+    H[iz * nx + ix] = best;
+  }
+  const cell = (x: number, z: number) => [Math.max(0, Math.min(nx - 1, Math.round((x - fp.minX) / STEP))), Math.max(0, Math.min(nz - 1, Math.round((z - fp.minZ) / STEP)))];
+  const maxGap = Math.floor(7.0 / STEP);
+  // Edges: a -> b when b is a 4-neighbour (or the first solid cell across a gap) and h(b) <= h(a) + LEVEL.
+  const bfs = (sx: number, sz: number, reverse: boolean): Uint8Array => {
+    const seen = new Uint8Array(nx * nz);
+    if (Number.isNaN(H[sz * nx + sx])) return seen;
+    const q: number[] = [sz * nx + sx];
+    seen[q[0]] = 1;
+    for (let qi = 0; qi < q.length; qi++) {
+      const c = q[qi];
+      const cx = c % nx;
+      const cz = (c / nx) | 0;
+      const ch = H[c];
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        for (let k = 1; k <= maxGap; k++) {
+          const tx = cx + dx * k;
+          const tz = cz + dz * k;
+          if (tx < 0 || tz < 0 || tx >= nx || tz >= nz) break;
+          const t = tz * nx + tx;
+          const th = H[t];
+          if (Number.isNaN(th)) continue;
+          const okEdge = reverse ? ch <= th + LEVEL + 1e-6 : th <= ch + LEVEL + 1e-6;
+          if (okEdge && !seen[t]) {
+            seen[t] = 1;
+            q.push(t);
+          }
+          break;
+        }
+      }
+    }
+    return seen;
+  };
+  const [ex, ez] = cell(entry.x, entry.z);
+  const [gx, gz] = cell(exit.x, exit.z);
+  const fwd = bfs(ex, ez, false);
+  const back = bfs(gx, gz, true);
+  let cells = 0;
+  let nf = 0;
+  let nb = 0;
+  const stranded: { x: number; z: number; y: number }[] = [];
+  for (let c = 0; c < nx * nz; c++) {
+    if (Number.isNaN(H[c])) continue;
+    cells++;
+    if (fwd[c]) nf++;
+    if (back[c]) nb++;
+    if (!fwd[c] || !back[c]) if (stranded.length < 20) stranded.push({ x: fp.minX + (c % nx) * STEP, z: fp.minZ + ((c / nx) | 0) * STEP, y: H[c] });
+  }
+  return { ok: cells > 0 && nf === cells && nb === cells, cells, forward: nf, back: nb, stranded };
 }

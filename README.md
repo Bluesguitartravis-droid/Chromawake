@@ -206,6 +206,52 @@ the same ogg fetch/decode path as the loops (`ISLAND_OGG_ONESHOT_KEYS` in `src/a
 Save v1 gains `masterpieceCount` and `paintedHomes` (older saves load with 0 / []). A kill below AWAKENED is unchanged.
 Debug: `forceBossKill({ awakened: true | false })`, `getIslandState()` now returns `masterpieceCount`, `paintedHomes`, `lastBossKill`.
 
+### v0.3.0: carried-XP vibrance, relics, elevation, jumpable shockwaves, new HUD, in-game updater
+
+* **Vibrance** now comes from the XP you are carrying (tiers at 0 / 15 / 40 / 90 / 160 carried XP, scaled +20 % per home
+  tier) plus a combo bonus (+1 tier at 8, +2 at 20). The combo holds 4 s after the last hit, then drains 3 / s; a hit
+  taken keeps 60 % of it and never touches carried vibrance. Banking or dying resets the carried part. The arena and the
+  test room keep the old combo-only model.
+* **Shrine**: 10 upgrades on two pages (LB / RB): DASH & BODY (charge, cooldown, distance, max HP, WIDE PALETTE magnet)
+  and COMBAT & FORTUNE (BOLD STROKES damage, QUICK BRUSH attack speed, KEEN EYE crit chance, DEEP PIGMENT crit damage,
+  FORTUNE'S HUE luck).
+* **Crits**: base 5 % for x1.75, gold "N!" number, pitched-up hit cue.
+* **Chests and relics** (Risk of Rain style stacking, `src/systems/Loot.ts`): small (10 x island XP scale) and large (22 x)
+  chests cost carried XP and are often up on ledges; an occasional free sketch box; crates may drop a timed buff.
+  11 relics in white / green / red (79 / 20 / 1 % from small chests, shifted by luck), 2 buffs (FRENZY VARNISH x2 attack
+  speed 20 s, GILT RUSH +50 % XP 30 s). Relics survive banking and are lost on death.
+* **Chest art (Tim)**: `assets/models/loot/chests/` (free sketch box + white / green / red rarity chests; body, lid with the
+  origin at the hinge, unlit glow). A chest's rarity is pre-rolled when it enters the play window (deterministic per seed,
+  chest and luck) and the model shows it; opening draws from that rarity's pool. 12 registry slots (`chest_body_*`,
+  `chest_lid_*`, `chest_glow_*`), per-variant hinges, scale 1, white instance colour, ~3 draws per variant on screen.
+  Props are kept off each chest's -Z side, where the lid swings open.
+* **Elevation**: cliff terraces, plateaus, pillar chains and sunken bowls (RNG stream 3). Every island is checked
+  for full reachability (walk can't climb, a dash or jump climbs one 1.2 step) and features that fail are rolled back.
+* **Shockwaves**: the dock capstan slam and the boss slam are expanding ground rings; jump over them ("OVER!", +2 combo).
+* **HUD**: hearts + dash readout, island, merged vibrance / carried XP meter with combo timer and NEXT threshold, relic
+  chips with stack counts and buff timers, boss bar, recall bar; safe-area aware; panels step aside under full-screen menus.
+* **Pause**: RESUME / CHECK FOR UPDATES / QUIT TO TITLE in every mode (B or Start resumes without dashing).
+* **Updater**: checks `api.github.com/repos/Bluesguitartravis-droid/Chromawake/releases/latest` (title launch, cached 6 h,
+  and from the pause menu). A release whose body has `versionCode: N` above the installed build offers UPDATE / LATER;
+  the APK downloads through the Android bridge and installs through a content URI. See `tools/release.md`.
+* **Difficulty** (`src/systems/Threat.ts`). Arena wave w: HP x(1 + 0.16(w-1) + 0.006(w-1)^2) (was 1 + 0.14(w-1)),
+  2 hearts per hit from wave 10 and 3 from wave 20, speed +2 % and attack recovery +4 % per wave after wave 4 (caps x1.4 /
+  x1.7), up to 10 alive (was 6), shorter spawn gaps, and the colour shield needs +1 hit per 5 waves after wave 4.
+  Combo-tier threat (BLEACHED..AWAKENED): speed up to x1.1, attack rate x1.15, +25 % bodies per wave. ISLANDS 1-4 keep
+  the v0.2.x numbers; later islands get a gentle quadratic HP term, +1 damage every 8 islands, up to 8 foes and up to x1.35
+  speed / x1.5 attack rate. `debug.threatCurves()` prints both tables; `debug.simBot(profile, maxWave, sec, legacy)` runs a
+  scripted bot through an arena run.
+* **GILDED elites and wandering colossi**: elites (x2.6 HP, +15 % speed, bigger, gold ring; +1 damage from arena wave 10 /
+  island 8) roll at 5 / 10 / 17 / 26 / 35 % by tier, with a guaranteed one on arena waves 5, 8, 12, 16 ... A random Harbor
+  Colossus rolls at 0 / 0.5 / 1.5 / 3 / 5 % per wave or island by tier: never before arena wave 6 / island 4, at least 4
+  waves or islands from any boss, never on a milestone island, and it never founds a NEW HOME. Telegraph: "A COLOSSUS
+  STIRS" banner + low telegraph hit under boss_arrive. Drops: every boss gives an item at 70 % uncommon / 30 % legendary;
+  elites drop one 18 % of the time (35 / 55 / 10). Arena runs now keep drops for the run (no shrine upgrades or base crit there).
+* **Item icons (Tim)**: `assets/ui/icons/<family>_<rarity>.png` (12, rims baked in). The HUD row uses them for GLINT LENS,
+  LINSEED OIL, SABLE BRUSH and WAYWARD COMET; other relics and buffs use a placeholder plate with a rarity rim. The xN
+  badge is drawn by the HUD inside the icon's empty bottom-right zone; legendaries get a soft pulse ring.
+* **Trees between the camera and the hero** are drawn with a 1-in-4 screen-door pattern so the hero always reads.
+
 ### Asset registry (drop-in art and audio)
 `assets/registry.json` is read at boot (`src/assets/registry.ts`). Missing file, `null`, or a load failure = built-in placeholder.
 ```json
@@ -281,7 +327,14 @@ easing, background / fog / void colours, hero red constant, decay on break / tim
 HUD meter, ambience swell, amber stays distinct, arena), then v0.2.8 foliage growth (scale / density / blossoms per tier, ripple, wilt, DECOR
 LOW / OFF, home pinned, +1 draw, hero / enemy clearance, no blocking) and the AWAKENED boss bonus (2x banked XP, MASTERPIECE banner, bloom burst, cues,
 normal kill unchanged, painted home persists across reload).
-`--room-only` / `--islands-only` / `--life-only` run just those sections.
+Then the v0.3.0 checks (pause -> QUIT TO TITLE by pad in arena / islands / test room, B resumes without a dash, carried-XP
+vibrance tiers + combo bonus + 4 s hold / drain + hit keeps 60 % + bank reset, 10 upgrades over two LB / RB pages, chest cost /
+NEED XP / free box, rarity odds, Tim's chest variants + pre-rolled rarity, relic stacking + buff expiry, forced crit, forced missile
+(launch, flight, impact, on-kill hook), shockwave grounded vs airborne vs boss, reachability over 12 seeds x 41 islands, HUD overlap
+at 1280x720 and 960x540 and under menus, boss bar, updater with a mocked native bridge: newer / cached / same / offline / 404 / 403,
+difficulty curves + scripted-bot sim (new vs v0.2.x curve), elite / random-boss chance by tier, no early or back-to-back bosses,
+boss / elite drop odds, no NEW HOME from a wandering colossus, item icons + HUD-side badge zone + legendary pulse).
+`--room-only` / `--islands-only` / `--life-only` / `--v030-only` run just those sections.
 `node tools/headless-test.mjs --no-pad` just boots and plays with the keyboard for a screenshot.
 
 ## Provenance
