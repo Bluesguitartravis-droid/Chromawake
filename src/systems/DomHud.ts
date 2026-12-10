@@ -236,6 +236,7 @@ export class DomHud {
       b.type = 'button';
       b.className = 'inv-cell';
       b.dataset.idx = String(i);
+      b.id = `inv-${r.id}`;
       b.dataset.item = r.id;
       b.style.setProperty('--rc', r.color);
       b.title = r.name;

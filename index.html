@@ -336,10 +336,11 @@
     /* buff chips: timer sweep (dark wedge over the elapsed part, clockwise from 12) + seconds readout */
     .item-chip .sweep { position: absolute; inset: 7%; border-radius: 50%; pointer-events: none;
       background: conic-gradient(from 0deg, rgba(28, 26, 23, 0) 0deg, rgba(28, 26, 23, 0) var(--p, 360deg), rgba(28, 26, 23, 0.58) var(--p, 360deg), rgba(28, 26, 23, 0.58) 360deg); }
-    .item-chip .bs { position: absolute; left: 50%; bottom: -8%; transform: translateX(-50%); min-width: calc(15 * var(--u)); height: calc(10 * var(--u)); padding: 0 calc(2 * var(--u)); box-sizing: border-box;
+    .item-chip .bs { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); min-width: calc(15 * var(--u)); height: calc(10 * var(--u)); padding: 0 calc(2 * var(--u)); box-sizing: border-box;
       display: flex; align-items: center; justify-content: center; font-size: calc(8.5 * var(--u)); line-height: 1; color: #FFE08A; background: rgba(28, 26, 23, 0.9); border: calc(0.8 * var(--u)) solid #E09B1D; border-radius: calc(5 * var(--u)); }
-    .item-chip .n, .inv-cell .n { position: absolute; right: 0; bottom: 0; min-width: calc(13 * var(--u)); height: calc(11 * var(--u)); box-sizing: border-box; padding: 0 calc(2 * var(--u)); display: flex; align-items: center; justify-content: center;
-      font-size: calc(9 * var(--u)); line-height: 1; color: #E5E1D8; background: #1C1A17; border: calc(0.8 * var(--u)) solid #E5E1D8; border-radius: calc(5 * var(--u)); }
+    /* stack badge: ink pill inside the icon's reserved bottom-right zone (x >= 86, y >= 100 of 128) */
+    .inv-cell .n { position: absolute; right: 0; bottom: 0; min-width: calc(15 * var(--u)); max-width: calc(19 * var(--u)); height: calc(10 * var(--u)); box-sizing: border-box; padding: 0 calc(1.5 * var(--u)); display: flex; align-items: center; justify-content: center;
+      font-size: calc(8.5 * var(--u)); line-height: 1; color: #E5E1D8; background: #1C1A17; border: calc(0.8 * var(--u)) solid #E5E1D8; border-radius: calc(5 * var(--u)); }
     /* vibrance / combo meter (top right) */
     .hud-combo { min-width: calc(176 * var(--u)); width: max-content; display: flex; flex-direction: column; gap: calc(3 * var(--u)); }
     .combo-header { display: flex; align-items: baseline; justify-content: space-between; gap: calc(6 * var(--u)); line-height: 1.1; }
@@ -402,10 +403,10 @@
     .pbuff .bar { flex: 0 0 calc(50 * var(--u)); height: calc(4 * var(--u)); background: #4A463F; border-radius: calc(2 * var(--u)); overflow: hidden; }
     .pbuff .bar i { display: block; height: 100%; background: #FFD36B; }
     .pnone { font-size: calc(11 * var(--u)); color: #8a8580; font-style: italic; }
-    .inv-grid { display: grid; grid-template-columns: repeat(auto-fill, calc(46 * var(--u))); gap: calc(6 * var(--u)); min-height: calc(46 * var(--u)); }
-    .inv-cell { position: relative; pointer-events: auto; width: calc(46 * var(--u)); height: calc(46 * var(--u)); padding: 0; background: rgba(255, 255, 255, 0.04); border: calc(1.5 * var(--u)) solid transparent; border-bottom: calc(3 * var(--u)) solid var(--rc, #f4f1ea); border-radius: calc(6 * var(--u)); cursor: pointer; }
+    .inv-grid { display: grid; grid-template-columns: repeat(auto-fill, calc(52 * var(--u))); gap: calc(6 * var(--u)); min-height: calc(52 * var(--u)); }
+    .inv-cell { position: relative; pointer-events: auto; width: calc(52 * var(--u)); height: calc(52 * var(--u)); padding: 0; background: rgba(255, 255, 255, 0.04); border: calc(1.5 * var(--u)) solid transparent; border-bottom: calc(3 * var(--u)) solid var(--rc, #f4f1ea); border-radius: calc(6 * var(--u)); cursor: pointer; }
     .inv-cell img { width: 100%; height: 100%; display: block; }
-    .inv-cell.sel { background: rgba(244, 162, 97, 0.16); }
+    .inv-cell.sel { background: rgba(244, 162, 97, 0.22); box-shadow: inset 0 0 0 calc(1.5 * var(--u)) rgba(244, 162, 97, 0.75); }
     .inv-cell:focus { outline: calc(2.5 * var(--u)) solid #F4A261; outline-offset: calc(1 * var(--u)); }
     .inv-detail { margin-top: calc(8 * var(--u)); padding: calc(6 * var(--u)) calc(8 * var(--u)); background: rgba(255, 255, 255, 0.05); border-radius: calc(6 * var(--u)); min-height: calc(52 * var(--u)); }
     .inv-name { font-size: calc(15 * var(--u)); font-weight: 700; letter-spacing: 0.05em; }

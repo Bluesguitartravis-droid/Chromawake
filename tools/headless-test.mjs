@@ -396,7 +396,7 @@ if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY) {
   await press(9, 200); await sleep(800);
   const leaveVisible = await page.evaluate(() => getComputedStyle(document.getElementById('btn-leave-room')).display !== 'none');
   let focusLeave = '';
-  for (let i = 0; i < 3 && focusLeave !== 'btn-leave-room'; i++) { await press(13, 200); await sleep(300); focusLeave = await page.evaluate(() => document.activeElement?.id); }
+  for (let i = 0; i < 6 && focusLeave !== 'btn-leave-room'; i++) { await press(13, 200); await sleep(300); focusLeave = await page.evaluate(() => document.activeElement?.id); }
   await press(0, 300); await sleep(1200);
   const afterLeave = await page.evaluate(() => ({ s: window.game.state.screen, m: window.game.debug.room().mode }));
   check('room: pause menu LEAVE TEST ROOM returns to title (arena restored)', leaveVisible && focusLeave === 'btn-leave-room' && afterLeave.s === 'title' && afterLeave.m === 'arena', JSON.stringify({ leaveVisible, focusLeave, afterLeave }));
@@ -1189,7 +1189,7 @@ if (!SKIP_PAD) {
 
   // Pause -> QUIT TO TITLE in every mode, pad only (Start pauses, D-pad to the button, A confirms).
   const quitIn = async (mode) => {
-    await D((mode) => { const g = window.game; const d = g.debug; d.toTitle(); if (mode === 'arena') g.startGame(); else if (mode === 'islands') { d.loadIslands(); d.islandSpawns(true); d.teleportIsland(2); } else d.loadTestRoom(); g.sim(1.5); if (document.getElementById('upgrade-overlay').classList.contains('show')) document.getElementById('btn-upg-close').click(); g.sim(0.2); }, mode);
+    await D((mode) => { const g = window.game; const d = g.debug; d.toTitle(); if (mode === 'arena') g.startGame(); else if (mode === 'islands') { d.loadIslands(); d.clearLoot(); d.islandSpawns(true); d.teleportIsland(2); } else d.loadTestRoom(); g.sim(1.5); if (document.getElementById('upgrade-overlay').classList.contains('show')) document.getElementById('btn-upg-close').click(); g.sim(0.2); }, mode);
     await sleep(400);
     const before = await Q();
     const amb0 = await D(() => window.game.debug.islandAudio());
@@ -1274,10 +1274,10 @@ if (!SKIP_PAD) {
   const chest = await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(false); d.teleportIsland(4); g.sim(0.5); d.setCarried(0);
     const c = d.spawnChest('small', 1.6, 0); g.sim(0.2); const poor = d.openNearestChest(); const st0 = d.getIslandState();
     d.setCarried(100); const ok = d.openNearestChest(); g.sim(0.4); const st1 = d.getIslandState(); const L = d.lootState();
-    return { c, poor, carried0: st0.carried, ok, carried1: st1.carried, items: L.items, last: L.lastLoot, banner: document.getElementById('wave-banner').classList.contains('show') ? document.getElementById('wave-banner-num').textContent : null, odds: L.odds, catalog: L.catalog.length, cat: L.catalog }; });
+    return { c, poor, carried0: st0.carried, ok, carried1: st1.carried, items: L.items, last: L.lastLoot, banner: document.getElementById('hud-toast').classList.contains('show') ? document.getElementById('toast-title').textContent : null, odds: L.odds, catalog: L.catalog.length, cat: L.catalog }; });
   await sleep(250); await page.screenshot({ path: `${OUT}/v030_chest_open_banner.png` });
   const nItems = Object.values(chest.items).reduce((a, b) => a + b, 0);
-  check('chests: a small chest on island 4 costs 16 carried XP; with 0 XP it stays shut (NEED XP); with XP it opens, deducts the cost and grants one relic with a banner',
+  check('chests: a small chest on island 4 costs 16 carried XP; with 0 XP it stays shut (NEED XP); with XP it opens, deducts the cost and grants one relic with a pickup toast',
     chest.c && chest.c.cost === 16 && !chest.poor && chest.carried0 === 0 && chest.ok && chest.carried1 === 84 && nItems === 1 && chest.last && chest.banner && chest.catalog >= 10,
     JSON.stringify(chest));
   const free = await D(() => { const g = window.game; const d = g.debug; d.setCarried(5); const c = d.spawnChest('free', 0.9, 0.9); const n0 = Object.values(d.lootState().items).reduce((a, b) => a + b, 0); g.sim(1.2); const L = d.lootState(); return { cost: c && c.cost, carried: d.getIslandState().carried, n: Object.values(L.items).reduce((a, b) => a + b, 0) - n0 }; });
@@ -1305,8 +1305,8 @@ if (!SKIP_PAD) {
     ['free', 'common', 'uncommon', 'legendary'].every((v) => chestArt.sources[`chest_body_${v}`] === 'registry' && chestArt.sources[`chest_lid_${v}`] === 'registry' && chestArt.sources[`chest_glow_${v}`] === 'registry') && chestArt.c.map((c) => c && c.variant).join(',') === 'free,common,uncommon,legendary' && chestArt.loot.free >= 1 && chestArt.loot.legendary >= 1 && chestArt.draws[1] - chestArt.draws[0] <= 12 && opened[0] && opened[0].rarity === 'legendary' && opened[1] && opened[1].rarity === 'uncommon',
     JSON.stringify({ chestArt, opened }));
   // Items stack; buffs time out; FRENZY doubles attack speed.
-  const stack = await D(() => { const g = window.game; const d = g.debug; d.giveItem('glint_lens', 2); d.giveItem('frenzy_varnish'); g.sim(0.1); const a = d.lootState(); g.sim(21); const b = d.lootState(); return { crit: a.stats.critChance, as: a.attackSpeed, buffs: a.buffs.length, as2: b.attackSpeed, buffs2: b.buffs.length, chips: document.querySelectorAll('#hud-items > *').length }; });
-  check('loot: GLINT LENS stacks (+10 % crit each), FRENZY VARNISH doubles attack speed for 20 s then expires; the HUD item row shows chips', stack.as >= 2 && stack.as2 < 1.5 && stack.buffs >= 1 && stack.buffs2 === 0 && stack.crit >= 0.05 + 0.2 - 1e-6 && stack.chips >= 1, JSON.stringify(stack));
+  const stack = await D(() => { const g = window.game; const d = g.debug; d.giveItem('glint_lens', 2); d.giveItem('frenzy_varnish'); g.sim(0.1); const a = d.lootState(); const chips = document.querySelectorAll('#hud-items > *').length; g.sim(21); const b = d.lootState(); return { crit: a.stats.critChance, as: a.attackSpeed, buffs: a.buffs.length, as2: b.attackSpeed, buffs2: b.buffs.length, chips, chips2: document.querySelectorAll('#hud-items > *').length }; });
+  check('loot: GLINT LENS stacks (+10 % crit each), FRENZY VARNISH doubles attack speed for 20 s then expires; the HUD shows a chip only for the timed buff (and drops it on expiry)', stack.as >= 2 && stack.as2 < 1.5 && stack.buffs >= 1 && stack.buffs2 === 0 && stack.crit >= 0.05 + 0.2 - 1e-6 && stack.chips === 1 && stack.chips2 === 0, JSON.stringify(stack));
 
   // Crit: always-crit hits deal 1.75x (plus SABLE etc.) with a distinct gold number and a pitched-up hit cue.
   const crit = await D(() => { const g = window.game; const d = g.debug; d.clearLoot(); g.sim(0.1); d.islandSpawns(true); d.teleportIsland(5); g.sim(0.6); d.setHp(9);
@@ -1348,35 +1348,140 @@ if (!SKIP_PAD) {
     await page.screenshot({ path: `${OUT}/v030_elevation_island9.png` }); await D(() => { window.game.debug.freeze(false); window.game.debug.setCamDist(null); });
   }
 
-  // HUD: all panels inside the safe viewport, no overlaps, and menus never overlap HUD panels.
-  const hudCheck = async (label) => D(() => {
-    const ids = ['hud-vitals', 'islands-panel', 'hud-vibrance', 'btn-mute', 'btn-pause', 'hud-items', 'isl-boss', 'isl-prompt', 'isl-recall'];
-    const vis = (el) => { const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05 && r.width > 2 && r.height > 2; };
-    const rects = ids.map((id) => [id, document.getElementById(id)]).filter(([, el]) => el && vis(el)).map(([id, el]) => { const r = el.getBoundingClientRect(); return { id, x: r.left, y: r.top, w: r.width, h: r.height }; });
+  // ---- v0.3.2 HUD: compact, scales with the short side, nothing overlaps or clips, small coverage; pause inventory ----
+  const hudMeasure = () => D(() => {
+    const W = innerWidth, H = innerHeight;
+    const vis = (el) => { for (let e = el; e && e !== document.body; e = e.parentElement) { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.05) return false; } const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+    const rectOf = (id, el) => { const r = el.getBoundingClientRect(); return { id, x: r.left, y: r.top, w: r.width, h: r.height }; };
+    const els = ['hud-vitals', 'hud-items', 'hud-vibrance', 'btn-pause', 'hud-toast', 'isl-boss', 'isl-prompt', 'isl-recall', 'wave-banner'].map((id) => [id, document.getElementById(id)]).filter(([, el]) => el && vis(el));
+    const rects = els.map(([id, el]) => rectOf(id, el));
     const ov = (a, b) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
-    const bad = []; for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) { if ((rects[i].id === 'btn-mute' && rects[j].id === 'btn-pause') || (rects[i].id === 'hud-vibrance' && rects[j].id.startsWith('btn-'))) { if (ov(rects[i], rects[j])) bad.push([rects[i].id, rects[j].id]); continue; } if (ov(rects[i], rects[j])) bad.push([rects[i].id, rects[j].id]); }
-    const W = innerWidth, H = innerHeight; const out = rects.filter((r) => r.x < 0 || r.y < 0 || r.x + r.w > W || r.y + r.h > H).map((r) => r.id);
-    const menus = ['.upg-card', '#pause-overlay .modal-card', '#update-overlay .modal-card'].map((s) => document.querySelector(s)).filter((el) => el && vis(el) && el.closest('.overlay-backdrop').classList.contains('show'));
-    const menuOv = []; for (const m of menus) { const r = m.getBoundingClientRect(); const mr = { x: r.left, y: r.top, w: r.width, h: r.height }; for (const h of rects) if (ov(mr, h)) menuOv.push(h.id); }
-    return { n: rects.length, ids: rects.map((r) => r.id), bad, out, menus: menus.length, menuOv };
+    const bad = []; for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) if (ov(rects[i], rects[j])) bad.push([rects[i].id, rects[j].id]);
+    const out = rects.filter((r) => r.x < -0.5 || r.y < -0.5 || r.x + r.w > W + 0.5 || r.y + r.h > H + 0.5).map((r) => r.id);
+    const clip = [];
+    for (const [id, el] of els) { const g = el.getBoundingClientRect();
+      for (const c of el.querySelectorAll('*')) { if (!vis(c)) continue; const r = c.getBoundingClientRect();
+        if (r.left < g.left - 1.5 || r.top < g.top - 1.5 || r.right > g.right + 1.5 || r.bottom > g.bottom + 1.5) clip.push(`${id}:${c.id || c.className}`);
+        if (c.scrollWidth > c.clientWidth + 1 && getComputedStyle(c).overflow !== 'visible') clip.push(`${id}:trunc:${c.id || c.className}`); } }
+    const paint = []; for (const [id, el] of els) { if (id === 'hud-items') for (const c of el.children) paint.push(rectOf(id, c)); else paint.push(rectOf(id, el)); }
+    const grid = new Uint8Array(W * H); for (const r of paint) { const x0 = Math.max(0, Math.floor(r.x)), x1 = Math.min(W, Math.ceil(r.x + r.w)), y0 = Math.max(0, Math.floor(r.y)), y1 = Math.min(H, Math.ceil(r.y + r.h)); for (let y = y0; y < y1; y++) grid.fill(1, y * W + x0, y * W + x1); }
+    let cov = 0; for (let i = 0; i < grid.length; i++) cov += grid[i];
+    const maxBottom = Math.max(0, ...rects.filter((r) => r.id !== 'isl-boss' && r.id !== 'isl-prompt' && r.id !== 'isl-recall' && r.id !== 'wave-banner').map((r) => r.y + r.h));
+    const buffChips = [...document.querySelectorAll('#hud-items .item-chip')]; const chipW = buffChips.length ? buffChips[0].getBoundingClientRect().width : 0;
+    return { W, H, ids: rects.map((r) => r.id), bad, out, clip, cov: +((cov / (W * H)) * 100).toFixed(2), topBand: +((maxBottom / H) * 100).toFixed(1), chips: buffChips.length, chipsBuff: buffChips.every((c) => c.classList.contains('buff')), chipPct: +((chipW / Math.min(W, H)) * 100).toFixed(1),
+      vibText: document.getElementById('hud-vibrance').innerText.replace(/\s+/g, ' '), btnPause: vis(document.getElementById('btn-pause')), btnMuteInHud: !!document.querySelector('#hud-top #btn-mute'), muteInPause: !!document.querySelector('#pause-overlay #btn-mute') };
   });
-  await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(true); d.teleportIsland(4); g.sim(0.6); d.setHp(9); d.giveItem('sable_brush'); d.giveItem('wayward_comet', 2); d.giveItem('gilt_rush'); d.setTier(2); d.setCombo(10); g.sim(0.5); });
-  await sleep(1200); await page.screenshot({ path: `${OUT}/hud_after.png` });
-  const h1 = await hudCheck();
-  check('HUD v0.3.0: vitals / island / vibrance+XP / items / buttons all on screen with no overlaps (1280x720)', h1.n >= 5 && h1.bad.length === 0 && h1.out.length === 0 && h1.ids.includes('hud-items') && h1.ids.includes('hud-vibrance'), JSON.stringify(h1));
-  await page.setViewport({ width: 960, height: 540 }); await sleep(800);
-  const h2 = await hudCheck();
-  await page.screenshot({ path: `${OUT}/hud_after_960.png` });
-  check('HUD v0.3.0: still no overlaps / nothing off-screen at 960x540', h2.bad.length === 0 && h2.out.length === 0, JSON.stringify(h2));
+  const hudScenario = () => D(() => { const g = window.game; const d = g.debug; if (!document.body.classList.contains('islands-mode')) d.loadIslands(); d.clearLoot(); d.islandSpawns(true); d.teleportIsland(4); g.sim(0.6); d.setHp(9);
+    for (const [id, n] of [['glint_lens', 3], ['linseed_oil', 2], ['ochre_tonic', 2], ['sable_brush', 2], ['wayward_comet', 1], ['prism_shard', 1], ['wake_of_colour', 2], ['undying_hue', 1], ['frenzy_varnish', 1]]) d.giveItem(id, n);
+    d.setBanked(23637); d.setCarried(3596); d.setCombo(296); g.sim(0.4); });
+  await hudScenario();
+  const hudRes = {};
+  for (const [w, h] of [[1280, 720], [720, 720], [480, 480]]) {
+    await page.setViewport({ width: w, height: h }); await sleep(700);
+    await D(() => { window.game.debug.giveItem('gilt_rush'); }); await sleep(450); // fresh pickup toast on screen while measuring
+    hudRes[`${w}x${h}`] = await hudMeasure();
+    await page.screenshot({ path: `${OUT}/hud_after${w === 1280 ? '' : '_' + w}.png` });
+    const m = hudRes[`${w}x${h}`];
+    check(`HUD v0.3.2 ${w}x${h}: vitals, vibrance meter, buff chips and the pickup toast are all on screen with no overlap and no clipped / truncated text`,
+      ['hud-vitals', 'hud-vibrance', 'hud-items', 'hud-toast'].every((id) => m.ids.includes(id)) && m.bad.length === 0 && m.out.length === 0 && m.clip.length === 0, JSON.stringify(m));
+    check(`HUD v0.3.2 ${w}x${h}: the HUD covers under 15% of the screen (${m.cov}%) and stays in the top band (${m.topBand}% of the height)`, m.cov < 15 && m.topBand <= 22, `cov=${m.cov} top=${m.topBand}`);
+  }
+  {
+    const m = hudRes['720x720'];
+    check('HUD v0.3.2: no always-on relic column; only the 2 active timed buffs show as small round chips; SFX is not on the HUD (it lives in the pause menu) and the pause button is hidden while a gamepad is connected',
+      m.chips === 2 && m.chipsBuff && m.chipPct < 6 && !m.btnMuteInHud && m.muteInPause && !m.btnPause, JSON.stringify({ chips: m.chips, buff: m.chipsBuff, chipPct: m.chipPct, mute: [m.btnMuteInHud, m.muteInPause], pause: m.btnPause }));
+    check('HUD v0.3.2: BANKED / MAX TIER / NEXT are off the main HUD; the vibrance meter shows only the tier colour name, combo and carried XP + island label',
+      !/BANK|MAX|NEXT|CARRIED/.test(m.vibText) && /AWAKENED/.test(m.vibText) && /296/.test(m.vibText) && /3596/.test(m.vibText) && /ISLAND 4/.test(m.vibText), m.vibText);
+    // touch-only pause button: shown only when no gamepad is connected
+    await D(() => { window.__gp0 = navigator.getGamepads; navigator.getGamepads = () => [null, null, null, null]; }); await sleep(500);
+    const noPad = await D(() => { const b = document.getElementById('btn-pause'); const r = b.getBoundingClientRect(); return { shown: getComputedStyle(b).display !== 'none' && r.width > 4, w: r.width, h: r.height, right: r.right, W: innerWidth }; });
+    await D(() => { navigator.getGamepads = window.__gp0; }); await sleep(400);
+    const withPad = await D(() => getComputedStyle(document.getElementById('btn-pause')).display);
+    check('HUD v0.3.2: the small pause button shows only without a gamepad (touch) and stays inside the screen', noPad.shown && noPad.w < 32 && noPad.right <= noPad.W && withPad === 'none', JSON.stringify({ noPad, withPad }));
+  }
   await page.setViewport({ width: 1280, height: 720 }); await sleep(600);
-  await press(9); await sleep(500); const hp = await hudCheck(); await press(9); await sleep(300);
-  await D(() => { const g = window.game; const d = g.debug; d.giveXp(50); const c = d.islandInfo(0).center; d.teleportPlayer(c.x, c.z); g.sim(0.3); }); await sleep(700);
-  const hs = await hudCheck(); await press(1); await sleep(400);
-  check('HUD v0.3.0: the pause card and the shrine menu never overlap a HUD panel', hp.menus === 1 && hp.menuOv.length === 0 && hs.menus === 1 && hs.menuOv.length === 0, JSON.stringify({ pause: hp, shrine: hs }));
-  await D(() => { const g = window.game; const d = g.debug; d.teleportIsland(10); g.sim(1.2); d.setHp(9); }); await sleep(1200);
+  { // arena HUD at 720x720: wave + score are folded into the same slim panel
+    await D(() => { const d = window.game.debug; d.toTitle(); window.game.startGame(); d.holdWave?.(true); window.game.sim(1.2); });
+    await page.setViewport({ width: 720, height: 720 }); await sleep(800);
+    const ma = await hudMeasure(); await page.screenshot({ path: `${OUT}/hud_after_arena_720.png` });
+    check('HUD v0.3.2 arena 720x720: slim panel shows tier, combo, wave and score; no overlap / clipping; under 15% coverage',
+      ma.bad.length === 0 && ma.out.length === 0 && ma.clip.length === 0 && ma.cov < 15 && /WAVE 1/.test(ma.vibText) && ma.ids.includes('hud-vitals'), JSON.stringify(ma));
+    await page.setViewport({ width: 1280, height: 720 }); await sleep(500);
+    await D(() => { window.game.debug.toTitle(); }); await sleep(300);
+    await hudScenario();
+  }
+
+  // ---- v0.3.2 pause inventory ----
+  await pressUntil(9, () => window.game.debug.quitState().paused); await sleep(700);
+  const inv = await D(() => { const cells = [...document.querySelectorAll('#inv-grid .inv-cell')].map((c) => { const img = c.querySelector('img'); const ir = img ? img.getBoundingClientRect() : null; const n = c.querySelector('.n'); const nr = n ? n.getBoundingClientRect() : null;
+      return { k: c.dataset.item, icon: !!img, nat: img ? img.naturalWidth : 0, src: img ? img.getAttribute('src') : null, badge: n ? n.textContent : null, bx: nr && ir ? +(((nr.left - ir.left) / ir.width) * 128).toFixed(1) : null, by: nr && ir ? +(((nr.top - ir.top) / ir.height) * 128).toFixed(1) : null, rc: c.style.getPropertyValue('--rc') }; });
+    const L = window.game.debug.lootState();
+    return { shown: document.getElementById('pause-overlay').classList.contains('show'), cells, held: Object.entries(L.items).filter(([, n]) => n > 0).map(([k, n]) => [k, n]),
+      stats: Object.fromEntries([...document.querySelectorAll('#pause-stats .st')].map((s) => [s.dataset.stat, s.querySelector('b').textContent])), where: document.getElementById('pause-where').textContent,
+      buffs: [...document.querySelectorAll('#pause-buffs .pbuff')].map((b) => ({ k: b.dataset.buff, t: b.querySelector('.pt').textContent, icon: !!b.querySelector('img') })),
+      name: document.getElementById('inv-name').textContent, desc: document.getElementById('inv-desc').textContent, hudHidden: getComputedStyle(document.getElementById('hud-top')).visibility === 'hidden' }; });
+  await page.screenshot({ path: `${OUT}/hud_v032_pause_inventory.png` });
+  const heldMap = Object.fromEntries(inv.held);
+  check('pause v0.3.2: Start opens an INVENTORY listing exactly the relics held (icon, stack count, rarity colour), the selected item\'s name + description, active buffs with time left, and the run stats moved off the HUD',
+    inv.shown && inv.cells.length === inv.held.length && inv.cells.length >= 8 && inv.cells.every((c) => c.icon && c.nat === 128 && c.rc) && inv.cells.every((c) => (heldMap[c.k] > 1 ? c.badge === `x${heldMap[c.k]}` : c.badge === null))
+      && inv.name.startsWith('GLINT LENS') && /critical/.test(inv.desc) && inv.buffs.length === 1 && /^\d+s$/.test(inv.buffs[0].t) && inv.buffs[0].icon
+      && inv.stats.carried === '3596' && inv.stats.banked === '23637' && inv.stats.tier === 'MAX' && /296/.test(inv.stats.combo) && /ISLAND 4/.test(inv.where) && inv.hudHidden, JSON.stringify(inv));
+  const zone = inv.cells.filter((c) => c.badge);
+  check('pause v0.3.2: the xN stack badge sits inside the icon\'s reserved bottom-right zone (x >= 86, y >= 100 of 128)', zone.length >= 4 && zone.every((c) => c.bx >= 86 && c.by >= 100), JSON.stringify(zone.map((c) => [c.k, c.bx, c.by])));
+  // Gamepad navigation of the inventory: D-pad / stick moves a focus through the relics, the detail panel follows, then on to the buttons.
+  // (software GL renders only a few frames a second, so each step re-presses until the focus actually moves)
+  const focusKey = () => D(() => { const a = document.activeElement; return a?.dataset?.item ?? a?.id ?? ''; });
+  const detailName = () => D(() => document.getElementById('inv-name').textContent.replace(/\s+×\d+$/, ''));
+  const step = async (i) => { const b0 = await focusKey(); for (let k = 0; k < 4; k++) { await press(i, 450); await sleep(150); const a0 = await focusKey(); if (a0 !== b0) return a0; } return b0; };
+  const nav = [];
+  nav.push([await step(15), await detailName()]);      // right: first relic
+  nav.push([await step(15), await detailName()]);      // right: second relic
+  { const b0 = await focusKey(); await D(() => window.__axes([0.95, 0, 0, 0])); await sleep(700); await D(() => window.__axes([0, 0, 0, 0])); await sleep(300); nav.push([await focusKey(), await detailName()]); void b0; } // left stick right: third relic
+  nav.push([await step(14), await detailName()]);      // left: back to the second
+  const order = inv.cells.map((c) => c.k);
+  let toBtn = nav[3][0]; for (let i = 0; i < 10 && !toBtn.startsWith('btn-'); i++) toBtn = await step(15);   // keep going right: off the grid onto the button column
+  const firstBtn = toBtn; for (let i = 0; i < 6 && toBtn !== 'btn-resume'; i++) toBtn = await step(12);        // up the column to RESUME
+  check('pause v0.3.2: D-pad and left stick walk the relic grid (focus + detail panel follow, left steps back), then on to the button column and up to RESUME',
+    nav[0][0] === order[0] && nav[1][0] === order[1] && nav[2][0] === order[2] && nav[3][0] === order[1] && nav[0][1] !== nav[1][1] && nav[1][1] !== nav[2][1] && nav[3][1] === nav[1][1] && firstBtn.startsWith('btn-') && toBtn === 'btn-resume',
+    JSON.stringify({ nav, order: order.slice(0, 4), firstBtn, toBtn }));
+  { // A on a relic only selects it; A on RESUME resumes
+    await step(15); // somewhere away from RESUME (wraps to a relic or the next control)
+    await step(14);
+    let f = await focusKey(); for (let i = 0; i < 12 && !(f && !f.startsWith('btn-')); i++) f = await step(14);
+    await press(0, 450); await sleep(400);
+    const stay = await D(() => ({ paused: window.game.debug.quitState().paused, shown: document.getElementById('pause-overlay').classList.contains('show') }));
+    let g = await focusKey(); for (let i = 0; i < 12 && g !== 'btn-resume'; i++) g = await step(15); for (let i = 0; i < 6 && g !== 'btn-resume'; i++) g = await step(12);
+    await pressUntil(0, () => !window.game.debug.quitState().paused);
+    const resumed = await D(() => ({ paused: window.game.debug.quitState().paused, shown: document.getElementById('pause-overlay').classList.contains('show') }));
+    check('pause v0.3.2: A on a relic only selects it (pause stays open); A on RESUME resumes', f && !f.startsWith('btn-') && stay.paused && stay.shown && g === 'btn-resume' && !resumed.paused && !resumed.shown, JSON.stringify({ f, stay, g, resumed }));
+  }
+  await pressUntil(9, () => window.game.debug.quitState().paused); await sleep(500);
+  await pressUntil(9, () => !window.game.debug.quitState().paused); await sleep(300);
+  check('pause v0.3.2: Start toggles the pause off again', !(await D(() => window.game.debug.quitState().paused)), '');
+  { // empty inventory (arena) still pauses: no relics message, wave / score stats, QUIT reachable
+    await D(() => { const d = window.game.debug; d.toTitle(); window.game.startGame(); window.game.sim(1.5); });
+    await pressUntil(9, () => window.game.debug.quitState().paused); await sleep(700);
+    const ar = await D(() => ({ shown: document.getElementById('pause-overlay').classList.contains('show'), cells: document.querySelectorAll('#inv-grid .inv-cell').length, none: document.getElementById('inv-grid').textContent, stats: [...document.querySelectorAll('#pause-stats .st')].map((s) => s.dataset.stat), btns: [...document.querySelectorAll('#pause-overlay button')].filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.id) }));
+    await page.screenshot({ path: `${OUT}/hud_v032_pause_arena.png` });
+    check('pause v0.3.2 (arena): no relics shows an empty-state message; wave / score / combo stats; RESUME, SOUND and QUIT present', ar.shown && ar.cells === 0 && /No relics/.test(ar.none) && ['wave', 'score', 'combo'].every((k) => ar.stats.includes(k)) && ['btn-resume', 'btn-mute', 'btn-leave-room'].every((k) => ar.btns.includes(k)), JSON.stringify(ar));
+    await pressUntil(9, () => !window.game.debug.quitState().paused); await sleep(300); await D(() => window.game.debug.toTitle()); await sleep(300);
+  }
+  // Toasts: relic gain, banking, tier change (brief, replaces the old always-on info).
+  await D(() => { const g = window.game; const d = g.debug; d.loadIslands(); d.resetIslands(); d.clearLoot(); d.islandSpawns(false); d.teleportIsland(3); g.sim(0.6); d.setCarried(0); g.sim(0.3); });
+  const toast = async () => D(() => { const t = document.getElementById('hud-toast'); return { show: t.classList.contains('show'), title: document.getElementById('toast-title').textContent, sub: document.getElementById('toast-sub').textContent, icon: !document.getElementById('toast-icon').hidden }; });
+  await D(() => window.game.debug.giveItem('sable_brush')); await sleep(300); const t1 = await toast();
+  await D(() => { const g = window.game; g.debug.setTier(4); g.sim(0.3); }); await sleep(250); const t2 = await toast();
+  await sleep(2600); const t3 = await toast();
+  await D(() => { const g = window.game; const d = g.debug; d.giveXp(50); const c = d.islandInfo(0).center; d.teleportPlayer(c.x, c.z); g.sim(0.3); }); await sleep(400);
+  const t4 = await toast(); await press(1); await sleep(400);
+  check('toasts v0.3.2: gaining a relic pops a small toast with its icon; a tier change shows MAX TIER briefly then clears; banking at the shrine toasts the amount banked',
+    t1.show && /SABLE BRUSH/.test(t1.title) && t1.icon && t2.show && /MAX TIER/.test(t2.title) && !t3.show && t4.show && /BANKED/.test(t4.title), JSON.stringify({ t1, t2, t3, t4 }));
+  await D(() => { const d = window.game.debug; d.islandSpawns(true); d.teleportIsland(10); window.game.sim(1.2); d.setHp(9); }); await sleep(1200);
+  await page.setViewport({ width: 720, height: 720 }); await sleep(700);
   await page.screenshot({ path: `${OUT}/hud_after_boss.png` });
-  const hb = await hudCheck();
-  check('HUD v0.3.0: boss HP bar shows on the boss island without overlapping anything', hb.ids.includes('isl-boss') && hb.bad.length === 0 && hb.out.length === 0, JSON.stringify(hb));
+  const hb = await hudMeasure();
+  check('HUD v0.3.2: boss HP bar (720x720) shows on the boss island without overlapping the HUD or clipping', hb.ids.includes('isl-boss') && hb.bad.length === 0 && hb.out.length === 0 && hb.clip.length === 0, JSON.stringify(hb));
+  await page.setViewport({ width: 1280, height: 720 }); await sleep(500);
   await D(() => { const d = window.game.debug; d.islandSpawns(false); d.toTitle(); });
 
   // Updater (mocked native bridge = the Android path): newer -> prompt with notes + UPDATE downloads with progress; same -> no prompt; offline / 404 / 403 -> silent.
@@ -1454,17 +1559,19 @@ if (!SKIP_PAD) {
   await D(() => { const g = window.game; const d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.clearLoot();
     for (const [id, n] of [['glint_lens', 3], ['linseed_oil', 1], ['sable_brush', 2], ['wayward_comet', 1], ['ochre_tonic', 2], ['prism_shard', 1], ['wake_of_colour', 2], ['undying_hue', 1], ['frenzy_varnish', 1]]) d.giveItem(id, n); g.sim(2.5); });
   await sleep(1500);
-  const chips = await D(() => [...document.querySelectorAll('#hud-items .item-chip')].map((c) => { const r = c.getBoundingClientRect(); const n = c.querySelector('.n'); const nr = n ? n.getBoundingClientRect() : null; const img = c.querySelector('img');
-    return { k: c.dataset.item, icon: !!img, nat: img ? img.naturalWidth : 0, src: img ? img.getAttribute('src') : null, ph: c.classList.contains('ph'), legend: c.classList.contains('r-legendary'), pulse: getComputedStyle(c, '::after').animationName,
-      badge: nr ? { x: +(((nr.left - r.left) / r.width) * 128).toFixed(1), y: +(((nr.top - r.top) / r.height) * 128).toFixed(1), text: n.textContent } : null }; }));
+  await pressUntil(9, () => window.game.debug.quitState().paused); await sleep(800);
+  const chips = await D(() => [...document.querySelectorAll('#inv-grid .inv-cell')].map((c) => { const img = c.querySelector('img'); const ir = img ? img.getBoundingClientRect() : null; const n = c.querySelector('.n'); const nr = n ? n.getBoundingClientRect() : null;
+    return { k: c.dataset.item, icon: !!img, nat: img ? img.naturalWidth : 0, src: img ? img.getAttribute('src') : null, badge: nr && ir ? { x: +(((nr.left - ir.left) / ir.width) * 128).toFixed(1), y: +(((nr.top - ir.top) / ir.height) * 128).toFixed(1), text: n.textContent } : null }; }));
+  const hudBuffChips = await D(() => [...document.querySelectorAll('#hud-items .item-chip')].map((c) => c.dataset.item));
   await page.screenshot({ path: `${OUT}/v030_item_icons.png` });
+  await pressUntil(9, () => !window.game.debug.quitState().paused); await sleep(400);
   const byK = Object.fromEntries(chips.map((c) => [c.k, c]));
-  check("icons: Tim's painted icons show for glint lens / linseed oil / sable brush / wayward comet and (v0.3.1) for every other relic and buff (128 px, loaded, no placeholders)",
-    ['glint_lens', 'linseed_oil', 'sable_brush', 'wayward_comet'].every((k) => byK[k]?.icon && byK[k].nat === 128) && /crit_chance_common/.test(byK.glint_lens.src) && /homing_missile_uncommon/.test(byK.wayward_comet.src) && ['ochre_tonic', 'prism_shard', 'wake_of_colour', 'undying_hue', 'frenzy_varnish'].every((k) => byK[k]?.icon && byK[k].nat === 128 && !byK[k].ph),
-    JSON.stringify(chips.map((c) => [c.k, c.icon ? c.src : 'ph'])));
-  check('icons: the xN stack badge is drawn HUD-side inside the reserved bottom-right zone (x >= 86, y >= 100 of 128) on icon chips; legendaries pulse',
-    ['glint_lens', 'sable_brush'].every((k) => byK[k].badge && byK[k].badge.x >= 86 && byK[k].badge.y >= 100) && byK.glint_lens.badge.text === 'x3' && byK.wake_of_colour.legend && byK.wake_of_colour.pulse === 'legend-pulse' && byK.glint_lens.pulse !== 'legend-pulse',
-    JSON.stringify(chips.map((c) => [c.k, c.badge, c.pulse])));
+  check("icons: Tim's painted icons show in the pause inventory for every relic carried (128 px, loaded, no placeholders); the HUD keeps only the timed buff chip",
+    ['glint_lens', 'linseed_oil', 'sable_brush', 'wayward_comet'].every((k) => byK[k]?.icon && byK[k].nat === 128) && /crit_chance_common/.test(byK.glint_lens.src) && /homing_missile_uncommon/.test(byK.wayward_comet.src) && ['ochre_tonic', 'prism_shard', 'wake_of_colour', 'undying_hue'].every((k) => byK[k]?.icon && byK[k].nat === 128) && hudBuffChips.length === 1 && hudBuffChips[0] === 'frenzy_varnish',
+    JSON.stringify({ inv: chips.map((c) => [c.k, c.icon ? c.src : 'ph']), hud: hudBuffChips }));
+  check('icons: the xN stack badge is drawn inside the reserved bottom-right zone (x >= 86, y >= 100 of 128) on the inventory icons',
+    ['glint_lens', 'sable_brush'].every((k) => byK[k].badge && byK[k].badge.x >= 86 && byK[k].badge.y >= 100) && byK.glint_lens.badge.text === 'x3' && !byK.linseed_oil.badge,
+    JSON.stringify(chips.map((c) => [c.k, c.badge])));
   await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
 
   // ---- v0.3.1 Andy's loot audio pack + core combat swap + Tim's remaining icons ----
@@ -1526,16 +1633,21 @@ if (!SKIP_PAD) {
     for (const [id, n] of [['glint_lens', 3], ['linseed_oil', 1], ['ochre_tonic', 2], ['splatter_brush', 1], ['patrons_coin', 2], ['sable_brush', 2], ['wayward_comet', 1], ['wet_on_wet', 1], ['prism_shard', 1],
       ['wake_of_colour', 2], ['undying_hue', 1], ['frenzy_varnish', 1], ['gilt_rush', 1]]) d.giveItem(id, n); g.sim(2.5); });
   await sleep(1500);
-  const chips31 = await D(() => [...document.querySelectorAll('#hud-items .item-chip')].map((c) => { const img = c.querySelector('img'); const bs = c.querySelector('.bs'); const sw = c.querySelector('.sweep');
+  await pressUntil(9, () => window.game.debug.quitState().paused); await sleep(800);
+  const chips31 = await D(() => [...document.querySelectorAll('#inv-grid .inv-cell')].map((c) => { const img = c.querySelector('img');
+    return { k: c.dataset.item, icon: !!img, nat: img ? img.naturalWidth : 0, src: img ? img.getAttribute('src') : null, badge: !!c.querySelector('.n') }; }));
+  const pbuffs = await D(() => [...document.querySelectorAll('#pause-buffs .pbuff')].map((b) => { const img = b.querySelector('img'); return { k: b.dataset.buff, icon: !!img, nat: img ? img.naturalWidth : 0, src: img ? img.getAttribute('src') : null, t: b.querySelector('.pt').textContent }; }));
+  await page.screenshot({ path: `${OUT}/v031_item_icons.png` });
+  await pressUntil(9, () => !window.game.debug.quitState().paused); await sleep(400);
+  const hudBuffs = await D(() => [...document.querySelectorAll('#hud-items .item-chip')].map((c) => { const img = c.querySelector('img'); const bs = c.querySelector('.bs'); const sw = c.querySelector('.sweep');
     return { k: c.dataset.item, buff: c.classList.contains('buff'), icon: !!img, nat: img ? img.naturalWidth : 0, src: img ? img.getAttribute('src') : null, ph: c.classList.contains('ph'), badge: !!c.querySelector('.n'),
       secs: bs ? bs.textContent : null, sweep: sw ? getComputedStyle(sw).getPropertyValue('--p').trim() : null }; }));
-  await page.screenshot({ path: `${OUT}/v031_item_icons.png` });
-  check("icons v0.3.1: every relic and buff shows one of Tim's painted icons (128 px, loaded); no placeholder chips remain",
-    chips31.length === 13 && chips31.every((c) => c.icon && c.nat === 128 && !c.ph) && chips31.some((c) => /frenzy_varnish_buff/.test(c.src)) && chips31.some((c) => /ochre_tonic_common/.test(c.src)) && chips31.some((c) => /undying_hue_legendary/.test(c.src)),
-    JSON.stringify(chips31.map((c) => [c.k, c.src])));
-  const buffs31 = chips31.filter((c) => c.buff);
-  check('icons v0.3.1: buff chips carry no stack badge; they show the remaining seconds and a HUD-side timer sweep',
-    buffs31.length === 2 && buffs31.every((c) => !c.badge && /^\d+$/.test(c.secs ?? '') && /deg$/.test(c.sweep ?? '')), JSON.stringify(buffs31));
+  check("icons v0.3.1: all 11 relics show one of Tim's painted icons (128 px, loaded) in the inventory, and both buffs show theirs (pause buff list + HUD chips); no placeholders remain",
+    chips31.length === 11 && chips31.every((c) => c.icon && c.nat === 128) && chips31.some((c) => /ochre_tonic_common/.test(c.src)) && chips31.some((c) => /undying_hue_legendary/.test(c.src))
+      && pbuffs.length === 2 && pbuffs.every((b) => b.icon && b.nat === 128) && pbuffs.some((b) => /frenzy_varnish_buff/.test(b.src)) && hudBuffs.every((c) => c.icon && c.nat === 128 && !c.ph),
+    JSON.stringify({ inv: chips31.map((c) => [c.k, c.src]), pbuffs: pbuffs.map((b) => b.src) }));
+  check('icons v0.3.1: HUD buff chips carry no stack badge; they show the remaining seconds and a timer sweep; the pause list shows time left',
+    hudBuffs.length === 2 && hudBuffs.every((c) => c.buff && !c.badge && /^\d+$/.test(c.secs ?? '') && /deg$/.test(c.sweep ?? '')) && pbuffs.every((b) => /^\d+s$/.test(b.t)), JSON.stringify({ hudBuffs, pbuffs }));
   await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));

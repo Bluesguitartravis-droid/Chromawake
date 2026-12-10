@@ -51,6 +51,11 @@ for (const [w, h] of [[720, 720], [1280, 720], [480, 480]]) {
   await D(() => window.game.sim(0.3)); await sleep(1500);
   const m = await measure(); res[`${w}x${h}`] = m; console.log(`${LABEL} ${w}x${h}`, JSON.stringify(m));
   await page.screenshot({ path: `${OUT}/hud_v032_${LABEL}_${w}x${h}.png` });
+  if (LABEL === 'after') { // pause inventory
+    await page.keyboard.press('Escape'); await sleep(900); await D(() => window.game.sim(0.2)); await sleep(500);
+    await page.screenshot({ path: `${OUT}/hud_v032_pause_${w}x${h}.png` });
+    await page.keyboard.press('Escape'); await sleep(500);
+  }
 }
 fs.writeFileSync(`${OUT}/hud_v032_${LABEL}.json`, JSON.stringify(res, null, 1));
 await browser.close(); server.close();
