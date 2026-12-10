@@ -449,7 +449,7 @@ if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY) {
   // Pad: D-pad down onto the first upgrade (dash charge speed), A buys it.
   await page.evaluate(() => document.activeElement?.blur?.());
   // Held until the page reacts: software-GL frames can stall ~1 s under load, so a fixed-length tap may be missed.
-  const holdUntil = async (i, cond, maxMs = 4000) => { await D((i) => window.__btn(i, true), i); const t0 = Date.now(); while (Date.now() - t0 < maxMs) { await sleep(100); if (await D(cond)) break; } await D((i) => window.__btn(i, false), i); await sleep(300); };
+  const holdUntil = async (i, cond, maxMs = 4000) => { await page.evaluate((i) => window.__btn(i, true), i); const t0 = Date.now(); while (Date.now() - t0 < maxMs) { await sleep(100); if (await page.evaluate(cond)) break; } await page.evaluate((i) => window.__btn(i, false), i); await sleep(300); };
   await holdUntil(13, () => !!document.activeElement?.dataset?.upg, 1500);
   const upFocus = await page.evaluate(() => document.activeElement?.dataset?.upg);
   await holdUntil(0, () => window.game.debug.getIslandState().upgrades.charge >= 1, 2500); await sleep(300);
