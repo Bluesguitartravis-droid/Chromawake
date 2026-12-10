@@ -203,7 +203,15 @@ export class UpdateUi {
     return r;
   }
 
+  /** v0.3.1: called once when the update prompt first opens for a newer release (update_available cue). */
+  public onNewerShown: (() => void) | null = null;
+  private newerCued = false;
+
   public show(rel: ReleaseInfo): void {
+    if (!this.newerCued) {
+      this.newerCued = true;
+      this.onNewerShown?.();
+    }
     this.release = rel;
     this.ver.textContent = `v${installedVersion()}  →  v${rel.version}`;
     this.notes.textContent = rel.notes || 'Bug fixes and improvements.';

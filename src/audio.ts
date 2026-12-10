@@ -73,7 +73,7 @@ export class SoundManager {
   private recall: LoopHandle | null = null;
   private duckUntil = 0;
   /** Debug/test: recent cue requests (key, whether a decoded buffer existed, ctx time). */
-  public readonly cueLog: { key: string; loaded: boolean; t: number }[] = [];
+  public readonly cueLog: { key: string; loaded: boolean; t: number; vol?: number; detune?: number }[] = [];
   public recallStops = 0;
 
   private cueBuffers = new Map<string, AudioBuffer>();
@@ -233,7 +233,7 @@ export class SoundManager {
   }
 
   public play(key: SfxKey | IslandSfxKey, volume = 1.0, detuneCents = 0): void {
-    this.logCue(key, this.buffers.has(key));
+    this.logCue(key, this.buffers.has(key), volume, detuneCents);
     if (this.muted || !this.ctx || !this.sfxGain) return;
     const buf = this.buffers.get(key);
     if (!buf) return;
@@ -254,8 +254,8 @@ export class SoundManager {
     }
   }
 
-  private logCue(key: string, loaded: boolean): void {
-    this.cueLog.push({ key, loaded, t: this.ctx ? this.ctx.currentTime : 0 });
+  private logCue(key: string, loaded: boolean, vol?: number, detune?: number): void {
+    this.cueLog.push({ key, loaded, t: this.ctx ? this.ctx.currentTime : 0, vol, detune });
     if (this.cueLog.length > 300) this.cueLog.splice(0, this.cueLog.length - 300);
   }
 
@@ -488,7 +488,7 @@ export class SoundManager {
     const c = this.cues.get(name);
     if (!c) return;
     const buf = this.cueBuffers.get(name);
-    this.logCue(`cue:${name}`, !!buf);
+    this.logCue(`cue:${name}`, !!buf, c.volume * volumeMul, detune ?? c.detune);
     if (!buf) {
       if (c.fallback) this.play(c.fallback, c.volume * volumeMul, detune ?? c.detune);
       return;

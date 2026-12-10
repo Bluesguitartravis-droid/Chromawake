@@ -27,7 +27,7 @@ export interface HudExtra {
   comboDrain: boolean;
   bonus: number;
   xp: { carried: number; thresholds: number[]; xpTier: number } | null;
-  items: { key: string; glyph: string; name: string; count: number; color: string; buff: boolean; frac: number; rarity?: 'common' | 'uncommon' | 'legendary'; icon?: string }[];
+  items: { key: string; glyph: string; name: string; count: number; color: string; buff: boolean; frac: number; rarity?: 'common' | 'uncommon' | 'legendary'; icon?: string; secs?: number }[];
 }
 
 export class DomHud {
@@ -156,14 +156,20 @@ export class DomHud {
         c.style.color = q.color;
         c.title = q.name;
         const face = q.icon ? `<img src="${q.icon}" alt="" draggable="false">` : `<span class="g">${q.glyph}</span>`;
-        c.innerHTML = `${face}${q.count > 1 ? `<span class="n">x${q.count}</span>` : ''}${q.buff ? '<span class="t"></span>' : ''}`;
+        // v0.3.1: buff chips (round clock frame) show no stack badge; instead a HUD-side timer sweep + a small seconds readout.
+        c.innerHTML = q.buff
+          ? `${face}<span class="sweep"></span><span class="bs">${q.secs ?? ''}</span>`
+          : `${face}${q.count > 1 ? `<span class="n">x${q.count}</span>` : ''}`;
         el.items.appendChild(c);
       }
     }
     for (const q of x.items) {
       if (!q.buff) continue;
-      const t = el.items.querySelector<HTMLElement>(`[data-item="${q.key}"] .t`);
-      if (t) t.style.transform = `scaleX(${Math.max(0, Math.min(1, q.frac)).toFixed(3)})`;
+      const c = el.items.querySelector<HTMLElement>(`[data-item="${q.key}"]`);
+      const sw = c?.querySelector<HTMLElement>('.sweep');
+      if (sw) sw.style.setProperty('--p', `${(Math.max(0, Math.min(1, q.frac)) * 360).toFixed(1)}deg`);
+      const bs = c?.querySelector<HTMLElement>('.bs');
+      if (bs && q.secs !== undefined && bs.textContent !== String(q.secs)) bs.textContent = String(q.secs);
     }
   }
 

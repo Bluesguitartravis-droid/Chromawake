@@ -118,6 +118,16 @@ export const ITEM_ICONS: Partial<Record<string, string>> = {
   linseed_oil: 'attack_speed_common',
   sable_brush: 'crit_damage_uncommon',
   wayward_comet: 'homing_missile_uncommon',
+  // v0.3.1: Tim's remaining 9 icons (buffs use a round clock frame with transparent corners).
+  ochre_tonic: 'ochre_tonic_common',
+  splatter_brush: 'splatter_brush_common',
+  patrons_coin: 'patrons_coin_common',
+  wet_on_wet: 'wet_on_wet_uncommon',
+  prism_shard: 'prism_shard_uncommon',
+  wake_of_colour: 'wake_of_colour_legendary',
+  undying_hue: 'undying_hue_legendary',
+  frenzy_varnish: 'frenzy_varnish_buff',
+  gilt_rush: 'gilt_rush_buff',
 };
 export const iconUrl = (name: string): string => `assets/ui/icons/${name}.png`;
 /** Breaking a crate grants a random timed buff with this chance (rarer free pickup). */

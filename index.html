@@ -551,6 +551,12 @@
     .item-chip.ph .n { right: calc(-2.2 * var(--hud-s)); bottom: calc(-2.2 * var(--hud-s)); }
     .item-chip.ph.r-uncommon .n { right: calc(-3.6 * var(--hud-s)); bottom: calc(-3.6 * var(--hud-s)); }
     .item-chip.ph.r-legendary .n { right: calc(-4.6 * var(--hud-s)); bottom: calc(-4.6 * var(--hud-s)); }
+    /* v0.3.1 buff chips: timer sweep (dark wedge over the elapsed part, clockwise from 12) + small seconds readout at the bottom centre */
+    .item-chip .sweep { position: absolute; inset: 7%; border-radius: 50%; pointer-events: none;
+      background: conic-gradient(from 0deg, rgba(28, 26, 23, 0) 0deg, rgba(28, 26, 23, 0) var(--p, 360deg), rgba(28, 26, 23, 0.58) var(--p, 360deg), rgba(28, 26, 23, 0.58) 360deg); }
+    .item-chip .bs { position: absolute; left: 50%; bottom: 9%; transform: translateX(-50%); min-width: calc(13 * var(--hud-s)); height: calc(10 * var(--hud-s));
+      padding: 0 calc(2 * var(--hud-s)); box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: calc(8.5 * var(--hud-s));
+      line-height: 1; color: #FFE08A; background: rgba(28, 26, 23, 0.86); border: calc(0.7 * var(--hud-s)) solid #E09B1D; border-radius: calc(5 * var(--hud-s)); }
     .item-chip .t { position: absolute; left: 0; right: 0; bottom: 0; height: calc(4 * var(--hud-s)); background: currentColor; transform-origin: left; }
     .item-chip.buff { border-radius: 50%; }
     /* legendary: a subtle crimson/gold pulse ring */

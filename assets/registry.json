@@ -32,10 +32,25 @@
   },
   "sfx": {
     "chest_open": { "file": "assets/audio/chest_open.wav", "fallback": "wave_clear", "volume": 0.85, "detune": 0 },
-    "crate_break": { "file": "assets/audio/crate_break.wav", "fallback": "hit", "volume": 0.8, "detune": 0 },
+    "crate_break": { "file": "assets/audio/crate_break.ogg", "fallback": "hit", "volume": 0.85, "detune": 0 },
     "mote_pickup": { "file": "assets/audio/xp_pickup.wav", "fallback": "ui_click", "volume": 0.55, "detune": 0 },
     "bird_flap": { "file": "assets/audio/call_bird_2.wav", "fallback": "dash", "volume": 0.7, "detune": 0 },
-    "masterpiece": { "file": "assets/audio/masterpiece.ogg", "fallback": null, "volume": 0.7, "detune": 0 }
+    "masterpiece": { "file": "assets/audio/masterpiece.ogg", "fallback": null, "volume": 0.7, "detune": 0 },
+    "chest_open_common": { "file": "assets/audio/chest_open_common.ogg", "fallback": "chest_open", "volume": 0.65, "detune": 0 },
+    "chest_open_uncommon": { "file": "assets/audio/chest_open_uncommon.ogg", "fallback": "chest_open", "volume": 0.6, "detune": 0 },
+    "chest_open_legendary": { "file": "assets/audio/chest_open_legendary.ogg", "fallback": "chest_open", "volume": 1.0, "detune": 0 },
+    "chest_free_open": { "file": "assets/audio/chest_free_open.ogg", "fallback": "chest_open", "volume": 0.75, "detune": 0 },
+    "relic_pickup_common": { "file": "assets/audio/relic_pickup_common.ogg", "fallback": "upgrade_buy", "volume": 0.6, "detune": 0 },
+    "relic_pickup_uncommon": { "file": "assets/audio/relic_pickup_uncommon.ogg", "fallback": "upgrade_buy", "volume": 0.65, "detune": 0 },
+    "relic_pickup_legendary": { "file": "assets/audio/relic_pickup_legendary.ogg", "fallback": "upgrade_buy", "volume": 0.9, "detune": 0 },
+    "pickup_banner": { "file": "assets/audio/pickup_banner.ogg", "fallback": "ui_click", "volume": 0.6, "detune": 0 },
+    "crit_hit": { "file": "assets/audio/crit_hit.ogg", "fallback": "hit", "volume": 0.5, "detune": 0 },
+    "missile_launch": { "file": "assets/audio/missile_launch.ogg", "fallback": "dash", "volume": 0.4, "detune": 0 },
+    "missile_impact": { "file": "assets/audio/missile_impact.ogg", "fallback": "paint_splash", "volume": 0.6, "detune": 0 },
+    "ring_dodge": { "file": "assets/audio/ring_dodge.ogg", "fallback": "dash", "volume": 0.7, "detune": 0 },
+    "colossus_stirs": { "file": "assets/audio/colossus_stirs.ogg", "fallback": "telegraph", "volume": 0.75, "detune": 0 },
+    "elite_spawn": { "file": "assets/audio/elite_spawn.ogg", "fallback": "shield_up", "volume": 0.9, "detune": 0 },
+    "update_available": { "file": "assets/audio/update_available.ogg", "fallback": "ui_click", "volume": 0.6, "detune": 0 }
   },
   "loops": {
     "amb_island": { "file": "assets/audio/amb_island.ogg", "gain": 1.0 },

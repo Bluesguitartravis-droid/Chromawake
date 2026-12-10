@@ -114,6 +114,9 @@ export class Game3D {
   private simTime = 0;
   private waveTransitionDelay = 0;
   private debugHoldWave = false;
+  /** v0.3.1 cue throttles (sim seconds). */
+  private lastEliteSpawnCue = -9;
+  private lastMissileLaunchCue = -9;
   private readonly tmpV = new THREE.Vector3();
   private readonly tmpBuf = new THREE.Vector2();
   // v0.3.0 threat: random bosses / elites
@@ -168,7 +171,7 @@ export class Game3D {
   private lastCallKey = '';
   private pendingCues: { at: number; key: SfxKey | IslandSfxKey; vol: number; detune?: number }[] = [];
   /** v0.2.8: banners queued behind another (MASTERPIECE first, NEW HOME after it). */
-  private pendingBanners: { at: number; title: string; label: string; ms: number }[] = [];
+  private pendingBanners: { at: number; title: string; label: string; ms: number; cue?: () => void }[] = [];
   /** v0.2.8: what the last boss kill awarded (debug / tests). */
   private lastBossKill: { awakened: boolean; xp: number; bankedAdded: number; carriedAdded: number; island: number } | null = null;
   private chestsOpened = 0;
@@ -229,6 +232,7 @@ export class Game3D {
   constructor(canvas: HTMLCanvasElement, models: ModelLibrary) {
     this.canvas = canvas;
     this.models = models;
+    this.updateUi.onNewerShown = () => soundManager.playCue('update_available');
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -828,10 +832,10 @@ export class Game3D {
       this.chestsOpened += 1;
       if (!this.islandSave.chests.includes(d.id)) this.islandSave.chests.push(d.id);
       saveIslandSave(this.islandSave);
-      soundManager.playCue('chest_open', 1, d.where === 'branch' ? 200 : 0);
       this.hud.spawnFloatingText(d.x, d.y + 1.6, d.z, `+${xp} XP`, '#FFD27A');
       // v0.3.0: a secret cache also holds a free item (small-chest odds).
       const it = rollItem('secret', this.stats.luck, Math.random);
+      this.chestSting('secret', it.rarity, d.where === 'branch' ? 200 : 0);
       this.lastLoot = { id: it.id, name: it.name, rarity: it.rarity, chest: 'secret', cost: 0 };
       this.giveLoot(it.id, 1, false);
       this.hud.showBanner(`SECRET CACHE • ${it.name}`, `+${xp} XP • ${it.desc}`, 2000, RARITY_COLORS[it.rarity]);
@@ -1013,9 +1017,9 @@ export class Game3D {
         this.lastRandomBossIsland = i;
         this.threatLog.bossIslands.push(i);
         const boss = add('dock_capstan', isl.center.x + 3, isl.center.z);
+        this.colossusStirs(`ISLAND ${i}`);
         this.makeRandomBoss(boss, diff.damage + 1, 4);
         boss.xpValue = Math.round(BOSS_XP * 0.75 * diff.xpScale);
-        this.colossusStirs(`ISLAND ${i}`);
       }
     }
     this.spawnedIslands.add(i);
@@ -1402,7 +1406,7 @@ export class Game3D {
       this.shockDodges++;
       this.hud.spawnFloatingText(this.player.x, this.player.y + 2.3, this.player.z, 'OVER!', '#FFE08A');
       this.arena.splashPaint(this.player.x, this.player.z, 0.9, PALETTE.GOLD);
-      soundManager.play('dash', 0.35, 900);
+      soundManager.playCue('ring_dodge');
       // Small reward: +2 combo and a refreshed hold window.
       this.combo += 2;
       this.maxCombo = Math.max(this.maxCombo, this.combo);
@@ -1469,7 +1473,11 @@ export class Game3D {
     e.makeElite(2.6, late ? 1 : 0);
     this.threatLog.elites++;
     this.hud.spawnFloatingText(e.x, e.baseY + e.getHpBarHeight() + 0.5, e.z, 'GILDED', '#F4C95D');
-    soundManager.play('shield_up', 0.55, -500);
+    // v0.3.1: one elite_spawn per 300 ms (several GILDED elites can spawn in one wave).
+    if (this.simTime - this.lastEliteSpawnCue >= 0.3) {
+      this.lastEliteSpawnCue = this.simTime;
+      soundManager.playCue('elite_spawn', 1, (Math.random() - 0.5) * 200);
+    }
   }
 
   /** Tim's Harbor Colossus as a wandering boss (dock_capstan behaviour), scaled by the wave / island. */
@@ -1484,13 +1492,14 @@ export class Game3D {
     e.randomBoss = true;
     e.damage = damage;
     this.threatLog.randomBosses++;
+    soundManager.play('boss_arrive', 0.9);
   }
 
   /** Telegraph: banner + a low telegraph hit layered under boss_arrive (existing cues). */
   private colossusStirs(where: string): void {
     this.pendingBanners.push({ at: this.simTime + 0.9, title: 'A COLOSSUS STIRS', label: `${where} • A WANDERING BOSS`, ms: 2400 });
-    soundManager.play('telegraph', 0.85, -700);
-    soundManager.play('boss_arrive', 0.9);
+    // v0.3.1: Andy's colossus_stirs at the telegraph; boss_arrive plays when the colossus actually spawns.
+    soundManager.playCue('colossus_stirs');
     soundManager.duck(2.8);
     Rumble.shieldBreak();
   }
@@ -1506,8 +1515,8 @@ export class Game3D {
     else this.threatLog.eliteDrops++;
     const milestone = enemy.isBoss && !enemy.randomBoss && this.mode === 'islands';
     // Milestone bosses already show NEW HOME: the item banner waits its turn.
-    this.giveLoot(it.id, 1, !milestone);
-    if (milestone) this.pendingBanners.push({ at: this.simTime + 5.4, title: it.name, label: `${RARITY_NAMES[it.rarity]} • ${it.desc}`, ms: 2200 });
+    this.giveLoot(it.id, 1, !milestone, !milestone);
+    if (milestone) this.pendingBanners.push({ at: this.simTime + 5.4, title: it.name, label: `${RARITY_NAMES[it.rarity]} • ${it.desc}`, ms: 2200, cue: () => this.relicSting(it.rarity) });
     this.hud.spawnFloatingText(enemy.x, enemy.baseY + enemy.getHpBarHeight() + 1.1, enemy.z, it.name, RARITY_COLORS[it.rarity]);
     if (!enemy.isBoss) this.spawnBloom(enemy.x, enemy.z, enemy.baseY, 1.2); // bosses already burst on death
   }
@@ -1769,7 +1778,10 @@ export class Game3D {
       const store = this.lootStore();
       for (const b of store.buffs) {
         const d = buffDef(b.id);
-        if (d) items.push({ key: b.id, glyph: d.glyph, name: d.name, count: 1, color: RARITY_COLORS.buff, buff: true, frac: b.t / d.seconds });
+        if (d) {
+          const ic = ITEM_ICONS[b.id];
+          items.push({ key: b.id, glyph: d.glyph, name: d.name, count: 1, color: RARITY_COLORS.buff, buff: true, frac: b.t / d.seconds, icon: ic ? iconUrl(ic) : undefined, secs: Math.ceil(b.t) });
+        }
       }
       for (const it of ITEMS) {
         const n = store.items[it.id] ?? 0;
@@ -1833,12 +1845,13 @@ export class Game3D {
 
     if (res.killed) Rumble.kill();
     else Rumble.hit();
+    // v0.3.1: every hit plays the normal hit at 0.88; a crit adds Andy's crit_hit on top (unpitched), replacing the old
+    // pitched hit (+520c) and slash (+900c) layers.
+    soundManager.play('hit', 0.88, (Math.random() - 0.5) * 140);
     if (crit) {
-      // Crit: the hit SFX pitched up + a bright slash layer, a gold "number!" and a slightly stronger hitstop.
-      soundManager.play('hit', 0.95, 520 + (Math.random() - 0.5) * 80);
-      soundManager.play('slash', 0.5, 900);
+      soundManager.playCue('crit_hit');
       this.procLog.crits++;
-    } else soundManager.play('hit', 0.88, (Math.random() - 0.5) * 140);
+    }
     soundManager.play('paint_splash', 0.72, (Math.random() - 0.5) * 180);
 
     this.hitstopTimer = res.killed ? 0.068 : crit ? 0.06 : 0.042;
@@ -1924,8 +1937,11 @@ export class Game3D {
     const ok = this.missiles.launch(x, y, z, target ? target.id : null, Math.round(this.baseHit() * mult), PROC_COEF.missile, depth, this.vib.splashColor(Math.random()));
     if (ok) {
       this.procLog.missiles++;
-      soundManager.play('dash', 0.38, 700 + Math.random() * 200);
-      soundManager.play('shield_up', 0.25, 1200);
+      // v0.3.1: at most one missile_launch per 40 ms (a multi-kill burst would stack into one loud blip).
+      if (this.simTime - this.lastMissileLaunchCue >= 0.04) {
+        this.lastMissileLaunchCue = this.simTime;
+        soundManager.playCue('missile_launch', 0.8 + Math.random() * 0.2, (Math.random() - 0.5) * 400);
+      }
     }
     return ok;
   }
@@ -1982,7 +1998,7 @@ export class Game3D {
         const e = this.enemies.find((q) => q.id === id && q.alive);
         if (!e) return;
         this.procLog.missileHits++;
-        soundManager.play('paint_splash', 0.7, 400 + Math.random() * 150);
+        soundManager.playCue('missile_impact', 0.8 + Math.random() * 0.2, (Math.random() - 0.5) * 400);
         this.spawnBloom(e.x, e.z, e.baseY, 0.9);
         this.procDamage(e, dmg, coef, depth, e.x - x, e.z - z);
       }
@@ -2016,8 +2032,24 @@ export class Game3D {
     }
   }
 
+  /** v0.3.1 Andy's relic sting by rarity + the quieter pickup banner (drops, debug giveItem). */
+  private relicSting(rarity: Rarity): void {
+    soundManager.playCue(`relic_pickup_${rarity}`);
+    soundManager.playCue('pickup_banner');
+    if (rarity === 'legendary') soundManager.duck(1.8);
+  }
+
+  /** v0.3.1 chest reveal: chest_open_<rarity> (chest_free_open for the free sketch box) + pickup_banner; no relic sting. */
+  private chestSting(kind: ChestKind | 'secret', rarity: Rarity, detune = 0): void {
+    const cue = kind === 'free' ? 'chest_free_open' : `chest_open_${rarity}`;
+    const d = kind === 'large' ? -200 : detune + (Math.random() - 0.5) * (rarity === 'common' ? 120 : 80);
+    soundManager.playCue(cue, 1, kind === 'free' ? (Math.random() - 0.5) * 160 : d);
+    soundManager.playCue('pickup_banner');
+    if (kind !== 'free' && rarity === 'legendary') soundManager.duck(2.5);
+  }
+
   /** Give an item (stack +n) or a timed buff (refreshes its timer). Shows the pickup banner. */
-  private giveLoot(id: string, n = 1, banner = true): boolean {
+  private giveLoot(id: string, n = 1, banner = true, sound = true): boolean {
     const sv = this.lootStore();
     const persist = (): void => {
       if (this.mode !== 'arena') saveIslandSave(this.islandSave);
@@ -2030,8 +2062,7 @@ export class Game3D {
       if (banner) {
         const cnt = sv.items[id];
         this.hud.showBanner(it.name + (cnt > 1 ? `  x${cnt}` : ''), `${RARITY_NAMES[it.rarity]} • ${it.desc}`, 2200, RARITY_COLORS[it.rarity]);
-        soundManager.play('upgrade_buy', 0.75, it.rarity === 'legendary' ? 900 : it.rarity === 'uncommon' ? 450 : 150);
-        if (it.rarity === 'legendary') soundManager.play('shrine_bank', 0.6, 700);
+        if (sound) this.relicSting(it.rarity);
       }
       return true;
     }
@@ -2077,9 +2108,9 @@ export class Game3D {
     const it = pk.def.rarity ? itemFromRarity(pk.def.rarity, Math.random) : rollItem(kind, this.stats.luck, Math.random);
     this.procLog.chests++;
     this.lastLoot = { id: it.id, name: it.name, rarity: it.rarity, chest: kind, cost };
-    soundManager.playCue('chest_open', 1, kind === 'large' ? -200 : kind === 'free' ? 300 : 0);
+    this.chestSting(kind, it.rarity);
     if (cost > 0) this.hud.spawnFloatingText(pk.def.x, pk.def.y + 1.9, pk.def.z, `-${cost} XP`, '#BFD8FF');
-    this.giveLoot(it.id, 1, true);
+    this.giveLoot(it.id, 1, true, false);
     this.spawnBloom(pk.def.x, pk.def.z, pk.def.y, 1.2);
     Rumble.dashReset();
     return true;
@@ -2417,6 +2448,7 @@ export class Game3D {
       if (this.simTime >= this.pendingBanners[k].at) {
         const b = this.pendingBanners.splice(k, 1)[0];
         this.hud.showBanner(b.title, b.label, b.ms);
+        b.cue?.();
       }
     }
     if (this.decor && inIslands) {
