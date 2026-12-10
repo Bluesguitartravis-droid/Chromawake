@@ -232,7 +232,7 @@ if (SKIP_PAD) {
   const a = (30 * Math.PI) / 180, d = 3.4;
   await page.evaluate(([x, z]) => { window.game.debug.clearEnemies(); window.game.debug.teleportPlayer(0, 0); window.game.debug.spawnEnemy('ash_porter', x, z); }, [Math.sin(a) * d, Math.cos(a) * d]);
   await page.evaluate(() => window.__axes([0, 0, -0.7071, 0.7071])); // right stick -> world (0,+1) i.e. aim +Z
-  await sleep(400); // aim stick must register first (software rendering is ~7 fps)
+  await sleep(900); // aim stick must register first (software rendering is ~5-7 fps; v0.3.3 high adds the shadow pass)
   await page.evaluate(() => window.__btn(2, true));
   let face = null;
   for (let i = 0; i < 40; i++) { const pl = (await st()).player; if (pl.isAttacking) { face = pl.facingAngle; break; } await sleep(75); }
@@ -761,7 +761,10 @@ if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY) {
     for (const [name, i] of [['home', 0], ['island4', 4], ['island13', 13], ['boss10', 10]]) {
       d.teleportIsland(i); g.sim(0.6);
       const r = {};
-      for (const q of ['high', 'low', 'off']) { d.setDecorQuality(q); g.sim(1 / 60); r[q] = d.render().calls; }
+      // v0.3.3: DECOR high also switches on the shadow-map pass (graphics tier); measure decoration with it forced off, and the
+      // shadow pass separately.
+      for (const q of ['high', 'low', 'off']) { d.setDecorQuality(q); d.forceShadows(false); g.sim(1 / 60); r[q] = d.render().calls; }
+      d.setDecorQuality('high'); g.sim(1 / 60); r.highWithShadows = d.render().calls;
       d.setDecorQuality('high'); g.sim(1 / 60);
       r.enemies = d.getIslandState().enemies.length; r.decorDraws = d.decoStats().draws;
       out[name] = r;
