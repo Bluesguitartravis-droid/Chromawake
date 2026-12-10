@@ -4,7 +4,6 @@ import { IslandSaveData, UPGRADE_PAGES, UPGRADES, UpgradeId, upgradeCost } from 
 export class IslandsHud {
   private where = document.getElementById('isl-where')!;
   private carried = document.getElementById('isl-carried')!;
-  private banked = document.getElementById('isl-banked')!;
   private boss = document.getElementById('isl-boss')!;
   private bossFill = document.getElementById('isl-boss-fill')!;
   private bossName = document.getElementById('isl-boss-name')!;
@@ -42,12 +41,10 @@ export class IslandsHud {
     }
   }
 
-  public sync(where: string, carried: number, banked: number): void {
+  public sync(where: string, carried: number): void {
     if (this.where.textContent !== where) this.where.textContent = where;
     const c = String(carried);
-    const b = String(banked);
     if (this.carried.textContent !== c) this.carried.textContent = c;
-    if (this.banked.textContent !== b) this.banked.textContent = b;
   }
 
   public setPrompt(text: string | null): void {

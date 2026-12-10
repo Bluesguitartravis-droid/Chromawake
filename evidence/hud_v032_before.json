@@ -1,0 +1,232 @@
+{
+ "720x720": {
+  "W": 720,
+  "H": 720,
+  "coveragePct": 17.8,
+  "bboxPct": 93.3,
+  "bbox": [
+   10,
+   10,
+   710,
+   701
+  ],
+  "boxes": 48,
+  "clipped": [],
+  "trunc": [],
+  "overlaps": [
+   [
+    "IMG",
+    "sweep"
+   ],
+   [
+    "IMG",
+    "bs"
+   ],
+   [
+    "sweep",
+    "bs"
+   ],
+   [
+    "IMG",
+    "sweep"
+   ],
+   [
+    "IMG",
+    "bs"
+   ],
+   [
+    "sweep",
+    "bs"
+   ],
+   [
+    "IMG",
+    "n"
+   ],
+   [
+    "IMG",
+    "n"
+   ],
+   [
+    "IMG",
+    "n"
+   ],
+   [
+    "IMG",
+    "n"
+   ],
+   [
+    "IMG",
+    "n"
+   ]
+  ]
+ },
+ "1280x720": {
+  "W": 1280,
+  "H": 720,
+  "coveragePct": 10.3,
+  "bboxPct": 90.3,
+  "bbox": [
+   31,
+   19,
+   1249,
+   701
+  ],
+  "boxes": 48,
+  "clipped": [],
+  "trunc": [],
+  "overlaps": [
+   [
+    "IMG",
+    "sweep"
+   ],
+   [
+    "IMG",
+    "bs"
+   ],
+   [
+    "sweep",
+    "bs"
+   ],
+   [
+    "IMG",
+    "sweep"
+   ],
+   [
+    "IMG",
+    "bs"
+   ],
+   [
+    "sweep",
+    "bs"
+   ],
+   [
+    "IMG",
+    "n"
+   ],
+   [
+    "IMG",
+    "n"
+   ],
+   [
+    "IMG",
+    "n"
+   ],
+   [
+    "IMG",
+    "n"
+   ],
+   [
+    "IMG",
+    "n"
+   ]
+  ]
+ },
+ "480x480": {
+  "W": 480,
+  "H": 480,
+  "coveragePct": 34.7,
+  "bboxPct": 95.5,
+  "bbox": [
+   10,
+   -70,
+   422,
+   464
+  ],
+  "boxes": 48,
+  "clipped": [
+   "IMG",
+   "IMG"
+  ],
+  "trunc": [],
+  "overlaps": [
+   [
+    "hud-vitals",
+    "IMG"
+   ],
+   [
+    "hud-vitals",
+    "IMG"
+   ],
+   [
+    "hud-vitals",
+    "IMG"
+   ],
+   [
+    "hud-vitals",
+    "n"
+   ],
+   [
+    "islands-panel",
+    "IMG"
+   ],
+   [
+    "islands-panel",
+    "IMG"
+   ],
+   [
+    "islands-panel",
+    "n"
+   ],
+   [
+    "hud-vibrance",
+    "IMG"
+   ],
+   [
+    "hud-vibrance",
+    "IMG"
+   ],
+   [
+    "hud-vibrance",
+    "n"
+   ],
+   [
+    "hud-vibrance",
+    "IMG"
+   ],
+   [
+    "IMG",
+    "sweep"
+   ],
+   [
+    "IMG",
+    "bs"
+   ],
+   [
+    "sweep",
+    "bs"
+   ],
+   [
+    "IMG",
+    "sweep"
+   ],
+   [
+    "IMG",
+    "bs"
+   ],
+   [
+    "sweep",
+    "bs"
+   ],
+   [
+    "IMG",
+    "n"
+   ],
+   [
+    "IMG",
+    "n"
+   ],
+   [
+    "IMG",
+    "n"
+   ],
+   [
+    "IMG",
+    "n"
+   ],
+   [
+    "IMG",
+    "n"
+   ]
+  ]
+ }
+}

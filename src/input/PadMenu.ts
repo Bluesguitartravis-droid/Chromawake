@@ -40,14 +40,30 @@ export class PadMenu {
     if (buttons.length === 0) return true;
     let idx = buttons.indexOf(document.activeElement as HTMLButtonElement);
 
-    const prev = pad.consume('left') || pad.consume('up');
-    const next = pad.consume('right') || pad.consume('down');
-    if (prev) idx = idx <= 0 ? buttons.length - 1 : idx - 1;
-    else if (next) idx = idx + 1 >= buttons.length ? 0 : idx + 1;
-    if (prev || next) {
-      buttons[idx].focus();
-      this.onMove?.(prev ? -1 : 1, overlay.id);
+    const spatial = overlay.hasAttribute('data-spatial');
+    let moved = 0;
+    if (spatial) {
+      // v0.3.2 pause screen: a relic grid next to a button column, so D-pad / stick moves to the nearest control in that direction.
+      const dir = pad.consume('up') ? 'up' : pad.consume('down') ? 'down' : pad.consume('left') ? 'left' : pad.consume('right') ? 'right' : null;
+      if (dir) {
+        const cur = idx >= 0 ? buttons[idx] : null;
+        const target = cur ? PadMenu.nearest(buttons, cur, dir) : (overlay.querySelector<HTMLButtonElement>('.inv-cell') ?? buttons[0]);
+        if (target && target !== cur) {
+          target.focus();
+          moved = dir === 'up' || dir === 'left' ? -1 : 1;
+        }
+      }
+    } else {
+      const prev = pad.consume('left') || pad.consume('up');
+      const next = pad.consume('right') || pad.consume('down');
+      if (prev) idx = idx <= 0 ? buttons.length - 1 : idx - 1;
+      else if (next) idx = idx + 1 >= buttons.length ? 0 : idx + 1;
+      if (prev || next) {
+        buttons[idx].focus();
+        moved = prev ? -1 : 1;
+      }
     }
+    if (moved) this.onMove?.(moved, overlay.id);
 
     // LB / RB page through tabbed overlays (the shrine menu listens for 'padtab').
     const lb = pad.consume('lb');
@@ -58,7 +74,7 @@ export class PadMenu {
     }
 
     if (pad.consume('a')) {
-      const target = idx >= 0 ? buttons[idx] : overlay.querySelector<HTMLButtonElement>('.cta-btn') ?? buttons[0];
+      const target = (document.activeElement && buttons.includes(document.activeElement as HTMLButtonElement)) ? (document.activeElement as HTMLButtonElement) : overlay.querySelector<HTMLButtonElement>('.cta-btn') ?? buttons[0];
       this.onConfirm?.(overlay.id);
       target.click();
     } else if (pad.consume('start') && overlay.id === 'pause-overlay') {
@@ -69,5 +85,32 @@ export class PadMenu {
     }
     pad.clearEdges();
     return true;
+  }
+
+  /** Nearest button from `cur` in a direction (centre-to-centre; the cross-axis offset counts double). Falls back to wrapping in DOM order. */
+  private static nearest(buttons: HTMLButtonElement[], cur: HTMLButtonElement, dir: 'up' | 'down' | 'left' | 'right'): HTMLButtonElement | null {
+    const c = cur.getBoundingClientRect();
+    const cx = c.left + c.width / 2;
+    const cy = c.top + c.height / 2;
+    let best: HTMLButtonElement | null = null;
+    let bestScore = Infinity;
+    for (const b of buttons) {
+      if (b === cur) continue;
+      const r = b.getBoundingClientRect();
+      const dx = r.left + r.width / 2 - cx;
+      const dy = r.top + r.height / 2 - cy;
+      const along = dir === 'up' ? -dy : dir === 'down' ? dy : dir === 'left' ? -dx : dx;
+      const across = dir === 'up' || dir === 'down' ? Math.abs(dx) : Math.abs(dy);
+      if (along < 4) continue;
+      const score = along + 2 * across;
+      if (score < bestScore) { bestScore = score; best = b; }
+    }
+    if (best) return best;
+    // nothing that way: step through the controls in DOM order (wrapping), so the whole screen stays reachable
+    const all = buttons;
+    const i = all.indexOf(cur);
+    if (dir === 'up' || dir === 'left') return all[(i - 1 + all.length) % all.length];
+    return all[(i + 1) % all.length];
+
   }
 }

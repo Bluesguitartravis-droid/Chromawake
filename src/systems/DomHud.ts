@@ -2,6 +2,14 @@ import * as THREE from 'three';
 import { VIB_TIER_NAMES } from './Vibrance';
 import { BoonDef, GameStateSnapshot } from '../types';
 
+/** v0.3.2 pause inventory: everything the pause screen shows (relics carried, active buffs, run stats). */
+export interface PauseInfo {
+  where: string;
+  stats: { key: string; label: string; value: string; cls?: string }[];
+  relics: { id: string; name: string; rarity: string; rarityName: string; color: string; desc: string; count: number; icon?: string; glyph: string }[];
+  buffs: { id: string; name: string; desc: string; secs: number; frac: number; icon?: string; glyph: string }[];
+}
+
 export interface HudCallbacks {
   onStart: () => void;
   onRestart: () => void;
@@ -27,6 +35,7 @@ export interface HudExtra {
   comboDrain: boolean;
   bonus: number;
   xp: { carried: number; thresholds: number[]; xpTier: number } | null;
+  /** Active timed buffs only (relics live in the pause inventory). */
   items: { key: string; glyph: string; name: string; count: number; color: string; buff: boolean; frac: number; rarity?: 'common' | 'uncommon' | 'legendary'; icon?: string; secs?: number }[];
 }
 
@@ -35,7 +44,7 @@ export class DomHud {
 
   private hudTop: HTMLElement;
   private hpDiamonds: HTMLDivElement[] = [];
-  private shieldText: HTMLElement;
+  private shieldPip: HTMLElement;
   private shieldFill: HTMLElement;
   private waveText: HTMLElement;
   private scoreText: HTMLElement;
@@ -77,7 +86,7 @@ export class DomHud {
       this.hpDiamonds.push(d);
     }
 
-    this.shieldText = document.getElementById('shield-text')!;
+    this.shieldPip = document.getElementById('shield-pip')!;
     this.shieldFill = document.getElementById('shield-fill')!;
     this.waveText = document.getElementById('wave-text')!;
     this.scoreText = document.getElementById('score-text')!;
@@ -113,26 +122,27 @@ export class DomHud {
   private extraEls: Record<string, HTMLElement> | null = null;
   private itemSig = '';
   private extraOn = false;
+  private lastXpTier = -1;
+  private toastTimeout: number | null = null;
 
   public syncExtra(x: HudExtra, combo: number): void {
     const el = (this.extraEls ??= {
-      dashText: document.getElementById('dash-text')!,
+      dashPip: document.getElementById('dash-pip')!,
       dashFill: document.getElementById('dash-fill')!,
       timer: document.getElementById('combo-timer-fill')!,
       xpFill: document.getElementById('xp-fill')!,
-      xpNext: document.getElementById('xp-next')!,
       items: document.getElementById('hud-items')!,
     });
     const d = x.dash;
-    const dt = d.state === 'ready' ? 'DASH READY' : d.state === 'charging' ? `CHARGE ${Math.round(d.frac * 100)}%` : d.state === 'dashing' ? 'DASHING' : 'DASH …';
-    if (el.dashText.textContent !== dt) el.dashText.textContent = dt;
-    el.dashText.classList.toggle('cool', d.state === 'cool');
+    el.dashPip.classList.toggle('ready', d.state === 'ready');
+    el.dashPip.classList.toggle('cool', d.state === 'cool');
+    el.dashPip.dataset.state = d.state;
     el.dashFill.style.width = `${Math.round(Math.max(0, Math.min(1, d.frac)) * 100)}%`;
     el.timer.style.width = `${Math.round(Math.max(0, Math.min(1, x.comboFrac)) * 100)}%`;
     el.timer.classList.toggle('drain', x.comboDrain);
     this.extraOn = !!x.xp;
     if (x.xp) {
-      const html = `${combo}× COMBO${x.bonus > 0 ? `<span class="bonus">+${x.bonus}</span>` : ''}`;
+      const html = `${combo}×${x.bonus > 0 ? `<span class="bonus">+${x.bonus}</span>` : ''}`;
       if (this.comboVal.innerHTML !== html) this.comboVal.innerHTML = html;
     }
     if (x.xp) {
@@ -140,37 +150,123 @@ export class DomHud {
       const k = Math.min(4, x.xp.xpTier);
       const frac = k >= 4 ? 0 : Math.max(0, Math.min(1, (x.xp.carried - th[k]) / Math.max(1, th[k + 1] - th[k])));
       el.xpFill.style.width = `${Math.min(100, (k + frac) * 25).toFixed(1)}%`;
-      const nx = k >= 4 ? 'MAX TIER' : `NEXT ${th[k + 1]}`;
-      if (el.xpNext.textContent !== nx) el.xpNext.textContent = nx;
+      // tier changes pop a brief toast instead of living on the HUD (MAX TIER, NEXT ... are on the pause screen)
+      if (this.lastXpTier >= 0 && k > this.lastXpTier) {
+        this.showToast(k >= 4 ? 'MAX TIER' : `${VIB_TIER_NAMES[k]} TIER`, `CARRIED ${x.xp.carried} XP`, HUD_TIER_COLORS[Math.min(4, k)], undefined, 1500);
+      }
+      this.lastXpTier = k;
+    } else {
+      this.lastXpTier = -1;
     }
-    const sig = x.items.map((q) => `${q.key}:${q.count}`).join('|');
+    const sig = x.items.map((q) => q.key).join('|');
     if (sig !== this.itemSig) {
       this.itemSig = sig;
       el.items.innerHTML = '';
       for (const q of x.items) {
         const c = document.createElement('div');
-        // v0.3.0: Tim's painted icon (rim baked in) or a placeholder plate with a rarity rim; the xN badge is HUD-side,
-        // inside the icon's reserved bottom-right zone (x >= 86, y >= 100 of 128); legendaries get a subtle pulse ring.
-        c.className = 'item-chip' + (q.buff ? ' buff' : '') + (q.icon ? ' icon' : ' ph') + (q.rarity ? ` r-${q.rarity}` : '');
+        // Only timed buffs live on the HUD: Tim's round clock-frame icon + a timer sweep + a small seconds readout.
+        c.className = 'item-chip buff' + (q.icon ? ' icon' : ' ph');
         c.dataset.item = q.key;
         c.style.color = q.color;
         c.title = q.name;
         const face = q.icon ? `<img src="${q.icon}" alt="" draggable="false">` : `<span class="g">${q.glyph}</span>`;
-        // v0.3.1: buff chips (round clock frame) show no stack badge; instead a HUD-side timer sweep + a small seconds readout.
-        c.innerHTML = q.buff
-          ? `${face}<span class="sweep"></span><span class="bs">${q.secs ?? ''}</span>`
-          : `${face}${q.count > 1 ? `<span class="n">x${q.count}</span>` : ''}`;
+        c.innerHTML = `${face}<span class="sweep"></span><span class="bs">${q.secs ?? ''}</span>`;
         el.items.appendChild(c);
       }
     }
     for (const q of x.items) {
-      if (!q.buff) continue;
       const c = el.items.querySelector<HTMLElement>(`[data-item="${q.key}"]`);
       const sw = c?.querySelector<HTMLElement>('.sweep');
       if (sw) sw.style.setProperty('--p', `${(Math.max(0, Math.min(1, q.frac)) * 360).toFixed(1)}deg`);
       const bs = c?.querySelector<HTMLElement>('.bs');
       if (bs && q.secs !== undefined && bs.textContent !== String(q.secs)) bs.textContent = String(q.secs);
     }
+  }
+
+  /** Small centre-top toast (relic / buff pickups, banking, tier changes). One at a time; a new one replaces the old. */
+  public showToast(title: string, sub: string, color = '#E5E1D8', icon?: string, ms = 2000): void {
+    const t = document.getElementById('hud-toast')!;
+    const ic = document.getElementById('toast-icon') as HTMLImageElement;
+    document.getElementById('toast-title')!.textContent = title;
+    document.getElementById('toast-sub')!.textContent = sub;
+    document.getElementById('toast-title')!.style.color = color;
+    (document.getElementById('toast-sub') as HTMLElement).style.display = sub ? '' : 'none';
+    t.style.color = color;
+    if (icon) { ic.src = icon; ic.hidden = false; } else ic.hidden = true;
+    t.classList.add('show');
+    if (this.toastTimeout !== null) window.clearTimeout(this.toastTimeout);
+    this.toastTimeout = window.setTimeout(() => { t.classList.remove('show'); this.toastTimeout = null; }, ms);
+  }
+
+  // ---- v0.3.2 pause inventory ----
+  private pauseSig = '';
+  private invSel = 0;
+  private invWired = false;
+
+  /** Fill the pause screen (relic grid, buffs, run stats). Cheap: only rebuilds the DOM when the content changed. */
+  public syncPause(info: PauseInfo): void {
+    const grid = document.getElementById('inv-grid')!;
+    if (!this.invWired) {
+      this.invWired = true;
+      grid.addEventListener('focusin', (ev) => {
+        const b = (ev.target as HTMLElement).closest<HTMLElement>('.inv-cell');
+        if (b) this.selectRelic(Number(b.dataset.idx));
+      });
+      grid.addEventListener('click', (ev) => {
+        const b = (ev.target as HTMLElement).closest<HTMLElement>('.inv-cell');
+        if (b) this.selectRelic(Number(b.dataset.idx));
+      });
+    }
+    document.getElementById('pause-where')!.textContent = info.where;
+    const sig = JSON.stringify([info.stats.map((q) => q.value), info.relics.map((r) => r.id + r.count), info.buffs.map((b) => b.id + b.secs)]);
+    if (sig === this.pauseSig) return;
+    this.pauseSig = sig;
+    const statsEl = document.getElementById('pause-stats')!;
+    statsEl.innerHTML = info.stats.map((q) => `<div class="st ${q.cls ?? ''}" data-stat="${q.key}"><span>${q.label}</span><b>${q.value}</b></div>`).join('');
+    const buffsEl = document.getElementById('pause-buffs')!;
+    buffsEl.innerHTML = info.buffs.length
+      ? info.buffs.map((b) => `<div class="pbuff" data-buff="${b.id}">${b.icon ? `<img src="${b.icon}" alt="">` : `<span>${b.glyph}</span>`}<span>${b.name}<br><span class="pd">${b.desc}</span></span><span class="bar"><i style="width:${Math.round(b.frac * 100)}%"></i></span><span class="pt">${b.secs}s</span></div>`).join('')
+      : '<div class="pnone">none active</div>';
+    document.getElementById('inv-count')!.textContent = info.relics.length ? `· ${info.relics.reduce((n, r) => n + r.count, 0)} HELD` : '';
+    this.relics = info.relics;
+    const focusedIdx = (document.activeElement as HTMLElement | null)?.classList.contains('inv-cell') ? Number((document.activeElement as HTMLElement).dataset.idx) : -1;
+    grid.innerHTML = '';
+    info.relics.forEach((r, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'inv-cell';
+      b.dataset.idx = String(i);
+      b.dataset.item = r.id;
+      b.style.setProperty('--rc', r.color);
+      b.title = r.name;
+      const face = r.icon ? `<img src="${r.icon}" alt="" draggable="false">` : `<span>${r.glyph}</span>`;
+      b.innerHTML = `${face}${r.count > 1 ? `<span class="n">x${r.count}</span>` : ''}`;
+      grid.appendChild(b);
+      if (i === focusedIdx) b.focus();
+    });
+    if (!info.relics.length) grid.innerHTML = '<div class="pnone">No relics yet. Open chests to find some.</div>';
+    this.selectRelic(Math.min(this.invSel, Math.max(0, info.relics.length - 1)));
+  }
+
+  private relics: PauseInfo['relics'] = [];
+
+  private selectRelic(i: number): void {
+    this.invSel = i;
+    const r = this.relics[i];
+    const grid = document.getElementById('inv-grid')!;
+    grid.querySelectorAll('.inv-cell').forEach((c, k) => c.classList.toggle('sel', k === i));
+    const name = document.getElementById('inv-name')!;
+    if (!r) {
+      name.textContent = 'RELICS';
+      name.style.color = '';
+      document.getElementById('inv-meta')!.textContent = '';
+      document.getElementById('inv-desc')!.textContent = 'Relics you find in chests stack up here. Move over one to read it.';
+      return;
+    }
+    name.textContent = r.name + (r.count > 1 ? `  ×${r.count}` : '');
+    name.style.color = r.color;
+    document.getElementById('inv-meta')!.textContent = `${r.rarityName}${r.count > 1 ? ` · ${r.count} STACKS` : ''}`;
+    document.getElementById('inv-desc')!.textContent = r.desc;
   }
 
   public showBanner(title: string, label: string, ms = 1750, color?: string): void {
@@ -352,22 +448,22 @@ export class DomHud {
     }
 
     if (snap.shieldActive) {
-      this.shieldText.textContent = 'SHIELD READY';
-      this.shieldText.classList.add('ready');
+      this.shieldPip.classList.add('ready');
+      this.shieldPip.title = 'Color shield ready';
       this.shieldFill.style.width = '100%';
-      this.shieldFill.style.backgroundColor = '#FF2A3A';
     } else {
       const steps = Math.min(shieldThreshold, Math.round(snap.shieldCharge * shieldThreshold));
-      this.shieldText.textContent = `SHIELD ${steps}/${shieldThreshold}`;
-      this.shieldText.classList.remove('ready');
+      this.shieldPip.classList.remove('ready');
+      this.shieldPip.title = `Color shield ${steps}/${shieldThreshold}`;
       this.shieldFill.style.width = `${Math.round(Math.max(0, Math.min(1, snap.shieldCharge)) * 100)}%`;
-      this.shieldFill.style.backgroundColor = '#F4A261';
     }
 
-    this.waveText.textContent = `WAVE ${snap.wave} • ${snap.enemiesAlive} FOES`;
-    this.scoreText.textContent = `SCORE ${snap.score}`;
+    const wt = `WAVE ${snap.wave} · ${snap.enemiesAlive} FOES`;
+    if (this.waveText.textContent !== wt) this.waveText.textContent = wt;
+    const sc = String(snap.score);
+    if (this.scoreText.textContent !== sc) this.scoreText.textContent = sc;
 
-    if (!this.extraOn) this.comboVal.textContent = `${snap.combo}x COMBO`;
+    if (!this.extraOn) this.comboVal.textContent = `${snap.combo}×`;
     this.comboVal.style.color = snap.combo >= 8 ? '#FF2A3A' : snap.combo >= 3 ? '#F4A261' : '#E5E1D8';
     if (snap.combo > this.lastCombo && snap.combo > 0) {
       this.comboVal.style.transform = 'scale(1.15)';
@@ -382,12 +478,12 @@ export class DomHud {
     const tier = Math.max(0, Math.min(VIB_TIER_NAMES.length - 1, snap.vibTier));
     const tierColor = HUD_TIER_COLORS[tier];
     this.hueFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
-    this.hueState.textContent = `${VIB_TIER_NAMES[tier]} ${pct}%`;
+    this.hueState.textContent = VIB_TIER_NAMES[tier];
+    this.hueState.title = `${pct}%`;
     this.hueState.style.color = tierColor;
     this.hueFill.style.backgroundColor = tierColor;
 
-    this.muteBtn.textContent = snap.muted ? 'MUTE' : 'SFX';
-    this.muteBtn.classList.toggle('muted', snap.muted);
+    this.muteBtn.textContent = snap.muted ? 'SOUND: OFF' : 'SOUND: ON';
     this.pauseBtn.textContent = snap.paused ? '▶' : 'II';
   }
 }

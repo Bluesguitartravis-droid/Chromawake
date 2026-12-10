@@ -1,0 +1,125 @@
+{
+ "720x720": {
+  "W": 720,
+  "H": 720,
+  "coveragePct": 3.6,
+  "bboxPct": 10.2,
+  "bbox": [
+   16,
+   16,
+   704,
+   92
+  ],
+  "boxes": 28,
+  "clipped": [],
+  "trunc": [],
+  "overlaps": [
+   [
+    "IMG",
+    "sweep"
+   ],
+   [
+    "IMG",
+    "bs"
+   ],
+   [
+    "sweep",
+    "bs"
+   ],
+   [
+    "IMG",
+    "sweep"
+   ],
+   [
+    "IMG",
+    "bs"
+   ],
+   [
+    "sweep",
+    "bs"
+   ]
+  ]
+ },
+ "1280x720": {
+  "W": 1280,
+  "H": 720,
+  "coveragePct": 2,
+  "bboxPct": 10.4,
+  "bbox": [
+   16,
+   16,
+   1264,
+   92
+  ],
+  "boxes": 28,
+  "clipped": [],
+  "trunc": [],
+  "overlaps": [
+   [
+    "IMG",
+    "sweep"
+   ],
+   [
+    "IMG",
+    "bs"
+   ],
+   [
+    "sweep",
+    "bs"
+   ],
+   [
+    "IMG",
+    "sweep"
+   ],
+   [
+    "IMG",
+    "bs"
+   ],
+   [
+    "sweep",
+    "bs"
+   ]
+  ]
+ },
+ "480x480": {
+  "W": 480,
+  "H": 480,
+  "coveragePct": 5.3,
+  "bboxPct": 12.3,
+  "bbox": [
+   11,
+   11,
+   469,
+   72
+  ],
+  "boxes": 28,
+  "clipped": [],
+  "trunc": [],
+  "overlaps": [
+   [
+    "IMG",
+    "sweep"
+   ],
+   [
+    "IMG",
+    "bs"
+   ],
+   [
+    "sweep",
+    "bs"
+   ],
+   [
+    "IMG",
+    "sweep"
+   ],
+   [
+    "IMG",
+    "bs"
+   ],
+   [
+    "sweep",
+    "bs"
+   ]
+  ]
+ }
+}

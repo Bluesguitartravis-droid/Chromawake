@@ -11,7 +11,7 @@ import { PadMenu } from './input/PadMenu';
 import { resolveAim, stickToWorld } from './input/aim';
 import { loadRecords, saveRecords, SaveRecord, setTouchControls } from './platform';
 import { resolveArenaObstacles } from './systems/ArenaPhysics';
-import { DomHud, type HudExtra } from './systems/DomHud';
+import { DomHud, type HudExtra, type PauseInfo } from './systems/DomHud';
 import { HarborArena } from './systems/HarborArena';
 import { ModelLibrary } from './systems/ModelLibrary';
 import { TEST_ROOM_ENEMIES, TEST_ROOM_PIT_Y, TEST_ROOM_SPAWN, TestRoom } from './systems/TestRoom';
@@ -32,7 +32,7 @@ import {
 import { DecorQuality, IslandDecor, loadDecorQuality, PALETTES, PickupState, saveDecorQuality } from './systems/IslandDecor';
 import { assetRegistry } from './assets/registry';
 import { IslandKit } from './systems/IslandKit';
-import { COMBO_DRAIN_RATE, COMBO_HIT_KEEP, COMBO_HOLD, HOME_LEVEL, palette, Vibrance, VIB_COMBO_BONUS, VIB_XP_THRESHOLDS } from './systems/Vibrance';
+import { COMBO_DRAIN_RATE, COMBO_HIT_KEEP, COMBO_HOLD, HOME_LEVEL, palette, Vibrance, VIB_COMBO_BONUS, VIB_TIER_NAMES, VIB_XP_THRESHOLDS } from './systems/Vibrance';
 import { PaintBloom, PaintMotes } from './systems/PaintFx';
 import { DECOR_DENSITY } from './systems/IslandDecor';
 import {
@@ -111,6 +111,7 @@ export class Game3D {
   private shakeTimer = 0;
   private shakeIntensity = 0;
   private paused = false;
+  private hudWhere = '';
   private simTime = 0;
   private waveTransitionDelay = 0;
   private debugHoldWave = false;
@@ -314,6 +315,7 @@ export class Game3D {
       this.rafId = window.requestAnimationFrame(tick);
       this.timer.update(now);
       this.pad.poll();
+      document.body.classList.toggle('has-pad', this.pad.connected);
       if (this.pad.consume('select')) this.diag.toggle();
       this.padMenu.update(this.pad, now);
       this.diag.frame(now);
@@ -1107,7 +1109,8 @@ export class Game3D {
     }
     this.islandsHud.setBoss(boss ? { name: `HARBOR COLOSSUS — ISLAND ${boss.islandIndex}`, hp: boss.hp, maxHp: boss.maxHp } : null);
     const where = c === home ? `HOME • TIER ${this.islandSave.homeTier}` : `ISLAND ${c} • LV ${difficultyFor(c).level}`;
-    this.islandsHud.sync(where, this.carriedXp, this.islandSave.banked);
+    this.hudWhere = where;
+    this.islandsHud.sync(where, this.carriedXp);
 
     if (this.islandPit) this.islandPit.position.set(p.x, ISLANDS_PIT_Y - 4, p.z);
     if (this.shrineCrystal) {
@@ -1123,6 +1126,7 @@ export class Game3D {
       this.carriedXp = 0;
       saveIslandSave(this.islandSave);
       this.hud.spawnFloatingText(this.player.x, this.player.y + 2.6, this.player.z, `+${n} XP BANKED`, '#8FD6C8');
+      this.hud.showToast(`+${n} XP BANKED`, `TOTAL BANKED ${this.islandSave.banked}`, '#8FD6C8', undefined, 2000);
       soundManager.play('shrine_bank', 0.75, n >= 200 ? 400 : n >= 60 ? 200 : 0);
     }
     this.player.hp = this.player.maxHp; // the shrine also restores you
@@ -1640,6 +1644,7 @@ export class Game3D {
       this.dashPrevHeld = this.isDashHeld();
       this.keysJustPressed.clear();
       this.hud.sync(this.getSnapshot(), this.shieldNeed());
+      this.hud.syncPause(this.pauseInfo());
       return;
     }
 
@@ -1760,7 +1765,48 @@ export class Game3D {
     this.hud.syncExtra(this.hudExtra(), this.combo);
   }
 
-  /** v0.3.0 HUD extras: dash readout, combo hold / drain, carried-XP meter, item + buff row. */
+  /** v0.3.2 pause screen content: run stats, active buffs and every relic carried. */
+  private pauseInfo(): PauseInfo {
+    const isl = this.mode === 'islands';
+    const stats: PauseInfo['stats'] = [];
+    if (isl) {
+      const k = Math.min(4, this.vib.xpTier);
+      stats.push({ key: 'carried', label: 'CARRIED', value: String(this.carriedXp), cls: 'carried' });
+      stats.push({ key: 'banked', label: 'BANKED', value: String(this.islandSave.banked), cls: 'banked' });
+      stats.push({ key: 'tier', label: 'TIER', value: k >= 4 ? 'MAX' : VIB_TIER_NAMES[k] });
+      stats.push({ key: 'combo', label: 'COMBO', value: `${this.combo}×${this.vib.bonus > 0 ? ` +${this.vib.bonus}` : ''}` });
+    } else if (this.mode === 'arena') {
+      stats.push({ key: 'wave', label: 'WAVE', value: String(this.wave) });
+      stats.push({ key: 'score', label: 'SCORE', value: String(this.score), cls: 'carried' });
+      stats.push({ key: 'combo', label: 'COMBO', value: `${this.combo}×` });
+      stats.push({ key: 'best', label: 'PEAK COMBO', value: `${this.maxCombo}×` });
+    } else {
+      stats.push({ key: 'combo', label: 'COMBO', value: `${this.combo}×` });
+    }
+    const relics: PauseInfo['relics'] = [];
+    const buffs: PauseInfo['buffs'] = [];
+    if (this.lootActive()) {
+      const store = this.lootStore();
+      for (const it of ITEMS) {
+        const n = store.items[it.id] ?? 0;
+        if (n > 0) {
+          const ic = ITEM_ICONS[it.id];
+          relics.push({ id: it.id, name: it.name, rarity: it.rarity, rarityName: RARITY_NAMES[it.rarity], color: RARITY_COLORS[it.rarity], desc: it.desc, count: n, icon: ic ? iconUrl(ic) : undefined, glyph: it.glyph });
+        }
+      }
+      for (const b of store.buffs) {
+        const d = buffDef(b.id);
+        if (d && b.t > 0) {
+          const ic = ITEM_ICONS[b.id];
+          buffs.push({ id: b.id, name: d.name, desc: d.desc, secs: Math.ceil(b.t), frac: b.t / d.seconds, icon: ic ? iconUrl(ic) : undefined, glyph: d.glyph });
+        }
+      }
+    }
+    const where = isl ? this.hudWhere : this.mode === 'arena' ? `ARENA · WAVE ${this.wave}` : 'TEST ROOM';
+    return { where, stats, relics, buffs };
+  }
+
+  /** v0.3.0 HUD extras: dash readout, combo hold / drain, carried-XP meter, active buff chips (relics are on the pause screen). */
   private hudExtra(): HudExtra {
     const dd = this.player.getDashDebug();
     const cdMax = Math.max(0.001, dd.lastCooldownApplied || 1);
@@ -1781,13 +1827,6 @@ export class Game3D {
         if (d) {
           const ic = ITEM_ICONS[b.id];
           items.push({ key: b.id, glyph: d.glyph, name: d.name, count: 1, color: RARITY_COLORS.buff, buff: true, frac: b.t / d.seconds, icon: ic ? iconUrl(ic) : undefined, secs: Math.ceil(b.t) });
-        }
-      }
-      for (const it of ITEMS) {
-        const n = store.items[it.id] ?? 0;
-        if (n > 0) {
-          const ic = ITEM_ICONS[it.id];
-          items.push({ key: it.id, glyph: it.glyph, name: it.name, count: n, color: RARITY_COLORS[it.rarity], buff: false, frac: 1, rarity: it.rarity, icon: ic ? iconUrl(ic) : undefined });
         }
       }
     }
@@ -2061,7 +2100,8 @@ export class Game3D {
       persist();
       if (banner) {
         const cnt = sv.items[id];
-        this.hud.showBanner(it.name + (cnt > 1 ? `  x${cnt}` : ''), `${RARITY_NAMES[it.rarity]} • ${it.desc}`, 2200, RARITY_COLORS[it.rarity]);
+        const ic = ITEM_ICONS[id];
+        this.hud.showToast(it.name + (cnt > 1 ? `  x${cnt}` : ''), `${RARITY_NAMES[it.rarity]} · ${it.desc}`, RARITY_COLORS[it.rarity], ic ? iconUrl(ic) : undefined, 2200);
         if (sound) this.relicSting(it.rarity);
       }
       return true;
@@ -2074,7 +2114,8 @@ export class Game3D {
       this.procLog.buffs++;
       persist();
       if (banner) {
-        this.hud.showBanner(bf.name, `BUFF • ${bf.desc}`, 2000, RARITY_COLORS.buff);
+        const ic = ITEM_ICONS[id];
+        this.hud.showToast(bf.name, `BUFF · ${bf.desc}`, RARITY_COLORS.buff, ic ? iconUrl(ic) : undefined, 2000);
         soundManager.play('shield_up', 0.7, 300);
       }
       return true;
@@ -2126,6 +2167,7 @@ export class Game3D {
         const award = enemy.xpValue * 2;
         this.islandSave.banked += award; // straight into BANKED: safe from death
         this.hud.spawnFloatingText(enemy.x, topY, enemy.z, `+${award} XP BANKED`, '#FFD76A');
+        this.hud.showToast(`+${award} XP BANKED`, `TOTAL BANKED ${this.islandSave.banked}`, '#FFD76A', undefined, 2000);
         this.lastBossKill = { awakened: true, xp: enemy.xpValue, bankedAdded: award, carriedAdded: 0, island: enemy.islandIndex };
       } else {
         const gain = Math.round(enemy.xpValue * this.stats.xpMult);
@@ -2604,6 +2646,9 @@ export class Game3D {
         },
         giveXp: (n: number) => {
           self.carriedXp += Math.max(0, Math.floor(n));
+        },
+        setBanked: (n: number) => {
+          self.islandSave.banked = Math.max(0, Math.floor(n));
         },
         teleportIsland: (i: number) => {
           if (self.mode !== 'islands' || !self.islands) return;
