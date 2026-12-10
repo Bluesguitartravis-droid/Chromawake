@@ -277,6 +277,34 @@ export class ModelLibrary {
     }
   }
 
+  /**
+   * v0.3.3: many copies of a static prop as ONE InstancedMesh per template mesh (ink hulls included; their shader is
+   * instancing-aware). Materials are the shared template ones. Draws = template meshes, not copies x meshes.
+   */
+  public instanced(key: ModelKey, placements: THREE.Matrix4[]): THREE.Group {
+    const g = new THREE.Group();
+    g.name = `${key}_instanced`;
+    const tpl = this.templates.get(key);
+    if (!tpl || !placements.length) return g;
+    tpl.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(tpl.matrixWorld).invert();
+    const local = new THREE.Matrix4();
+    const m = new THREE.Matrix4();
+    tpl.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      local.multiplyMatrices(inv, o.matrixWorld);
+      const im = new THREE.InstancedMesh(o.geometry, o.material, placements.length);
+      im.name = o.name.endsWith('_outline') ? `${o.name.slice(0, -8)}_inst_outline` : `${o.name}_inst`;
+      for (let i = 0; i < placements.length; i++) im.setMatrixAt(i, m.multiplyMatrices(placements[i], local));
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = false;
+      im.receiveShadow = o.receiveShadow;
+      im.computeBoundingSphere();
+      g.add(im);
+    });
+    return g;
+  }
+
   public instantiate(key: ModelKey, cloneMaterials = true): THREE.Group {
     const tpl = this.templates.get(key);
     if (!tpl) {

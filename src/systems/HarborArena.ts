@@ -277,14 +277,9 @@ export class HarborArena {
       this.pillarGroups.push({ x: p.x, z: p.z, group: pillar });
     }
 
-    // 4. Cargo crates around harbor corners
-    for (let i = 0; i < ARENA_CRATES.length; i++) {
-      const c = ARENA_CRATES[i];
-      const crate = this.models.instantiate('harbor_crate', false);
-      crate.position.set(c.x, 0, c.z);
-      crate.rotation.y = (i % 3) * 0.18 - 0.12;
-      this.group.add(crate);
-    }
+    // 4. Cargo crates around harbor corners (v0.3.3: one instanced draw per crate mesh / ink hull, not per crate)
+    const place = (x: number, z: number, ry: number) => new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry), new THREE.Vector3(1, 1, 1));
+    this.group.add(this.models.instanced('harbor_crate', ARENA_CRATES.map((c, i) => place(c.x, c.z, (i % 3) * 0.18 - 0.12))));
 
     // 5. Mooring bollards along pier perimeter
     const bollardPositions: Array<[number, number]> = [
@@ -299,11 +294,7 @@ export class HarborArena {
       [-5.5, ARENA_HALF_D - 0.45],
       [5.5, ARENA_HALF_D - 0.45],
     ];
-    for (const [bx, bz] of bollardPositions) {
-      const bollard = this.models.instantiate('harbor_bollard', false);
-      bollard.position.set(bx, 0, bz);
-      this.group.add(bollard);
-    }
+    this.group.add(this.models.instanced('harbor_bollard', bollardPositions.map(([bx, bz]) => place(bx, bz, 0))));
 
     // 6. Soft radial foggy floor wisps drifting over the pier
     const fogTex = this.createSoftFogTexture();
