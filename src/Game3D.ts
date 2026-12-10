@@ -31,6 +31,8 @@ import {
 } from './systems/Islands';
 import { DecorQuality, IslandDecor, loadDecorQuality, PALETTES, PickupState, saveDecorQuality } from './systems/IslandDecor';
 import { assetRegistry } from './assets/registry';
+import { GauntletView } from './systems/GauntletView';
+import { gauntletReach } from './systems/Gauntlet';
 import { IslandKit } from './systems/IslandKit';
 import { COMBO_DRAIN_RATE, COMBO_HIT_KEEP, COMBO_HOLD, HOME_LEVEL, palette, Vibrance, VIB_COMBO_BONUS, VIB_TIER_NAMES, VIB_XP_THRESHOLDS } from './systems/Vibrance';
 import { PaintBloom, PaintMotes } from './systems/PaintFx';
@@ -216,6 +218,10 @@ export class Game3D {
   // ---- v0.2.7 vibrance: combo -> world colour ----
   private vib = new Vibrance();
   private bloom = new PaintBloom();
+  private gtView: GauntletView | null = null;
+  private gtFalls = 0;
+  private fadeT = 0;
+  private fadeEl: HTMLDivElement | null = null;
   private motes = new PaintMotes();
   /** Debug: keep the combo timer pinned so screenshots / checks can hold a tier. */
   private comboHold = false;
@@ -563,6 +569,24 @@ export class Game3D {
     }
   }
 
+  private startFade(): void {
+    if (!this.fadeEl) {
+      const el = document.createElement('div');
+      el.id = 'gt-fade';
+      el.style.cssText = 'position:fixed;inset:0;background:#1c1a17;opacity:0;pointer-events:none;z-index:40';
+      document.body.appendChild(el);
+      this.fadeEl = el;
+    }
+    this.fadeT = 0.5;
+    this.fadeEl.style.opacity = '0.9';
+  }
+
+  private tickFade(dt: number): void {
+    if (this.fadeT <= 0 || !this.fadeEl) return;
+    this.fadeT = Math.max(0, this.fadeT - dt);
+    this.fadeEl.style.opacity = (0.9 * (this.fadeT / 0.5)).toFixed(3);
+  }
+
   /** Pit fall: small damage, respawn at last safe ground (nudged inward), brief i-frames. */
   private handlePitFall(): void {
     const world = this.player.world;
@@ -573,6 +597,20 @@ export class Game3D {
     const p = this.player;
     p.cancelDashCharge();
     p.hp = Math.max(1, p.hp - 1);
+    const gt = this.mode === 'islands' ? this.gtView?.respawnSpot() ?? null : null;
+    if (gt) {
+      // v0.3.5 gauntlet fall: back to the start (or last checkpoint), -1 HP (never below 1), fade + splash, combo kept.
+      this.gtFalls += 1;
+      this.bloom.spawn(p.x, Math.max(p.y, this.gtView!.activeFloor() - 1), p.z, 1.6, 0x6cc3c0, 0.6);
+      p.respawnAt(gt.x, gt.y, gt.z);
+      p.invulnTimer = Math.max(p.invulnTimer, 1.0);
+      this.camTarget.set(gt.x, gt.y + 0.8, gt.z);
+      this.startFade();
+      this.bloom.spawn(gt.x, gt.y + 0.05, gt.z, 1.2, 0xf4c95d, 0);
+      Rumble.hurt();
+      this.hud.spawnFloatingText(gt.x, gt.y + 2.4, gt.z, 'FELL  -1', '#E63946');
+      return;
+    }
     let { x, y, z } = p.lastSafe;
     let blk = world.blockAt(x, z, y + 0.01);
     if (!blk) {
@@ -659,6 +697,11 @@ export class Game3D {
     this.recallBlocked = false;
     this.onShrine = false;
     this.pitFalls = 0;
+    this.gtFalls = 0;
+    if (this.gtView) {
+      this.gtView.active = null;
+      this.gtView.checkpoint = null;
+    }
     this.score = 0;
     this.wave = 1;
     this.lastBossWave = -99;
@@ -728,7 +771,8 @@ export class Game3D {
     this.decor = new IslandDecor(this.models.textures.toonGradient, assetRegistry);
     this.decor.quality = this.decorQuality;
     this.decor.onScatter = () => soundManager.playCue('bird_flap', 1, (Math.random() - 0.5) * 300);
-    this.islandGroup.add(this.islandMesh.group, this.shrine, this.islandPit, this.decor.group);
+    this.gtView = new GauntletView(this.models.textures.toonGradient);
+    this.islandGroup.add(this.islandMesh.group, this.shrine, this.islandPit, this.decor.group, this.gtView.group);
     this.islandGroup.visible = false;
     this.scene.add(this.islandGroup);
   }
@@ -781,13 +825,14 @@ export class Game3D {
       const isl = chain.get(i);
       wins.push(isl);
       const tint = PALETTES[isl.decor.palette].tint;
-      for (const blk of isl.blocks) tinted.push({ ...blk, tint });
+      for (const blk of isl.blocks) if (!/_gt\d/.test(blk.name)) tinted.push({ ...blk, tint });
     }
     if (this.islandKit) this.islandKit.setWindow(wins, this.islandSave.seed, (isl) => PALETTES[isl.decor.palette].tint);
     else this.islandMesh.setBlocks(tinted, (blk) => blk.top - ISLAND_DEPTH);
     // v0.3.0: chests pre-roll their rarity as they enter the window (Tim's models show it; opening draws from that pool).
     for (const isl of wins) for (const pk of isl.pickups) if (pk.kind === 'loot' && !pk.rarity) pk.rarity = presetRarity(pk.loot ?? 'small', this.islandSave.upgrades.luck, this.islandSave.seed, pk.id);
     this.decor?.setWindow(wins, this.donePickups());
+    this.gtView?.setWindow(wins);
     this.beaconIsland = -2;
     const big = 1e5;
     this.player.world = new BlockWorld(blocks, { minX: -big, maxX: big, minZ: -big, maxZ: big });
@@ -1753,7 +1798,22 @@ export class Game3D {
       else this.player.tryStrike();
     }
 
+    if (this.mode === 'islands' && this.gtView) {
+      const p = this.player;
+      const c = this.gtView.update(dt, p);
+      if (c.dx !== 0 || c.dz !== 0) {
+        p.x += c.dx;
+        p.z += c.dz;
+      }
+    }
     this.player.update(dt, this.simTime, moveX, moveZ);
+    if (this.mode === 'islands' && this.gtView && this.player.world instanceof BlockWorld) {
+      const p = this.player;
+      this.gtView.track(p, p.world instanceof BlockWorld ? (p.world.blockAt(p.x, p.z, p.y + 0.01)?.name ?? null) : null);
+      // Gauntlet fall: trigger early (well before the void plane) so the reset reads at once.
+      if (this.gtView.active && p.y < this.gtView.activeFloor() - 4) this.handlePitFall();
+    }
+    this.tickFade(dt);
     if (this.mode === 'testroom' && this.player.y < TEST_ROOM_PIT_Y) this.handlePitFall();
     if (this.mode === 'islands') {
       if (this.player.y < ISLANDS_PIT_Y) this.handlePitFall();
@@ -2974,6 +3034,84 @@ export class Game3D {
           };
         },
         listSecrets: (n = 30) => self.secretList(n),
+        /** v0.3.5 gauntlet hooks. */
+        gauntletInfo: (i: number) => {
+          const chain = self.islands ?? new IslandChain(self.islandSave.seed);
+          const g = chain.get(i).branch?.gauntlet;
+          if (!g) return null;
+          return { island: g.island, tier: g.tier, large: g.large, period: g.period, start: { ...g.start }, attempts: g.attempts, fallback: g.fallback, checkpoints: [...g.checkpoints], bounds: { ...g.bounds },
+            plats: g.plats.map((p) => ({ kind: p.kind, name: p.block.name, cx: p.cx, cz: p.cz, w: p.w, d: p.d, top: p.top, dashGap: !!p.dashGap, amp: p.amp ?? 0 })) };
+        },
+        gauntletIslands: (n = 30) => {
+          const chain = self.islands ?? new IslandChain(self.islandSave.seed);
+          const out: number[] = [];
+          for (let i = 1; i <= n; i++) if (chain.get(i).branch?.gauntlet) out.push(i);
+          return out;
+        },
+        gauntletSweep: (seeds: number[], maxIsland = 40) => {
+          const out = { islands: 0, gauntlets: 0, okBase: 0, okFast: 0, kinds: {} as Record<string, number>, deterministic: true, maxTier: 0 };
+          for (const seed of seeds) {
+            const a = new IslandChain(seed);
+            const b = new IslandChain(seed);
+            for (let i = 0; i <= maxIsland; i++) {
+              out.islands++;
+              const g = a.get(i).branch?.gauntlet;
+              const h = b.get(i).branch?.gauntlet;
+              if (JSON.stringify(g?.plats.map((p) => [p.kind, p.cx, p.cz, p.w, p.d, p.top, p.amp ?? 0])) !== JSON.stringify(h?.plats.map((p) => [p.kind, p.cx, p.cz, p.w, p.d, p.top, p.amp ?? 0]))) out.deterministic = false;
+              if (!g) continue;
+              out.gauntlets++;
+              out.maxTier = Math.max(out.maxTier, g.tier);
+              if (gauntletReach(g, 1).ok) out.okBase++;
+              if (gauntletReach(g, 1.8).ok) out.okFast++;
+              for (const p of g.plats) out.kinds[p.kind] = (out.kinds[p.kind] ?? 0) + 1;
+            }
+          }
+          return out;
+        },
+        gtState: () => {
+          const v = self.gtView;
+          const p = self.player;
+          const blk = p.world instanceof BlockWorld ? p.world.blockAt(p.x, p.z, p.y + 0.01) : null;
+          return { active: v?.active?.island ?? null, checkpoint: v?.checkpoint?.block.name ?? null, clock: v?.clock ?? 0, carried: v?.carried ?? 0, crumbles: v?.crumbles ?? 0, falls: self.gtFalls, count: v?.count ?? 0,
+            fade: self.fadeEl ? Number(self.fadeEl.style.opacity) : 0, x: p.x, y: p.y, z: p.z, hp: p.hp, grounded: p.grounded, on: blk?.name ?? null, pitFalls: self.pitFalls };
+        },
+        gtVisible: (on: boolean) => {
+          if (self.gtView) self.gtView.group.visible = on;
+        },
+        gtCrumbleState: (name: string) => self.gtView?.crumbleState(name) ?? null,
+        gtBlock: (name: string) => {
+          const b = (self.player.world instanceof BlockWorld ? self.player.world.blocks : []).find((q) => q.name === name);
+          return b ? { ...b } : null;
+        },
+        /** Stand the hero on gauntlet platform k of island i (k = -1: the start on the island edge). */
+        teleportGauntlet: (i: number, k: number) => {
+          if (self.mode !== 'islands' || !self.islands) return null;
+          const g = self.islands.get(i).branch?.gauntlet;
+          if (!g) return null;
+          self.updateIslandWindow(g.start.x);
+          let x = g.start.x;
+          let y = g.start.y;
+          let z = g.start.z;
+          if (k >= 0) {
+            const b = g.plats[k].block;
+            x = (b.minX + b.maxX) / 2;
+            z = (b.minZ + b.maxZ) / 2;
+            y = b.top;
+          }
+          self.player.respawnAt(x, y, z);
+          self.camTarget.set(x, y + 0.8, z);
+          self.gtView?.track(self.player, k >= 0 ? g.plats[k].block.name : 'floor');
+          return { x, y, z };
+        },
+        /** Bot: drive the hero with a scripted input function (null to stop). */
+        gtBot: (fn: ((t: number) => { moveX: number; moveZ: number; jump: boolean; dash: boolean }) | null) => {
+          if (!fn) {
+            self.botInput = null;
+            return;
+          }
+          const t0 = self.simTime;
+          self.botInput = () => ({ ...fn(self.simTime - t0), strikeAt: null, aim: null });
+        },
         teleportSecret: (k: number) => {
           if (self.mode !== 'islands' || !self.islands) return null;
           const list = self.secretList(30);

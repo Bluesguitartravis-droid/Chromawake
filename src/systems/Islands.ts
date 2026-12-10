@@ -395,8 +395,8 @@ export class IslandChain {
         };
         const gcx = (block.minX + block.maxX) / 2;
         const gcz = (block.minZ + block.maxZ) / 2;
-        pickups.push({ id: `${i}:chest:branch`, kind: 'chest', where: 'branch', x: gcx - 1.6, y: block.top, z: gcz, baseXp: PICKUP_XP.branchChest });
-        pickups.push({ id: `${i}:loot:gt`, kind: 'loot', loot: large ? 'large' : 'small', x: gcx + 1.6, y: block.top, z: gcz, baseXp: LOOT_CHEST_COST[large ? 'large' : 'small'] });
+        pickups.push({ id: `${i}:chest:branch`, kind: 'chest', where: 'branch', x: gcx - 0.5, y: block.top, z: gcz, baseXp: PICKUP_XP.branchChest });
+        pickups.push({ id: `${i}:loot:gt`, kind: 'loot', loot: large ? 'large' : 'small', x: gcx + 2.0, y: block.top, z: gcz, baseXp: LOOT_CHEST_COST[large ? 'large' : 'small'] });
         let m = 0;
         gt.plats.forEach((p, k) => {
           if (p.kind === 'goal' || p.kind === 'move' || p.kind === 'circle' || k % 2 === 0) return;

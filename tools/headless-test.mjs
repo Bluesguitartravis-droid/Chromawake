@@ -14,6 +14,7 @@ const ROOM_ONLY = process.argv.includes('--room-only');
 const LIFE_ONLY = process.argv.includes('--life-only'); // dev: run only the v0.2.6 island-life + v0.2.7 vibrance checks
 const V030_ONLY = process.argv.includes('--v030-only'); // dev: run only the v0.3.0 checks
 const GFX_ONLY = process.argv.includes('--gfx-only'); // dev: run only the v0.3.3 graphics checks
+const V035_ONLY = process.argv.includes('--v035-only'); // dev: run only the v0.3.5 gauntlet checks
 const V034_ONLY = process.argv.includes('--v034-only'); // dev: run only the v0.3.4 shared-upgrade / new-item checks
 const ISLANDS_ONLY = process.argv.includes('--islands-only') || LIFE_ONLY; // dev: run only the ISLANDS checks // dev: skip the arena section, run only the test-room checks
 fs.mkdirSync(OUT, { recursive: true });
@@ -54,7 +55,7 @@ if (SKIP_PAD) {
   await page.click('#btn-start'); await sleep(3000);
   await page.keyboard.down('ArrowRight'); await sleep(1500); await page.keyboard.up('ArrowRight'); await sleep(5000);
   await page.screenshot({ path: `${OUT}/play.png` });
-} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY) {
+} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY) {
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const st = () => page.evaluate(() => window.game.state);
   // Android Back on the title: first press only toasts, second within 2 s exits via the wrapper bridge.
@@ -269,7 +270,7 @@ if (SKIP_PAD) {
   check('pad A picks boon and resumes play', (await st()).screen === 'playing', (await st()).screen);
 }
 
-if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY) {
+if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY) {
   // ---- Platforming test room ----
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const R = () => page.evaluate(() => window.game.debug.room());
@@ -423,7 +424,7 @@ if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY) {
   const arenaBack = await page.evaluate(() => { const r = window.game.debug.room(); return { s: window.game.state.screen, m: r.mode, y: r.y, g: r.groundY }; });
   check('room: arena game still starts normally after the test room', arenaBack.s === 'playing' && arenaBack.m === 'arena' && arenaBack.g === 0, JSON.stringify(arenaBack));
 }
-if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY) {
+if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY) {
   // ---- ISLANDS mode ----
   const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
   const IS = () => page.evaluate(() => window.game.debug.getIslandState());
@@ -612,7 +613,7 @@ if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY) {
   // v0.2.6: live (real-time, enemies mid-attack) budgets raised by the 15-draw decoration allowance; the deterministic per-location budget is the 'life: draw budgets' check.
   check('islands: draw calls within budget (home/boss <= 105, 3-enemy island <= 145, 6-enemy island <= 205 live; arena ~300)', rHome.calls <= 105 && rBoss.calls <= 105 && rIsland.calls <= 145 && rDense.calls <= 205, JSON.stringify({ rHome, rIsland, rBoss, rDense, nDense }));
 }
-if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY) {
+if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY) {
   // ---- v0.2.6: larger islands, exploration, life, audio pack ----
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.setDecorQuality('high'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ' })); });
@@ -645,25 +646,23 @@ if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY) {
 
   // Secrets: side branches need a near-full charge (harder than any main gap) and are reachable from their take-off.
   const secrets = await D(() => window.game.debug.listSecrets(30));
+  // v0.3.5: side branches are reached through a platforming gauntlet (the old single long dash is gone): the take-off is the
+  // gauntlet start on the island edge, the branch block is its goal platform, and the floating motes sit over its platforms.
   const branchRes = await D(() => {
-    const g = window.game; const d = g.debug; const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'ShiftLeft' }));
-    const list = d.listSecrets(30); const out = [];
+    const g = window.game; const d = g.debug; const list = d.listSecrets(30); const out = [];
     for (let k = 0; k < list.length && out.length < 3; k++) {
       const s = list[k]; if (!s.branch) continue;
-      d.setHp(9); g.sim(0.5); d.teleportSecret(k); d.setDashAim(s.branch.dir.x, s.branch.dir.z); g.sim(0.1);
-      const pit0 = d.getIslandState().pitFalls; const motes0 = d.islandPickups().filter((p) => p.kind === 'mote' && p.done && p.id.startsWith(`${s.island}:mote:b`)).length;
-      key('keydown'); g.sim(0.7); key('keyup'); g.sim(1.4);
-      const st = d.getIslandState(); const b = s.branch.block;
-      const on = st.x >= b.minX && st.x <= b.maxX && st.z >= b.minZ && st.z <= b.maxZ;
-      const motes = d.islandPickups().filter((p) => p.kind === 'mote' && p.done && p.id.startsWith(`${s.island}:mote:b`)).length - motes0;
-      out.push({ k, island: s.island, gap: s.branch.gap, charge: +s.branch.baseCharge.toFixed(2), ok: on && st.grounded && Math.abs(st.y - s.y) < 1e-6 && st.pitFalls === pit0, motes });
+      const gi = d.gauntletInfo(s.island); d.teleportSecret(k); g.sim(0.3); const st = d.gtState();
+      const goal = gi.plats[gi.plats.length - 1];
+      const motes = d.islandInfo(s.island).pickups.filter((p) => p.kind === 'mote' && p.id.startsWith(`${s.island}:mote:b`));
+      out.push({ k, island: s.island, plats: gi.plats.length, ok: goal.kind === 'goal' && goal.name === s.branch.block.name && st.grounded && Math.abs(st.y - s.branch.takeoff.y) < 1e-6 && !/_gt/.test(st.on || ''),
+        motesOnPlats: motes.every((m) => gi.plats.some((p) => Math.abs(p.cx - m.x) < 0.01 && Math.abs(p.cz - m.z) < 0.01)) });
     }
-    d.clearDashAim();
     return out;
   });
-  check('life: side branches are reachable with a full-charge dash from their take-off (and need > 85% charge, unlike the main path)', branchRes.length === 3 && branchRes.every((r) => r.ok && r.charge > 0.85 && r.charge <= 1.0),
+  check('life: side branches are reached through a gauntlet that starts at the take-off on the island edge and ends on the chest platform', branchRes.length === 3 && branchRes.every((r) => r.ok && r.plats >= 4),
     JSON.stringify({ chests: secrets.length, high: secrets.filter((x) => x.where === 'high').length, branch: secrets.filter((x) => x.where === 'branch').length, branchRes }));
-  check('life: floating XP motes along the branch route are collected mid-dash', branchRes.every((r) => r.motes === 3), JSON.stringify(branchRes.map((r) => r.motes)));
+  check('life: floating XP motes along a branch route sit over its gauntlet platforms', branchRes.every((r) => r.motesOnPlats), JSON.stringify(branchRes));
 
   // Evidence: a secret branch from its take-off.
   await D(() => { const d = window.game.debug; const list = d.listSecrets(30); const k = list.findIndex((x) => x.branch); d.resetIslands(); d.loadIslands(); d.islandSpawns(false); d.teleportSecret(k); d.setCamDist(30); window.game.sim(0.4); });
@@ -1188,7 +1187,7 @@ if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY) {
   await aux.close();
 }
 // ---- v0.3.0: pause/quit, carried-XP vibrance, 10 upgrades, chests + loot, missile, crit, shockwave, reachability, HUD, updater ----
-if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY) {
+if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY) {
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   // software GL frames can exceed 150 ms: hold each button long enough to be seen by at least two polls
   const press = async (i, ms = 800) => { await D((i) => window.__btn(i, true), i); await sleep(ms); await D((i) => window.__btn(i, false), i); await sleep(200); };
@@ -1663,7 +1662,7 @@ if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY) {
     hudBuffs.length === 2 && hudBuffs.every((c) => c.buff && !c.badge && /^\d+$/.test(c.secs ?? '') && /deg$/.test(c.sweep ?? '')) && pbuffs.every((b) => /^\d+s$/.test(b.t)), JSON.stringify({ hudBuffs, pbuffs }));
   await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD && !V034_ONLY) {
+if (!SKIP_PAD && !V034_ONLY && !V035_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.3 graphics pass
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.setDecorQuality('high'); d.freeze(true); });
@@ -1721,7 +1720,7 @@ if (!SKIP_PAD && !V034_ONLY) {
     JSON.stringify({ file: hero.gfx.heroFile, cape: hero.gfx.capeRotX, mats: hero.probe.map((m) => m.name) }));
   await D(() => { const d = window.game.debug; d.setPainterly(false); d.freeze(false); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD) {
+if (!SKIP_PAD && !V035_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.4 shared upgrades + new items
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   const NEW_ITEMS = ['rigger_bristle', 'turpentine_flask', 'gesso_coat', 'madder_stain', 'drybrush_flurry', 'masterstroke'];
@@ -1869,6 +1868,121 @@ if (!SKIP_PAD) {
   fs.writeFileSync(`${OUT}/v034_difficulty_sim.json`, JSON.stringify({ baseline: BASE, runs: simRuns.map((r) => ({ profile: r.profile, seed: r.seed, wave: r.wave, hpLost: r.hpLost, maxCombo: r.maxCombo })), median: med(W), mean: meanW, baseMedian: med(BASE), baseMean: meanB }, null, 1));
   check('difficulty v0.3.4: scripted-bot sim with the shared upgrade pool: median death wave stays near the v0.3.3 baseline (<= 12 vs 8; mean <= 1.4x baseline) and runs still end',
     med(W) >= 4 && med(W) <= 12 && meanW <= meanB * 1.4 && simRuns.every((r) => r.wave >= 1 && r.wave < 40), JSON.stringify({ waves: W, median: med(W), mean: +meanW.toFixed(2), baseMedian: med(BASE), baseMean: +meanB.toFixed(2) }));
+}
+if (!SKIP_PAD) {
+  // ---------------------------------------------------------------------------------------------- v0.3.5 platforming gauntlets
+  const D = (fn, ...a) => page.evaluate(fn, ...a);
+  await D(() => { const d = window.game.debug; d.freeze?.(false); d.toTitle(); d.resetIslands(); });
+  // Generator sweep: 13 seeds x islands 0-40 (533 islands), physics-replay reachability at base speed and at the x1.8 cap.
+  const SEEDS = [1, 2, 3, 7, 42, 99, 1337, 2024, 31337, 4242, 8, 555, 90210];
+  const sw = await D((s) => window.game.debug.gauntletSweep(s, 40), SEEDS);
+  console.log(`INFO  gauntlet sweep: ${JSON.stringify(sw)}`);
+  check('gauntlet: generation is deterministic per (seed, island) across 533 islands', sw.islands === 533 && sw.deterministic, JSON.stringify(sw));
+  check('gauntlet: 100% of generated gauntlets are completable (physics replay incl. moving-platform windows) at base speed and at the x1.8 speed cap',
+    sw.gauntlets >= 150 && sw.okBase === sw.gauntlets && sw.okFast === sw.gauntlets && ['stone', 'crumble', 'move', 'circle', 'checkpoint', 'goal'].every((k) => sw.kinds[k] > 0), JSON.stringify(sw));
+  // Difficulty ramp: element unlocks by island depth and longer gauntlets later / for large chests.
+  const ramp = await D(() => { const d = window.game.debug; d.loadIslands(); const out = { early: [], late: [], badUnlock: 0, large: [], small: [] };
+    for (const seed of [1, 2, 3, 7, 42, 99]) { d.toTitle(); localStorage.removeItem('chromawake_islands_v1'); d.loadIslands(seed);
+      for (let i = 2; i <= 40; i++) { const gi = d.gauntletInfo(i); if (!gi) continue; const n = gi.plats.length;
+        if (i <= 6) out.early.push(n); if (i >= 20) out.late.push(n); if (i >= 14) (gi.large ? out.large : out.small).push(n);
+        for (const p of gi.plats) { if ((p.kind === 'crumble' && i < 4) || (p.kind === 'move' && i < 6) || (p.kind === 'circle' && i < 8) || (p.dashGap && i < 7)) out.badUnlock++; } } }
+    d.resetIslands(); d.toTitle(); const avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length); return { early: avg(out.early), late: avg(out.late), large: avg(out.large), small: avg(out.small), badUnlock: out.badUnlock }; });
+  check('gauntlet: difficulty ramps with island depth (crumble >= 4, movers >= 6, circles >= 8, dash gaps >= 7; later and large-chest gauntlets are longer)',
+    ramp.badUnlock === 0 && ramp.late > ramp.early + 2 && ramp.large > ramp.small, JSON.stringify(ramp));
+  // Real-engine traversal: a scripted bot (run, jump at the edge, let go over the target, tap dash on dash gaps) clears whole static/crumble gauntlets.
+  const trav = await D(() => {
+    const g = window.game, d = g.debug; d.loadIslands(); d.resetIslands(); d.islandSpawns(false); g.sim(0.2);
+    const isl = d.gauntletIslands(40).filter((i) => d.gauntletInfo(i).plats.every((p) => p.kind !== 'move' && p.kind !== 'circle'));
+    const out = [];
+    for (const i of isl.slice(0, 4)) {
+      const gi = d.gauntletInfo(i); d.setHp(5); d.teleportGauntlet(i, -1); g.sim(0.2);
+      let k = 0; let jumpedAt = -1; let frames = 0; let st = d.gtState(); const falls0 = st.falls; let dashT = -1;
+      let cur = null;
+      d.gtBot(() => {
+        const P = gi.plats[k]; if (!P) return { moveX: 0, moveZ: 0, jump: false, dash: false };
+        const b = d.gtBlock(P.name) || P; const tx = b.minX !== undefined ? (b.minX + b.maxX) / 2 : P.cx; const tz = b.minZ !== undefined ? (b.minZ + b.maxZ) / 2 : P.cz;
+        const s = d.gtState(); let dx = tx - s.x, dz = tz - s.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+        const inT = b.minX !== undefined && s.x > b.minX + 0.5 && s.x < b.maxX - 0.5 && s.z > b.minZ + 0.5 && s.z < b.maxZ - 0.5;
+        let jump = false; let dash = false;
+        if (s.grounded && s.on !== P.name) {
+          const cb = s.on ? d.gtBlock(s.on) : null; const ax = s.x + dx * 0.35, az = s.z + dz * 0.35;
+          if (cb && (ax < cb.minX || ax > cb.maxX || az < cb.minZ || az > cb.maxZ)) { jump = true; jumpedAt = frames; }
+        }
+        if (P.dashGap && jumpedAt >= 0 && frames - jumpedAt >= 15 && frames - jumpedAt <= 16) dash = true;
+        if (!s.grounded && inT && !P.dashGap) return { moveX: 0, moveZ: 0, jump: false, dash: false };
+        if (s.grounded && s.on === P.name) { k++; jumpedAt = -1; return { moveX: 0, moveZ: 0, jump: false, dash: false }; }
+        return { moveX: dx, moveZ: dz, jump, dash };
+      });
+      for (; frames < 60 * 40 && k < gi.plats.length; frames++) { g.sim(1 / 60); }
+      d.gtBot(null); st = d.gtState();
+      out.push({ i, plats: gi.plats.length, kinds: [...new Set(gi.plats.map((p) => p.kind))].join('/'), dashGaps: gi.plats.filter((p) => p.dashGap).length, reached: k, onGoal: st.on === gi.plats[gi.plats.length - 1].name, falls: st.falls - falls0, secs: +(frames / 60).toFixed(1) });
+    }
+    return out; });
+  check('gauntlet: a scripted pad bot clears whole gauntlets in the real engine (jump arcs, dash gaps, crumblers) and lands on the chest platform without falling',
+    trav.length >= 3 && trav.every((r) => r.onGoal && r.falls === 0), JSON.stringify(trav));
+  // Fall / respawn: walking off sends you to the start with -1 HP (never below 1), a fade and no lost run; checkpoints catch long gauntlets.
+  const fall = await D(() => {
+    const g = window.game, d = g.debug; const isl = d.gauntletIslands(40); const out = {};
+    const walkOff = (gi, k) => { const p = gi.plats[k]; const dirX = 0, dirZ = gi.plats[0].cz > gi.start.z ? 1 : -1; d.teleportGauntlet(gi.island, k); g.sim(0.1);
+      // walk sideways off the platform (perpendicular to the gauntlet heading is the void side on the first platform)
+      d.gtBot(() => ({ moveX: 1, moveZ: 0, jump: false, dash: false })); let fade = 0; let peakFall = 0; const f0 = d.gtState().falls;
+      for (let t = 0; t < 240; t++) { g.sim(1 / 60); const s = d.gtState(); if (s.falls > f0) { fade = Math.max(fade, s.fade); break; } }
+      d.gtBot(null); return { fade, st: d.gtState(), f0 }; };
+    const i0 = isl[0]; const gi = d.gauntletInfo(i0); d.setHp(5);
+    // make sure walking +x off platform 0 is into the void: use the first platform and step along x until we leave it
+    const a = walkOff(gi, 0); out.first = { falls: a.st.falls - a.f0, hp: a.st.hp, at: [a.st.x, a.st.y, a.st.z], start: gi.start, fade: a.fade, onStart: Math.hypot(a.st.x - gi.start.x, a.st.z - gi.start.z) < 0.05 && Math.abs(a.st.y - gi.start.y) < 0.01 };
+    d.setHp(1); const b = walkOff(gi, 0); out.low = { hp: b.st.hp, falls: b.st.falls - b.f0, screen: g.state.screen };
+    const ic = isl.find((i) => d.gauntletInfo(i).checkpoints.length > 0); const gc = d.gauntletInfo(ic); const ck = gc.checkpoints[0];
+    let nk = ck + 1; while (gc.plats[nk] && (gc.plats[nk].kind === 'move' || gc.plats[nk].kind === 'circle' || gc.plats[nk].kind === 'goal')) nk++;
+    d.setHp(5); d.teleportGauntlet(ic, ck); g.sim(0.2); const cpName = d.gtState().checkpoint; const c = walkOff(gc, nk < gc.plats.length - 1 ? nk : ck);
+    const cp = gc.plats[ck]; out.checkpoint = { island: ic, cp: cpName, falls: c.st.falls - c.f0, at: [c.st.x, c.st.z], cpAt: [cp.cx, cp.cz], onCp: Math.hypot(c.st.x - cp.cx, c.st.z - cp.cz) < 0.05 };
+    return out; });
+  check('gauntlet: falling off returns you to the gauntlet start with -1 HP and a fade (run continues; at 1 HP you stay at 1)',
+    fall.first.falls === 1 && fall.first.hp === 4 && fall.first.onStart && fall.first.fade > 0.5 && fall.low.hp === 1 && fall.low.falls === 1 && fall.low.screen === 'playing', JSON.stringify(fall));
+  check('gauntlet: long gauntlets have a checkpoint platform; a fall after it respawns on the checkpoint', !!fall.checkpoint.cp && fall.checkpoint.falls === 1 && fall.checkpoint.onCp, JSON.stringify(fall.checkpoint));
+  // Crumbling platform: shakes when stood on, drops (collision gone), then respawns.
+  const crumble = await D(() => {
+    const g = window.game, d = g.debug; const isl = d.gauntletIslands(40).find((i) => d.gauntletInfo(i).plats.some((p) => p.kind === 'crumble'));
+    const gi = d.gauntletInfo(isl); const k = gi.plats.findIndex((p) => p.kind === 'crumble'); const name = gi.plats[k].name; d.setHp(5);
+    d.teleportGauntlet(isl, k); g.sim(0.3); const s1 = d.gtCrumbleState(name); g.sim(0.6); const s2 = d.gtCrumbleState(name); const b2 = d.gtBlock(name); const fell = d.gtState();
+    g.sim(2.6); const s3 = d.gtCrumbleState(name); const b3 = d.gtBlock(name);
+    return { isl, name, s1, s2, gone: b2.minX > 1e6, falls: fell.falls, s3, back: Math.abs((b3.minX + b3.maxX) / 2 - gi.plats[k].cx) < 1e-6 }; });
+  check('gauntlet: crumbling platforms shake on contact, drop out of the collision world (you fall back to the start) and respawn',
+    crumble.s1 === 'shake' && crumble.s2 === 'gone' && crumble.gone && crumble.s3 === 'idle' && crumble.back, JSON.stringify(crumble));
+  // Moving platforms carry the hero.
+  const carry = await D(() => {
+    const g = window.game, d = g.debug; const out = [];
+    for (const kind of ['move', 'circle']) {
+      const isl = d.gauntletIslands(40).find((i) => d.gauntletInfo(i).plats.some((p) => p.kind === kind)); const gi = d.gauntletInfo(isl);
+      const k = gi.plats.findIndex((p) => p.kind === kind); const name = gi.plats[k].name;
+      d.teleportGauntlet(isl, k); g.sim(1 / 60); const b0 = d.gtBlock(name); const s0 = d.gtState();
+      const rel0 = [s0.x - (b0.minX + b0.maxX) / 2, s0.z - (b0.minZ + b0.maxZ) / 2]; g.sim(1.2);
+      const b1 = d.gtBlock(name); const s1 = d.gtState(); const rel1 = [s1.x - (b1.minX + b1.maxX) / 2, s1.z - (b1.minZ + b1.maxZ) / 2];
+      out.push({ kind, moved: +Math.hypot((b1.minX + b1.maxX) / 2 - (b0.minX + b0.maxX) / 2, (b1.minZ + b1.maxZ) / 2 - (b0.minZ + b0.maxZ) / 2).toFixed(2), drift: +Math.hypot(rel1[0] - rel0[0], rel1[1] - rel0[1]).toFixed(3), on: s1.on === name, grounded: s1.grounded, carried: +s1.carried.toFixed(2) });
+    }
+    return out; });
+  check('gauntlet: moving platforms (linear and circular) carry the standing hero with them (no drift, stays grounded)', carry.length === 2 && carry.every((c) => c.moved > 0.3 && c.drift < 0.02 && c.on && c.grounded && c.carried > 0.3), JSON.stringify(carry));
+  // Perf: the whole window of gauntlets is 2 instanced draws; low quality stays inside the islands budget.
+  const perf = await D(() => {
+    const g = window.game, d = g.debug; const isl = d.gauntletIslands(40).sort((a, b) => d.gauntletInfo(b).plats.length - d.gauntletInfo(a).plats.length)[0];
+    d.setDecorQuality('low'); d.teleportGauntlet(isl, 2); g.sim(0.3); const on = d.render().calls; const n = d.gtState().count;
+    const grp = window.game.debug.gtGroupVisible; d.gtVisible(false); g.sim(1 / 60); const off = d.render().calls; d.gtVisible(true); g.sim(1 / 60);
+    d.setDecorQuality('high'); g.sim(1 / 60); const high = d.render().calls; return { isl, plats: n, low: on, lowWithout: off, delta: on - off, high }; });
+  check('gauntlet perf: all gauntlet platforms in the window cost <= 2 draws (instanced slab + ink hull) and low stays <= 105 draws at a gauntlet', perf.delta <= 2 && perf.delta >= 1 && perf.low <= 105 && perf.plats > 5, JSON.stringify(perf));
+  // Evidence: a few gauntlets at 1280x720 and 720x720.
+  const shots = await D(() => { const d = window.game.debug; const all = d.gauntletIslands(40); const pick = [];
+    const want = [(gi) => gi.plats.some((p) => p.kind === 'crumble') && !gi.plats.some((p) => p.kind === 'move'), (gi) => gi.plats.some((p) => p.kind === 'move' || p.kind === 'circle'), (gi) => gi.plats.some((p) => p.dashGap) || gi.checkpoints.length > 0];
+    for (const w of want) { const i = all.find((q) => !pick.includes(q) && w(d.gauntletInfo(q))); if (i) pick.push(i); } return pick; });
+  for (const [vw, vh] of [[1280, 720], [720, 720]]) {
+    await page.setViewport({ width: vw, height: vh });
+    for (const i of shots) {
+      await D((i) => { const g = window.game, d = g.debug; const gi = d.gauntletInfo(i); d.teleportGauntlet(i, Math.min(1, gi.plats.length - 2)); d.setCamDist(24); g.sim(0.5); }, i);
+      await sleep(1500); await page.screenshot({ path: `${OUT}/v035_gauntlet_isl${i}_${vw}x${vh}.png` });
+    }
+  }
+  await page.setViewport({ width: 1280, height: 720 });
+  await D(() => { const d = window.game.debug; d.setCamDist(null); d.resetIslands(); d.toTitle(); });
+  console.log(`INFO  v035 evidence islands: ${JSON.stringify(shots)}`);
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();
