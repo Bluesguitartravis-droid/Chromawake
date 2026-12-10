@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { soundManager } from './audio';
 import type { IslandSfxKey, SfxKey } from './audio';
-import { ARENA_HALF_D, ARENA_HALF_W, BOON_POOL, DASH_CONFIG, getWaveSpawns, PALETTE, PLAYER_CONFIG } from './constants';
+import { ARENA_HALF_D, ARENA_HALF_W, DASH_CONFIG, getWaveSpawns, PALETTE, PLAYER_CONFIG } from './constants';
 import { Enemy3D, RopeProjectile3D, SHOCK_CLEAR_HEIGHT } from './entities/Enemy3D';
 import { Player3D } from './entities/Player3D';
 import { DiagOverlay } from './diagnostics';
@@ -39,14 +39,21 @@ import {
   applyUpgrades,
   buyUpgrade,
   clearIslandSave,
+  COMBO_HOLD_MULT,
   IslandSaveData,
   loadIslandSave,
+  offerUpgrades,
   saveIslandSave,
+  upgradeDef,
+  upgradeInMode,
+  upgradeMax,
   UpgradeId,
+  UpgradeLevels,
   UPGRADES,
+  zeroLevels,
 } from './systems/IslandSave';
 import { IslandsHud } from './systems/IslandsHud';
-import { BUFFS, buffDef, combatStats, crateBuffChance, CombatStats, hyper, iconUrl, itemDef, ITEM_ICONS, itemOdds, ITEMS, MAX_PROC_DEPTH, MISSILE_DAMAGE, PROC_COEF, RARITY_COLORS, RARITY_NAMES, itemFromRarity, presetRarity, rollItem, rollRarity, type ChestKind, type Rarity } from './systems/Loot';
+import { BUFFS, buffDef, combatStats, crateBuffChance, CombatStats, emptyLoot, FLURRY_MOVE, FLURRY_SECS, gessoSeconds, hyper, luckShift, type LootStore, masterstrokeEvery, STAIN_SECS, STAIN_STEP, STAIN_TICK, iconUrl, itemDef, ITEM_ICONS, itemOdds, ITEMS, MAX_PROC_DEPTH, MISSILE_DAMAGE, PROC_COEF, RARITY_COLORS, RARITY_NAMES, itemFromRarity, presetRarity, rollItem, rollRarity, type ChestKind, type Rarity } from './systems/Loot';
 import {
   arenaBossAllowed,
   arenaThreat,
@@ -128,7 +135,13 @@ export class Game3D {
   private debugForce: { boss?: boolean; elite?: boolean } = {};
   private threatLog = { elites: 0, randomBosses: 0, eliteDrops: 0, bossDrops: [] as Rarity[], bossWaves: [] as number[], bossIslands: [] as number[] };
   /** v0.3.0 arena run loot (boss / elite drops): items + buffs that last for the run only. */
-  private arenaLoot: { items: Record<string, number>; buffs: { id: string; t: number }[] } = { items: {}, buffs: [] };
+  private arenaLoot: LootStore = emptyLoot();
+  /** v0.3.4 item runtime state (not saved): MADDER STAIN bleeds, DRYBRUSH FLURRY timer, GESSO COAT timer, MASTERSTROKE hit counter. */
+  private stains = new Map<number, { t: number; tick: number; stacks: number }>();
+  private flurryT = 0;
+  private flurryStacks = 0;
+  private gessoT = 0;
+  private hitCounter = 0;
   /** v0.3.0 scripted-bot input (difficulty sim): replaces keyboard / pad when set. */
   private botInput: (() => { moveX: number; moveZ: number; jump: boolean; dash: boolean; strikeAt: { x: number; z: number } | null; aim: { x: number; z: number } | null }) | null = null;
   private botStrikeAt: { x: number; z: number } | null = null;
@@ -187,7 +200,7 @@ export class Game3D {
   // ---- v0.3.0 loot / crit / procs ----
   private missiles = new Missiles();
   private updateUi = new UpdateUi();
-  private stats: CombatStats = { damageMult: 1, atkSpeed: 1, critChance: 0, critMult: 1.75, xpMult: 1, magnet: 0, luck: 0 };
+  private stats: CombatStats = { damageMult: 1, atkSpeed: 1, critChance: 0, critMult: 1.75, xpMult: 1, magnet: 0, luck: 0, moveSpeed: 1, jump: 1 };
   private critMode: 'random' | 'always' | 'never' = 'random';
   private forceMissileNext = false;
   private lastHitInfo = new Map<number, { coef: number; depth: number }>();
@@ -196,7 +209,7 @@ export class Game3D {
   private trailTick = 0;
   private buffSaveTimer = 0;
   private lootNeedMsgAt = -1e9;
-  private procLog = { crits: 0, missiles: 0, missileHits: 0, splashes: 0, wakes: 0, heals: 0, revives: 0, trailHits: 0, procDepthMax: 0, chests: 0, items: 0, buffs: 0 };
+  private procLog = { crits: 0, missiles: 0, missileHits: 0, splashes: 0, wakes: 0, heals: 0, revives: 0, trailHits: 0, procDepthMax: 0, chests: 0, items: 0, buffs: 0, stains: 0, stainTicks: 0, flurries: 0, gesso: 0, masterstrokes: 0 };
   private lootPrompt: PickupState | null = null;
   private lastLoot: { id: string; name: string; rarity: string; chest: string; cost: number } | null = null;
   private testRoom: TestRoom | null = null;
@@ -431,7 +444,8 @@ export class Game3D {
     this.score = 0;
     this.wave = 1;
     this.lastBossWave = -99;
-    this.arenaLoot = { items: {}, buffs: [] };
+    this.arenaLoot = emptyLoot();
+    this.resetItemRuntime();
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
@@ -469,7 +483,8 @@ export class Game3D {
     this.score = 0;
     this.wave = 1;
     this.lastBossWave = -99;
-    this.arenaLoot = { items: {}, buffs: [] };
+    this.arenaLoot = emptyLoot();
+    this.resetItemRuntime();
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
@@ -647,7 +662,8 @@ export class Game3D {
     this.score = 0;
     this.wave = 1;
     this.lastBossWave = -99;
-    this.arenaLoot = { items: {}, buffs: [] };
+    this.arenaLoot = emptyLoot();
+    this.resetItemRuntime();
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
@@ -661,7 +677,7 @@ export class Game3D {
     this.screenState = 'playing';
     this.pad.consume('lb');
     this.player.reset(0, 0);
-    applyUpgrades(this.player, this.islandSave, true);
+    this.applyUpgradeState(true);
     this.respawnAtHome();
     this.syncDecorButton(true);
     this.islandsHud.setActive(true);
@@ -1178,8 +1194,8 @@ export class Game3D {
   private buyIslandUpgrade(id: UpgradeId): void {
     if (buyUpgrade(this.islandSave, id)) {
       saveIslandSave(this.islandSave);
-      applyUpgrades(this.player, this.islandSave, false);
-      soundManager.play('upgrade_buy', 0.8, [0, 200, 400, 700, 900, 100, 300, 500, 800, 1000][UPGRADES.findIndex((u) => u.id === id)] ?? 0);
+      this.applyUpgradeState(false);
+      soundManager.play('upgrade_buy', 0.8, [0, 200, 400, 700, 900, 100, 300, 500, 800, 1000, 150, 350, 550, 750, 950][UPGRADES.findIndex((u) => u.id === id)] ?? 0);
       Rumble.dashReset();
     } else {
       soundManager.play('ui_click', 0.5, -600);
@@ -1225,6 +1241,7 @@ export class Game3D {
     const relics = Object.values(this.islandSave.items).reduce((a, b) => a + b, 0);
     this.islandSave.items = {};
     this.islandSave.buffs = [];
+    this.resetItemRuntime();
     saveIslandSave(this.islandSave);
     this.missiles.clear();
     this.trailPts = [];
@@ -1301,7 +1318,8 @@ export class Game3D {
     this.score = 0;
     this.wave = 1;
     this.lastBossWave = -99;
-    this.arenaLoot = { items: {}, buffs: [] };
+    this.arenaLoot = emptyLoot();
+    this.resetItemRuntime();
     this.combo = 0;
     this.maxCombo = 0;
     this.comboTimer = 0;
@@ -1549,8 +1567,8 @@ export class Game3D {
   /** Boss: guaranteed item, uncommon+ (~30% legendary). Elite: 18% item, mostly uncommon. */
   private threatDrop(enemy: Enemy3D): void {
     let rar: Rarity | null = null;
-    if (enemy.isBoss) rar = rollWeighted(BOSS_DROP_WEIGHTS, Math.random);
-    else if (enemy.isElite && Math.random() < ELITE_DROP_CHANCE) rar = rollWeighted(ELITE_DROP_WEIGHTS, Math.random);
+    if (enemy.isBoss) rar = rollWeighted(luckShift(BOSS_DROP_WEIGHTS, this.stats.luck), Math.random);
+    else if (enemy.isElite && Math.random() < ELITE_DROP_CHANCE) rar = rollWeighted(luckShift(ELITE_DROP_WEIGHTS, this.stats.luck), Math.random);
     if (!rar) return;
     const it = itemFromRarity(rar, Math.random);
     if (enemy.isBoss) this.threatLog.bossDrops.push(rar);
@@ -1568,7 +1586,7 @@ export class Game3D {
   }
 
   /** Item / buff store for the current mode: the islands save, or the arena run. */
-  private lootStore(): { items: Record<string, number>; buffs: { id: string; t: number }[] } {
+  private lootStore(): LootStore {
     return this.mode === 'arena' ? this.arenaLoot : this.islandSave;
   }
 
@@ -1583,26 +1601,55 @@ export class Game3D {
     void saveRecords(this.records);
   }
 
+  /** Upgrade levels of the current mode: the Islands save (shrine purchases) or the Arena run (wave-end picks). */
+  private upgradeLevels(): UpgradeLevels {
+    return this.mode === 'islands' ? this.islandSave.upgrades : this.arenaLoot.upgrades;
+  }
+
+  /** Write the current mode's upgrade levels onto the player and the combo / splash flags (absolute; safe to repeat). */
+  private applyUpgradeState(refillHp: boolean): void {
+    const lv = this.upgradeLevels();
+    applyUpgrades(this.player, lv, refillHp);
+    this.comboDecayMult = COMBO_HOLD_MULT[lv.resonant_hue];
+    this.splashBurstEnabled = lv.resonant_hue > 0;
+  }
+
   private openBoonChoice(): void {
     this.screenState = 'boon';
     setTouchControls(false);
-    const pool = BOON_POOL.filter((b) => !b.maxStacks || this.player.getBoonStacks(b.id) < b.maxStacks).sort(() => Math.random() - 0.5).slice(0, 3);
-    this.hud.showBoons(pool);
+    const lv = this.upgradeLevels();
+    const offer = offerUpgrades(lv, 'arena', Math.random, 3);
+    this.hud.showBoons(
+      offer.map((u) => ({
+        id: u.id,
+        title: u.name,
+        subtitle: `${u.desc}${upgradeMax(u.id) > 1 ? `  (LEVEL ${lv[u.id] + 1} / ${upgradeMax(u.id)})` : ''}`,
+        accent: parseInt(u.accentCss.slice(1), 16),
+        accentCss: u.accentCss,
+      }))
+    );
   }
 
   private selectBoon(id: string): void {
     if (this.screenState !== 'boon') return;
     soundManager.play('shield_up', 0.85, 180);
-    if (id === 'resonant_hue') {
-      this.comboDecayMult *= 1.45;
-      this.splashBurstEnabled = true;
-    } else {
-      this.player.applyBoon(id);
-    }
+    this.takeUpgrade(id);
     this.hud.hideBoons();
     this.screenState = 'playing';
     setTouchControls(true);
     this.beginWave(this.wave + 1);
+  }
+
+  /** Arena pick: +1 level of a shared-pool upgrade (stops at its max level). */
+  private takeUpgrade(id: string): boolean {
+    const def = upgradeDef(id);
+    if (!def) return false;
+    const lv = this.upgradeLevels();
+    if (lv[def.id] >= def.costs.length) return false;
+    lv[def.id] += 1;
+    this.applyUpgradeState(false);
+    if (def.id === 'living_pigment') this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+    return true;
   }
 
   private consumeJustPressed(code: string): boolean {
@@ -1829,7 +1876,7 @@ export class Game3D {
         const n = store.items[it.id] ?? 0;
         if (n > 0) {
           const ic = ITEM_ICONS[it.id];
-          relics.push({ id: it.id, name: it.name, rarity: it.rarity, rarityName: RARITY_NAMES[it.rarity], color: RARITY_COLORS[it.rarity], desc: it.desc, count: n, icon: ic ? iconUrl(ic) : undefined, glyph: it.glyph });
+          relics.push({ id: it.id, name: it.name, rarity: it.rarity, rarityName: RARITY_NAMES[it.rarity], color: RARITY_COLORS[it.rarity], desc: it.now ? `${it.desc}. NOW: ${it.now(n)}` : it.desc, count: n, icon: ic ? iconUrl(ic) : undefined, glyph: it.glyph });
         }
       }
       for (const b of store.buffs) {
@@ -1884,6 +1931,12 @@ export class Game3D {
     if (this.lootActive()) {
       damage = Math.round(damage * this.stats.damageMult);
       crit = this.rollCrit();
+      const ms = this.stack('masterstroke');
+      if (ms > 0 && ++this.hitCounter >= masterstrokeEvery(ms)) {
+        this.hitCounter = 0;
+        crit = true;
+        this.procLog.masterstrokes++;
+      }
       if (crit) damage = Math.round(damage * this.stats.critMult);
     }
     const res = enemy.takeDamage(damage, knockX, knockZ);
@@ -1964,6 +2017,12 @@ export class Game3D {
       this.spawnBloom(enemy.x, enemy.z, enemy.baseY, 1.4);
       for (const o of this.enemies) if (o !== enemy && o.alive && Math.hypot(o.x - enemy.x, o.z - enemy.z) < 2.5) this.procDamage(o, dmg, PROC_COEF.splash, depth + 1, o.x - enemy.x, o.z - enemy.z);
     }
+    const ms = this.stack('madder_stain');
+    if (ms > 0 && enemy.alive && Math.random() < Math.min(1, 0.2 * ms) * coef) {
+      const cur = this.stains.get(enemy.id);
+      this.procLog.stains++;
+      this.stains.set(enemy.id, { t: STAIN_SECS, tick: cur ? cur.tick : STAIN_STEP, stacks: Math.max(ms, cur?.stacks ?? 0) });
+    }
     const pr = this.stack('prism_shard');
     if (crit && pr > 0 && Math.random() < hyper(pr, 0.25) * coef) this.launchMissile(enemy.x, enemy.y + enemy.baseY + 1.2, enemy.z, MISSILE_DAMAGE.prism, depth + 1);
   }
@@ -1991,6 +2050,12 @@ export class Game3D {
     if (this.forceMissileNext || (wc > 0 && depth < MAX_PROC_DEPTH && Math.random() < Math.min(1, 0.05 * wc) * coef)) {
       this.forceMissileNext = false;
       this.launchMissile(enemy.x, y, enemy.z, MISSILE_DAMAGE.comet, depth + 1);
+    }
+    const df = this.stack('drybrush_flurry');
+    if (df > 0) {
+      this.flurryT = FLURRY_SECS;
+      this.flurryStacks = df;
+      this.procLog.flurries++;
     }
     const ot = this.stack('ochre_tonic');
     if (ot > 0 && this.player.hp < this.player.maxHp && Math.random() < hyper(ot, 0.1) * coef) {
@@ -2044,16 +2109,16 @@ export class Game3D {
   /** Per-frame loot upkeep: stats, buffs, missiles, dash paint trail. */
   private updateLoot(dt: number): void {
     const isl = this.mode === 'islands';
-    if (isl) this.stats = combatStats(this.islandSave);
-    else if (this.mode === 'arena') {
-      // Arena runs: no shrine upgrades and no base crit; only boss / elite drops count.
-      const zero = Object.fromEntries(UPGRADES.map((u) => [u.id, 0])) as IslandSaveData['upgrades'];
-      const st = combatStats({ ...this.islandSave, upgrades: zero, items: this.arenaLoot.items, buffs: this.arenaLoot.buffs });
-      const base = combatStats({ ...this.islandSave, upgrades: zero, items: {}, buffs: [] });
-      this.stats = { ...st, critChance: Math.max(0, st.critChance - base.critChance) };
-    } else this.stats = { damageMult: 1, atkSpeed: 1, critChance: 0, critMult: 1.75, xpMult: 1, magnet: 0, luck: 0 };
+    const moveBurst = this.flurryT > 0 ? FLURRY_MOVE * this.flurryStacks : 0;
+    // v0.3.4: one stat path for both modes (upgrade levels + items + buffs). Arena has no base crit chance.
+    if (isl) this.stats = combatStats(this.islandSave, { moveBurst });
+    else if (this.mode === 'arena') this.stats = combatStats(this.arenaLoot, { baseCrit: 0, moveBurst });
+    else this.stats = { damageMult: 1, atkSpeed: 1, critChance: 0, critMult: 1.75, xpMult: 1, magnet: 0, luck: 0, moveSpeed: 1, jump: 1 };
+    this.player.boons.speedMult = this.stats.moveSpeed;
+    this.player.boons.jumpMult = this.stats.jump;
     this.player.attackSpeed = this.stats.atkSpeed;
     if (!this.lootActive()) return;
+    this.updateItemRuntime(dt);
     const sv = this.lootStore();
     if (sv.buffs.length) {
       for (const b of sv.buffs) b.t -= dt;
@@ -2105,6 +2170,53 @@ export class Game3D {
             this.procDamage(e, dmg, PROC_COEF.trail, 1, 0.01, 0);
           }
         }
+      }
+    }
+  }
+
+  private resetItemRuntime(): void {
+    this.stains.clear();
+    this.flurryT = 0;
+    this.flurryStacks = 0;
+    this.gessoT = 0;
+    this.hitCounter = 0;
+  }
+
+  /** v0.3.4 per-frame item timers: DRYBRUSH FLURRY countdown, GESSO COAT shield priming, MADDER STAIN bleed ticks. */
+  private updateItemRuntime(dt: number): void {
+    if (this.flurryT > 0) {
+      this.flurryT -= dt;
+      if (this.flurryT <= 0) this.flurryStacks = 0;
+    }
+    const gc = this.stack('gesso_coat');
+    if (gc > 0 && !this.player.shieldActive) {
+      this.gessoT += dt;
+      if (this.gessoT >= gessoSeconds(gc)) {
+        this.gessoT = 0;
+        if (this.player.grantShield()) {
+          this.procLog.gesso++;
+          this.hud.spawnFloatingText(this.player.x, this.player.y + 2.6, this.player.z, 'GESSO SHIELD', '#F4F1EA');
+        }
+      }
+    } else this.gessoT = 0;
+    if (this.stains.size) {
+      for (const [id, st] of this.stains) {
+        const e = this.enemies.find((q) => q.id === id);
+        if (!e || !e.alive) {
+          this.stains.delete(id);
+          continue;
+        }
+        st.t -= dt;
+        st.tick -= dt;
+        if (st.tick <= 0) {
+          st.tick += STAIN_STEP;
+          const d = Math.max(1, Math.round(this.baseHit() * STAIN_TICK * st.stacks));
+          this.procLog.stainTicks++;
+          this.lastHitInfo.set(e.id, { coef: PROC_COEF.trail, depth: 1 });
+          e.takeDamage(d, 0.01, 0);
+          this.hud.spawnFloatingText(e.x, e.y + e.baseY + e.getHpBarHeight() - 0.3, e.z, `${d}`, '#B3243A', 'proc');
+        }
+        if (st.t <= 0) this.stains.delete(id);
       }
     }
   }
@@ -2648,8 +2760,46 @@ export class Game3D {
         setHp: (hp: number) => {
           self.player.hp = Math.max(1, Math.min(self.player.maxHp, hp));
         },
-        dash: () => self.player.getDashDebug(),
-        grantBoon: (id: string) => self.player.applyBoon(id),
+        dash: () => ({ ...self.player.getDashDebug(), stacks: { ...self.upgradeLevels() } }),
+        grantBoon: (id: string) => {
+          // v0.3.4: the old Arena boons are shared-pool upgrades now; legacy ids map onto them.
+          const legacy: Record<string, string> = { rising_tide: 'charge', ebb_rhythm: 'cooldown', far_shore: 'distance' };
+          return self.takeUpgrade(legacy[id] ?? id);
+        },
+        /** v0.3.4 shared upgrade pool: levels of the current mode, the full registry, and what each mode would offer. */
+        upgrades: () => ({
+          mode: self.mode,
+          levels: { ...self.upgradeLevels() },
+          boons: { ...self.player.boons },
+          registry: UPGRADES.map((u) => ({ id: u.id, name: u.name, max: u.costs.length, weight: u.weight, only: u.only ?? null, arena: upgradeInMode(u, 'arena'), islands: upgradeInMode(u, 'islands') })),
+        }),
+        offerUpgrades: (mode: 'arena' | 'islands', n = 3, levels?: Partial<UpgradeLevels>) => offerUpgrades({ ...zeroLevels(), ...(levels ?? {}) }, mode, Math.random, n).map((u) => u.id),
+        takeUpgrade: (id: string) => self.takeUpgrade(id),
+        /** Open the shrine menu, collect the upgrade ids on every page, close it. */
+        shrineList: () => {
+          const out: Record<string, string[]> = {};
+          self.islandsHud.openMenu(self.islandSave);
+          for (let k = 0; k < 3; k++) {
+            self.islandsHud.setPage(k);
+            out[String(k)] = [...document.querySelectorAll<HTMLElement>('#upg-list [data-upg]')].map((b) => b.dataset.upg ?? '');
+          }
+          self.islandsHud.closeMenu();
+          return out;
+        },
+        /** Open the Arena pick screen and return the cards shown. */
+        arenaPick: () => {
+          if (self.mode !== 'arena') return null;
+          self.openBoonChoice();
+          return [...document.querySelectorAll<HTMLElement>('#boon-grid .boon-card')].map((c) => ({ title: c.querySelector('.boon-title')?.textContent ?? '', desc: c.querySelector('.boon-desc')?.textContent ?? '' }));
+        },
+        itemRuntime: () => ({ stains: self.stains.size, flurryT: self.flurryT, flurryStacks: self.flurryStacks, gessoT: self.gessoT, hitCounter: self.hitCounter, shield: self.player.shieldActive }),
+        pauseInventory: () => self.pauseInfo().relics.map((r) => ({ id: r.id, name: r.name, count: r.count, desc: r.desc, icon: r.icon ?? null })),
+        /** v0.3.4: set the current mode's item stack directly (tests). */
+        setItemStack: (id: string, n: number) => {
+          const st = self.lootStore();
+          if (n > 0) st.items[id] = n;
+          else delete st.items[id];
+        },
         setDashAim: (dx: number, dz: number) => {
           const l = Math.hypot(dx, dz) || 1;
           self.debugDashAim = { x: dx / l, z: dz / l };
@@ -2894,7 +3044,8 @@ export class Game3D {
         clearLoot: () => {
           self.islandSave.items = {};
           self.islandSave.buffs = [];
-          self.arenaLoot = { items: {}, buffs: [] };
+          self.arenaLoot = emptyLoot();
+          self.resetItemRuntime();
         },
         setCritMode: (m: 'random' | 'always' | 'never') => {
           self.critMode = m;
@@ -3276,7 +3427,7 @@ export class Game3D {
           try {
             for (; i < steps; i++) {
               if (scr() === 'boon') {
-                const pool = BOON_POOL.filter((b) => !b.maxStacks || self.player.getBoonStacks(b.id) < b.maxStacks);
+                const pool = offerUpgrades(self.upgradeLevels(), 'arena', Math.random, 3);
                 self.selectBoon(pool[Math.floor(Math.random() * pool.length)].id);
               }
               if (scr() === 'gameover' || self.wave > maxWave) break;
@@ -3310,6 +3461,18 @@ export class Game3D {
           };
           self.leaveMode();
           return out;
+        },
+        /** v0.3.4: n boss (or elite) item drops at a luck level -> counts per item id and rarity (the same table threatDrop uses). */
+        dropSample: (n: number, luck = 0, boss = true) => {
+          const byId: Record<string, number> = {};
+          const byRarity: Record<string, number> = { common: 0, uncommon: 0, legendary: 0 };
+          for (let i = 0; i < n; i++) {
+            const rar = rollWeighted(luckShift(boss ? BOSS_DROP_WEIGHTS : ELITE_DROP_WEIGHTS, luck), Math.random);
+            const it = itemFromRarity(rar, Math.random);
+            byId[it.id] = (byId[it.id] ?? 0) + 1;
+            byRarity[rar]++;
+          }
+          return { byId, byRarity };
         },
         /** v0.3.1: deal dmg to the nearest live enemy through the normal hit path (crit per setCritMode). */
         hitNearest: (dmg = 1) => {

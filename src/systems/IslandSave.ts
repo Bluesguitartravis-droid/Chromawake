@@ -2,31 +2,82 @@
 import { PLAYER_CONFIG } from '../constants';
 import type { Player3D } from '../entities/Player3D';
 
-export type UpgradeId = 'charge' | 'cooldown' | 'distance' | 'maxHp' | 'damage' | 'atkSpeed' | 'critChance' | 'critDamage' | 'magnet' | 'luck';
+export type UpgradeId =
+  | 'charge'
+  | 'cooldown'
+  | 'distance'
+  | 'maxHp'
+  | 'damage'
+  | 'atkSpeed'
+  | 'critChance'
+  | 'critDamage'
+  | 'magnet'
+  | 'luck'
+  | 'crimson_edge'
+  | 'tidal_dash'
+  | 'living_pigment'
+  | 'resonant_hue'
+  | 'gale_stride';
+export type UpgradeLevels = Record<UpgradeId, number>;
+/** Game modes that offer upgrades: Islands buys them at the shrine with banked XP, Arena offers 3 free picks after each wave. */
+export type UpgradeMode = 'arena' | 'islands';
 
 export interface UpgradeDef {
   id: UpgradeId;
   name: string;
   desc: string;
-  /** Cost of buying tier n+1 (index = current level). */
+  /** Cost of buying tier n+1 in Islands (index = current level). costs.length is the max level in BOTH modes. */
   costs: number[];
-  /** Shrine menu page (0 = DASH & BODY, 1 = COMBAT & FORTUNE). */
-  page: 0 | 1;
+  /** Shrine menu page (0 = DASH & BODY, 1 = COMBAT & FORTUNE, 2 = STYLE & STRIDE). */
+  page: 0 | 1 | 2;
+  /** Arena offer weight (relative odds among the upgrades that still have a level left). */
+  weight: number;
+  /** Card colour in the Arena pick screen. */
+  accentCss: string;
+  /** v0.3.4: one shared pool. Only an upgrade that truly cannot work in a mode is restricted, with the reason. */
+  only?: { mode: UpgradeMode; why: string };
 }
 
 export const UPGRADES: UpgradeDef[] = [
-  { id: 'charge', name: 'SWIFT TIDE', desc: 'Dash charges faster', costs: [25, 60, 120, 220], page: 0 },
-  { id: 'cooldown', name: 'QUICK EBB', desc: 'Shorter dash cooldown', costs: [25, 60, 120, 220], page: 0 },
-  { id: 'distance', name: 'LONG REACH', desc: 'Longer charged dash (hard cap 11)', costs: [30, 70, 140, 250], page: 0 },
-  { id: 'maxHp', name: 'DEEP HUE', desc: '+1 max HP', costs: [40, 90, 170, 300], page: 0 },
-  { id: 'magnet', name: 'WIDE PALETTE', desc: 'XP motes pull in from +0.9 m farther', costs: [20, 45, 90], page: 0 },
-  { id: 'damage', name: 'BOLD STROKES', desc: '+10% attack damage', costs: [35, 80, 150, 260], page: 1 },
-  { id: 'atkSpeed', name: 'QUICK BRUSH', desc: '+12% attack speed', costs: [40, 90, 170], page: 1 },
-  { id: 'critChance', name: 'KEEN EYE', desc: '+5% critical hit chance', costs: [30, 70, 140, 240], page: 1 },
-  { id: 'critDamage', name: 'DEEP PIGMENT', desc: '+25% critical damage', costs: [35, 85, 160], page: 1 },
-  { id: 'luck', name: "FORTUNE'S HUE", desc: 'Better chest rarity odds + more free buffs', costs: [45, 100, 190], page: 1 },
+  { id: 'charge', name: 'SWIFT TIDE', desc: 'Dash charges faster', costs: [25, 60, 120, 220], page: 0, weight: 1, accentCss: '#2B7A78' },
+  { id: 'cooldown', name: 'QUICK EBB', desc: 'Shorter dash cooldown', costs: [25, 60, 120, 220], page: 0, weight: 1, accentCss: '#00E5FF' },
+  { id: 'distance', name: 'LONG REACH', desc: 'Longer charged dash (hard cap 11)', costs: [30, 70, 140, 250], page: 0, weight: 0.6, accentCss: '#F4A261' },
+  { id: 'maxHp', name: 'DEEP HUE', desc: '+1 max HP', costs: [40, 90, 170, 300], page: 0, weight: 0.7, accentCss: '#E63946' },
+  { id: 'magnet', name: 'WIDE PALETTE', desc: 'XP motes pull in from +0.9 m farther', costs: [20, 45, 90], page: 0, weight: 0, accentCss: '#8FD6C8', only: { mode: 'islands', why: 'the Arena has no XP motes to pull in' } },
+  { id: 'damage', name: 'BOLD STROKES', desc: '+10% attack damage', costs: [35, 80, 150, 260], page: 1, weight: 1.2, accentCss: '#FF2A3A' },
+  { id: 'atkSpeed', name: 'QUICK BRUSH', desc: '+12% attack speed', costs: [40, 90, 170], page: 1, weight: 1.1, accentCss: '#FFD36B' },
+  { id: 'critChance', name: 'KEEN EYE', desc: '+5% critical hit chance', costs: [30, 70, 140, 240], page: 1, weight: 1, accentCss: '#FFD84A' },
+  { id: 'critDamage', name: 'DEEP PIGMENT', desc: '+25% critical damage', costs: [35, 85, 160], page: 1, weight: 0.8, accentCss: '#B07CFF' },
+  { id: 'luck', name: "FORTUNE'S HUE", desc: 'Better chest, boss and elite drop odds', costs: [45, 100, 190], page: 1, weight: 0.5, accentCss: '#62E06A' },
+  { id: 'crimson_edge', name: 'CRIMSON EDGE', desc: '+20% blade damage and a wider slash arc', costs: [60, 130, 240], page: 2, weight: 1, accentCss: '#FF2A3A' },
+  { id: 'tidal_dash', name: 'TIDAL CLOAK', desc: 'Dashing slices through foes; faster dash recharge', costs: [70, 160], page: 2, weight: 0.8, accentCss: '#D90429' },
+  { id: 'living_pigment', name: 'LIVING PIGMENT', desc: 'Colour Shield forms sooner (fewer hits needed)', costs: [40, 110], page: 2, weight: 0.8, accentCss: '#F4A261' },
+  { id: 'resonant_hue', name: 'RESONANT HUE', desc: 'Combo holds longer; paint splashes burst nearby foes', costs: [50, 120], page: 2, weight: 0.8, accentCss: '#2B7A78' },
+  { id: 'gale_stride', name: 'HARBOR GALE', desc: '+10% movement speed and a slightly higher leap', costs: [30, 70, 130], page: 2, weight: 1, accentCss: '#00E5FF' },
 ];
-export const UPGRADE_PAGES = ['DASH & BODY', 'COMBAT & FORTUNE'] as const;
+export const UPGRADE_PAGES = ['DASH & BODY', 'COMBAT & FORTUNE', 'STYLE & STRIDE'] as const;
+export const upgradeDef = (id: string): UpgradeDef | undefined => UPGRADES.find((u) => u.id === id);
+export const upgradeMax = (id: UpgradeId): number => upgradeDef(id)!.costs.length;
+export const zeroLevels = (): UpgradeLevels => Object.fromEntries(UPGRADES.map((u) => [u.id, 0])) as UpgradeLevels;
+/** True when the upgrade can be taken in this mode (shared pool; see UpgradeDef.only for the exceptions). */
+export const upgradeInMode = (u: UpgradeDef, mode: UpgradeMode): boolean => !u.only || u.only.mode === mode;
+
+/** Arena pick screen: up to n distinct upgrades with a level left, weighted by UpgradeDef.weight (no repeats within one offer). */
+export function offerUpgrades(levels: UpgradeLevels, mode: UpgradeMode, rnd: () => number, n = 3): UpgradeDef[] {
+  const pool = UPGRADES.filter((u) => upgradeInMode(u, mode) && u.weight > 0 && levels[u.id] < u.costs.length);
+  const out: UpgradeDef[] = [];
+  while (out.length < n && pool.length) {
+    const tot = pool.reduce((a, u) => a + u.weight, 0);
+    let t = rnd() * tot;
+    let k = 0;
+    for (; k < pool.length - 1; k++) {
+      t -= pool[k].weight;
+      if (t < 0) break;
+    }
+    out.push(pool.splice(k, 1)[0]);
+  }
+  return out;
+}
 
 /** Per-level multipliers (level 0 = base). Charge time and cooldown keep the Player3D floors; distance keeps DASH_MAX_DISTANCE. */
 export const CHARGE_RATE = [1, 1.15, 1.32, 1.52, 1.75];
@@ -41,12 +92,20 @@ export const CRIT_CHANCE_ADD = [0, 0.05, 0.1, 0.15, 0.2];
 export const CRIT_DAMAGE_ADD = [0, 0.25, 0.5, 0.75];
 /** Base mote pickup radius 1.2 m (+ magnet). */
 export const MAGNET_ADD = [0, 0.9, 1.8, 2.7];
+/** v0.3.4 (the old Arena-only boons, now levelled): blade damage / slash reach, dash recharge, shield threshold, combo hold, move speed / leap. */
+export const EDGE_DAMAGE = [1, 1.2, 1.4, 1.6];
+export const EDGE_RANGE = [1, 1.1, 1.2, 1.3];
+export const TIDAL_COOLDOWN = [1, 0.85, 0.72];
+export const SHIELD_HITS_LESS = [0, 3, 4];
+export const COMBO_HOLD_MULT = [1, 1.45, 1.8];
+export const GALE_SPEED = [1, 1.1, 1.2, 1.3];
+export const GALE_JUMP = [1, 1.05, 1.1, 1.15];
 
 export interface IslandSaveData {
   v: 1;
   seed: number;
   banked: number;
-  upgrades: Record<UpgradeId, number>;
+  upgrades: UpgradeLevels;
   homeIndex: number;
   homeTier: number;
   /** Portal hook: a portal to the next level is planned after the 3rd boss (not built yet). */
@@ -66,7 +125,7 @@ export const ISLAND_SAVE_KEY = 'chromawake_islands_v1';
 export const DEFAULT_SEED = 1337;
 
 export function freshSave(seed = DEFAULT_SEED): IslandSaveData {
-  return { v: 1, seed, banked: 0, upgrades: { charge: 0, cooldown: 0, distance: 0, maxHp: 0, damage: 0, atkSpeed: 0, critChance: 0, critDamage: 0, magnet: 0, luck: 0 }, homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [], items: {}, buffs: [] };
+  return { v: 1, seed, banked: 0, upgrades: zeroLevels(), homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [], items: {}, buffs: [] };
 }
 
 export function loadIslandSave(): IslandSaveData {
@@ -125,12 +184,17 @@ export function buyUpgrade(s: IslandSaveData, id: UpgradeId): boolean {
   return true;
 }
 
-/** Write upgrade levels onto the player (absolute, so calling it again is harmless). */
-export function applyUpgrades(player: Player3D, s: IslandSaveData, refillHp: boolean): void {
-  player.boons.chargeRateMult = CHARGE_RATE[s.upgrades.charge];
-  player.boons.dashCooldownMult = COOLDOWN_MULT[s.upgrades.cooldown];
-  player.boons.chargedDistMult = DIST_MULT[s.upgrades.distance];
-  const newMax = PLAYER_CONFIG.maxHp + s.upgrades.maxHp;
+/** Write upgrade levels onto the player (absolute, so calling it again is harmless). Move speed / leap are written by the game (items soft-cap them). */
+export function applyUpgrades(player: Player3D, lv: UpgradeLevels, refillHp: boolean): void {
+  const b = player.boons;
+  b.chargeRateMult = CHARGE_RATE[lv.charge];
+  b.dashCooldownMult = COOLDOWN_MULT[lv.cooldown] * TIDAL_COOLDOWN[lv.tidal_dash];
+  b.chargedDistMult = DIST_MULT[lv.distance];
+  b.dashDamages = lv.tidal_dash > 0;
+  b.damageMult = EDGE_DAMAGE[lv.crimson_edge];
+  b.slashRangeMult = EDGE_RANGE[lv.crimson_edge];
+  b.shieldThreshold = Math.max(4, PLAYER_CONFIG.shieldComboThreshold - SHIELD_HITS_LESS[lv.living_pigment]);
+  const newMax = PLAYER_CONFIG.maxHp + lv.maxHp;
   const gained = newMax - player.maxHp;
   player.maxHp = newMax;
   player.hp = refillHp ? newMax : Math.min(newMax, player.hp + Math.max(0, gained));

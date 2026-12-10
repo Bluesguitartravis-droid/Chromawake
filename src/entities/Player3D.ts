@@ -94,7 +94,6 @@ export class Player3D {
   private lastDashTraveled = 0;
   private lastCooldownApplied = 0;
   public killResets = 0;
-  private boonStacks: Record<string, number> = {};
   private aimGroup = new THREE.Group();
   private aimShaft!: THREE.Mesh;
   private aimHead!: THREE.Mesh;
@@ -300,7 +299,6 @@ export class Player3D {
       speedMult: 1,
       jumpMult: 1,
     };
-    this.boonStacks = {};
     this.cancelDashCharge();
     this.isDashing = false;
     this.dashRemaining = 0;
@@ -311,42 +309,6 @@ export class Player3D {
     this.snareGroup.visible = false;
     this.slashGroup.visible = false;
     this.syncTransform();
-  }
-
-  public getBoonStacks(id: string): number {
-    return this.boonStacks[id] ?? 0;
-  }
-
-  public applyBoon(id: string): void {
-    const stack = this.getBoonStacks(id);
-    this.boonStacks[id] = stack + 1;
-    if (id === 'rising_tide') {
-      // Diminishing: x1.25, x1.2, x1.15 charge rate per stack.
-      this.boons.chargeRateMult *= [1.25, 1.2, 1.15][Math.min(stack, 2)];
-      return;
-    }
-    if (id === 'ebb_rhythm') {
-      // Diminishing: x0.82, x0.86, x0.9 cooldown per stack (overall floor applied in tryDash).
-      this.boons.dashCooldownMult *= [0.82, 0.86, 0.9][Math.min(stack, 2)];
-      return;
-    }
-    if (id === 'far_shore') {
-      this.boons.chargedDistMult *= 1.12;
-      return;
-    }
-    if (id === 'crimson_edge') {
-      this.boons.damageMult *= 1.35;
-      this.boons.slashRangeMult *= 1.22;
-    } else if (id === 'tidal_dash') {
-      this.boons.dashCooldownMult *= 0.7;
-      this.boons.dashDamages = true;
-    } else if (id === 'living_pigment') {
-      this.boons.shieldThreshold = Math.max(4, this.boons.shieldThreshold - 3);
-      this.hp = Math.min(this.maxHp, this.hp + 1);
-    } else if (id === 'gale_stride') {
-      this.boons.speedMult *= 1.18;
-      this.boons.jumpMult *= 1.1;
-    }
   }
 
   public queueJump(): void {
@@ -501,7 +463,7 @@ export class Player3D {
       maxDistance: DASH_MAX_DISTANCE,
       killResets: this.killResets,
       chargeTimeFull: Number(this.effectiveChargeTime().toFixed(3)),
-      stacks: { ...this.boonStacks },
+      stacks: {},
     };
   }
 

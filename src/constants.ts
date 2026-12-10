@@ -1,4 +1,4 @@
-import { BoonDef, EnemyKind } from './types';
+import { EnemyKind } from './types';
 
 // 3D Stone Harbor Arena Dimensions (in meters)
 export const ARENA_HALF_W = 14.5;
@@ -135,65 +135,3 @@ export function getWaveSpawns(wave: number): { label: string; spawns: WaveSpawn[
     ],
   };
 }
-
-export const BOON_POOL: BoonDef[] = [
-  {
-    id: 'crimson_edge',
-    title: 'Crimson Edge',
-    subtitle: '+35% blade damage and wider vermilion slash arc.',
-    accent: PALETTE.VERMILION,
-    accentCss: '#FF2A3A',
-  },
-  {
-    id: 'tidal_dash',
-    title: 'Tidal Cloak',
-    subtitle: '30% faster dash recharge; dashing slices through foes.',
-    accent: PALETTE.CRIMSON,
-    accentCss: '#D90429',
-  },
-  {
-    id: 'living_pigment',
-    title: 'Living Pigment',
-    subtitle: 'Color Shield forms at 5 combo and restores +1 Vitality.',
-    accent: PALETTE.GOLD,
-    accentCss: '#F4A261',
-  },
-  {
-    id: 'resonant_hue',
-    title: 'Resonant Hue',
-    subtitle: 'Combo fades 45% slower and paint splashes deal burst damage.',
-    accent: PALETTE.TEAL,
-    accentCss: '#2B7A78',
-  },
-  {
-    id: 'gale_stride',
-    title: 'Harbor Gale',
-    subtitle: '+18% movement speed and +10% higher leap.',
-    accent: PALETTE.CYAN,
-    accentCss: '#00E5FF',
-  },
-  {
-    id: 'rising_tide',
-    title: 'Rising Tide',
-    subtitle: 'Dash charges faster. Stacks up to 3 times, with diminishing returns.',
-    accent: PALETTE.TEAL,
-    accentCss: '#2B7A78',
-    maxStacks: 3,
-  },
-  {
-    id: 'ebb_rhythm',
-    title: 'Ebb Rhythm',
-    subtitle: 'Shorter dash cooldown. Stacks up to 3 times, with diminishing returns.',
-    accent: PALETTE.CYAN,
-    accentCss: '#00E5FF',
-    maxStacks: 3,
-  },
-  {
-    id: 'far_shore',
-    title: 'Far Shore',
-    subtitle: 'Fully charged dash travels farther (still capped). Stacks twice.',
-    accent: PALETTE.GOLD,
-    accentCss: '#F4A261',
-    maxStacks: 2,
-  },
-];
