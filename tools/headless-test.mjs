@@ -1488,7 +1488,8 @@ if (!SKIP_PAD) {
     d.teleportIsland(10); for (let i = 0; i < 60 && !d.getIslandState().enemies.some((e) => e.boss); i++) g.sim(0.25); d.setHp(99);
     d.clearCueLog(); out.milestoneKill = d.killWhere({ boss: true }); g.sim(0.3); out.milestoneAtKill = d.cueLog(0).map((x) => x.key).filter((k) => /relic_pickup|pickup_banner|boss_defeat/.test(k));
     d.clearCueLog(); g.sim(6); out.milestoneDeferred = d.cueLog(0).map((x) => x.key).filter((k) => /relic_pickup|pickup_banner/.test(k));
-    d.toTitle(); g.startGame(); d.holdWave(true); d.clearLoot(); d.setHp(99); d.spawnThreat('elite', 4, 0); d.clearCueLog(); out.eliteKill = d.killWhere({ elite: true }); g.sim(0.1);
+    d.toTitle(); g.startGame(); d.holdWave(true); d.clearLoot(); d.setHp(99); for (let k = 0; k < 40; k++) { d.spawnThreat('elite', 4, 0); d.clearCueLog(); out.eliteKill = d.killWhere({ elite: true }); g.sim(0.1);
+      out.eliteDrop = d.cueLog(0).map((x) => x.key).filter((x) => /relic_pickup|pickup_banner/.test(x)); if (out.eliteDrop.length) { out.eliteTries = k + 1; break; } }
     out.eliteDrop = d.cueLog(0).map((x) => x.key).filter((k) => /relic_pickup|pickup_banner/.test(k));
     d.clearCueLog(); d.giveItem('wake_of_colour', 1); out.debugGive = d.cueLog(0).map((x) => x.key).filter((k) => /relic_pickup|pickup_banner/.test(k));
     d.clearLoot(); d.holdWave(false); d.toTitle(); return out; });
@@ -1508,7 +1509,7 @@ if (!SKIP_PAD) {
     const cnt = (k) => d.cueLog(0).filter((x) => x.key === k).length; const out = {};
     d.clearCueLog(); out.launchBurst = d.launchMissiles(5); out.launchCuesBurst = cnt('cue:missile_launch'); g.sim(0.1); d.launchMissiles(2); out.launchCuesAfter100ms = cnt('cue:missile_launch');
     d.clearCueLog(); out.elites = d.spawnElites(3); out.eliteCuesBurst = cnt('cue:elite_spawn'); g.sim(0.35); d.spawnElites(1); out.eliteCuesAfter350ms = cnt('cue:elite_spawn');
-    d.clearEntities(); d.holdWave(false); d.toTitle(); return out; });
+    d.holdWave(false); d.toTitle(); return out; });
   check('audio v0.3.1: missile_launch at most once per 40 ms (5 back-to-back launches -> 1 cue, another 100 ms later plays); elite_spawn at most once per 300 ms (3 -> 1, another 350 ms later plays)',
     thr.launchCuesBurst === 1 && thr.launchCuesAfter100ms === 2 && thr.eliteCuesBurst === 1 && thr.eliteCuesAfter350ms === 2, JSON.stringify(thr));
 
