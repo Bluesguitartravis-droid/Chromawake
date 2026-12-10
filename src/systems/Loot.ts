@@ -98,7 +98,7 @@ export const ITEMS: ItemDef[] = [
   { id: 'gesso_coat', name: 'GESSO COAT', rarity: 'common', desc: 'Primes a free colour shield every 30 s when you have none', stacking: `shield recharge ${GESSO_SECS} s / (1 + 0.5 per extra stack)`, glyph: 'GC', now: (n) => `a shield every ${gessoSeconds(n).toFixed(0)} s` },
   { id: 'madder_stain', name: 'MADDER STAIN', rarity: 'uncommon', desc: 'Hits may stain a foe: it bleeds paint for 4 s', stacking: `20% per stack on hit (coef-scaled); ${STAIN_TICK * 100}% of a hit per 0.5 s tick per stack, re-stain refreshes`, glyph: 'MS', now: (n) => `${Math.min(100, 20 * n)}% stain chance, ${Math.round(STAIN_TICK * 100 * n * 8)}% damage over 4 s` },
   { id: 'drybrush_flurry', name: 'DRYBRUSH FLURRY', rarity: 'uncommon', desc: 'Kills grant +25% movement speed for 3 s', stacking: `linear +${FLURRY_MOVE * 100}% move speed per stack for ${FLURRY_SECS} s, refreshed per kill; inside the move-speed soft cap`, glyph: 'DF', now: (n) => `+${Math.round(FLURRY_MOVE * 100 * n)}% move speed for ${FLURRY_SECS} s after a kill` },
-  { id: 'masterstroke', name: 'MASTERSTROKE', rarity: 'legendary', desc: 'Every 5th hit you land is a guaranteed critical', stacking: 'every (6 - stacks)th hit, minimum every 2nd', glyph: 'MA', now: (n) => `every ${ordinal(masterstrokeEvery(n))} hit is a guaranteed crit` },
+  { id: 'masterstroke', name: 'MASTERSTROKE', rarity: 'legendary', desc: 'Every 5th hit you land is a guaranteed critical', stacking: 'every (6 - stacks)th hit, minimum every 2nd', glyph: 'MA', now: (n) => `every ${ordinal(masterstrokeEvery(n))} hit crits` },
 ];
 export const BUFFS: BuffDef[] = [
   { id: 'frenzy_varnish', name: 'FRENZY VARNISH', desc: 'Double attack speed for 20 s', seconds: 20, glyph: 'FV' },

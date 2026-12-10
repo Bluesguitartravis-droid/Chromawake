@@ -2786,6 +2786,11 @@ export class Game3D {
           self.islandsHud.closeMenu();
           return out;
         },
+        /** Open the real shrine menu (banks carried XP, heals) on a page. */
+        openShrine: (page = 0) => {
+          self.useShrine();
+          self.islandsHud.setPage(page);
+        },
         /** Open the Arena pick screen and return the cards shown. */
         arenaPick: () => {
           if (self.mode !== 'arena') return null;
