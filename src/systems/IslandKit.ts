@@ -3,6 +3,7 @@
 // island in the window is merged into ONE geometry: 1 toon draw + 1 ink hull + the shadow pass, no matter the island count.
 // Per-island geometry is cached, so moving the window only concatenates arrays. Collision stays on the gameplay blocks.
 import * as THREE from 'three';
+import { markCrisp } from './Graphics';
 import { applyVibrance } from './Vibrance';
 import type { LoadedProp } from '../assets/registry';
 import type { Block, } from './World';
@@ -164,6 +165,7 @@ export class IslandKit {
       fragmentShader: 'uniform vec3 uColor; void main(){ gl_FragColor = vec4(uColor, 1.0); }',
       side: THREE.BackSide,
     });
+    markCrisp(ink);
     this.hull = new THREE.Mesh(new THREE.BufferGeometry(), ink);
     this.hull.name = 'isl_kit_ink';
     this.hull.frustumCulled = false;

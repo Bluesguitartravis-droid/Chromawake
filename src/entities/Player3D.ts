@@ -32,6 +32,9 @@ export class Player3D {
   private pivotTorso?: THREE.Object3D;
   private pivotHead?: THREE.Object3D;
   private pivotCape?: THREE.Object3D;
+  /** +1 for huekeeper_v2 (Tim: flipped cape pivot), -1 for the v1 fallback model. */
+  public readonly capeSign: number;
+  public readonly heroFile: string;
   private pivotArmL?: THREE.Object3D;
   private pivotArmR?: THREE.Object3D;
   private pivotBlade?: THREE.Object3D;
@@ -40,6 +43,9 @@ export class Player3D {
 
   // Ground shadow & VFX
   private shadowDisc: THREE.Mesh;
+  /** Arena blob-disc opacity: 0.36 on low (it is the only shadow), lighter on high where the shadow map draws the real one. */
+  private blobStrength = 0.36;
+  private lastGround = 0;
   private shieldGroup = new THREE.Group();
   private shieldShell: THREE.Mesh;
   private shieldRingA: THREE.Mesh;
@@ -133,6 +139,8 @@ export class Player3D {
     this.models = models;
 
     this.model = models.instantiate('huekeeper', true);
+    this.heroFile = models.files.huekeeper ?? 'missing';
+    this.capeSign = this.heroFile.includes('huekeeper_v2') ? 1 : -1;
     this.group.add(this.model);
 
     this.pivotTorso = this.model.getObjectByName('Pivot_Torso');
@@ -910,7 +918,8 @@ export class Player3D {
     }
 
     if (this.pivotCape) {
-      this.pivotCape.rotation.x = -0.15 - moveRatio * 0.45 - (this.isDashing ? 0.55 : 0) + Math.sin(timeSec * 5.2) * 0.06;
+      // v0.3.3: huekeeper_v2's Pivot_Cape hangs with the opposite local X, so the swing sign flips (v1 fallback keeps the old sign).
+      this.pivotCape.rotation.x = this.capeSign * (0.15 + moveRatio * 0.45 + (this.isDashing ? 0.55 : 0) - Math.sin(timeSec * 5.2) * 0.06);
     }
 
     if (this.pivotLegL && this.pivotLegR) {
@@ -1057,11 +1066,21 @@ export class Player3D {
     this.ghosts = [];
   }
 
+  public setBlobStrength(o: number): void {
+    this.blobStrength = o;
+  }
+
+  /** Surface height under the hero (last known), for fitting the shadow frustum. */
+  public groundY(): number {
+    return this.lastGround;
+  }
+
   private syncTransform(): void {
     this.group.position.set(this.x, this.y, this.z);
     this.group.rotation.y = this.facingAngle;
     // Blob shadow projected onto whatever surface is below (hidden over a pit).
     const below = this.world.groundAt(this.x, this.z, this.y, WALK_STEP_UP);
+    this.lastGround = below ?? this.lastGround;
     this.shadowDisc.visible = below !== null;
     const h = below === null ? 0 : Math.max(0, this.y - below);
     this.shadowDisc.position.set(this.x, (below ?? 0) + 0.03, this.z);
@@ -1071,7 +1090,7 @@ export class Player3D {
       mat.opacity = Math.max(0.5, 0.78 - h * 0.06);
       this.shadowDisc.scale.setScalar(Math.max(0.62, 1.05 - h * 0.09));
     } else {
-      mat.opacity = 0.36;
+      mat.opacity = this.blobStrength;
       this.shadowDisc.scale.setScalar(Math.max(0.45, 1 - h * 0.14));
     }
   }

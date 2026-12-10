@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { setCaster } from '../systems/Graphics';
 import { soundManager } from '../audio';
 import { ARENA_PILLARS, PALETTE } from '../constants';
 import { resolveArenaObstacles } from '../systems/ArenaPhysics';
@@ -149,6 +150,7 @@ export class Enemy3D {
     this.y = kind === 'gull_drone' ? this.hoverAnchorY : 0;
 
     this.model = models.instantiate(kind, true);
+    setCaster(this.model, 'enemy');
     this.group.add(this.model);
 
     this.pivotTorso = this.model.getObjectByName('Pivot_Torso');
@@ -281,6 +283,7 @@ export class Enemy3D {
     this.sizeScale = sizeScale;
     // A dedicated boss model (harbor_colossus_v2, authored at 4.8 m) keeps its own size; sizeScale still drives radius / AoE.
     if (scaleModel) this.model.scale.multiplyScalar(sizeScale);
+    this.model.userData.shadowRole = 'boss';
     this.radius *= sizeScale;
     this.maxHp = Math.round(this.maxHp * hpMult);
     this.hp = this.maxHp;
@@ -306,6 +309,7 @@ export class Enemy3D {
   public setModel(model: THREE.Group): void {
     this.group.remove(this.model);
     this.model = model;
+    setCaster(model, this.isBoss ? 'boss' : 'enemy');
     this.group.add(model);
     this.pivotTorso = model.getObjectByName('Pivot_Torso');
     this.pivotArmL = model.getObjectByName('Pivot_ArmL');

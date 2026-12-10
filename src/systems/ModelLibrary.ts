@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { applyVibrance, type GradeClass } from './Vibrance';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { markCrisp } from './Graphics';
 
 export type ModelKey =
   | 'huekeeper'
@@ -20,7 +21,7 @@ export type ModelKey =
  * `optional` keys may be absent entirely (instantiate() then returns an empty group and callers keep their placeholder).
  */
 const MODEL_FILES: Record<ModelKey, { file: string; fallback?: string; optional?: boolean }> = {
-  huekeeper: { file: 'assets/models/huekeeper.glb' },
+  huekeeper: { file: 'assets/models/huekeeper_v2.glb', fallback: 'assets/models/huekeeper.glb' },
   ash_porter: { file: 'assets/models/ash_porter_v2.glb', fallback: 'assets/models/ash_porter.glb' },
   gull_drone: { file: 'assets/models/gull_drone_v2.glb', fallback: 'assets/models/gull_drone.glb' },
   rope_wight: { file: 'assets/models/rope_wight_v2.glb', fallback: 'assets/models/rope_wight.glb' },
@@ -73,6 +74,9 @@ function createInkOutlineMaterial(width: number): THREE.ShaderMaterial {
       uniform float uOutlineWidth;
       void main() {
         vec3 pos = position + normalize(normal) * uOutlineWidth;
+        #ifdef USE_INSTANCING
+        pos = (instanceMatrix * vec4(pos, 1.0)).xyz;
+        #endif
         gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
       }
     `,
@@ -198,7 +202,8 @@ export class ModelLibrary {
     const meshesToOutline: THREE.Mesh[] = [];
     root.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
-      obj.castShadow = true;
+      // v0.3.3 caster set: characters cast (callers tag hero / enemy / boss roles); props only receive.
+      obj.castShadow = !isProp;
       obj.receiveShadow = true;
 
       const srcMat = obj.material as THREE.MeshStandardMaterial;
@@ -235,6 +240,7 @@ export class ModelLibrary {
           gradientMap: this.textures.toonGradient,
         });
         toon.name = matName;
+        markCrisp(toon); // blade / eye / core glows bypass the painterly pass
         obj.material = toon;
       } else {
         // v2 art keeps its palette in COLOR_0 (linear) with a white colour factor: pass vertex colours through and keep the
@@ -287,6 +293,10 @@ export class ModelLibrary {
           // Material.clone() drops onBeforeCompile: re-attach the shared-uniform vibrance grade.
           const vc = obj.material.userData?.vibClass as GradeClass | undefined;
           if (vc) applyVibrance(clonedMat, vc);
+          if (obj.material.userData?.crisp) {
+            clonedMat.userData.crisp = false;
+            markCrisp(clonedMat);
+          }
           obj.material = clonedMat;
         }
       });

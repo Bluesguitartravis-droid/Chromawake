@@ -1,6 +1,7 @@
 // Merged block geometry shared by the test room and the Islands mode: every block in a set goes into
 // ONE top mesh, ONE side mesh and ONE ink LineSegments, with shared materials (3 draws + 1 shadow pass).
 import * as THREE from 'three';
+import { markCrisp } from './Graphics';
 import { PALETTE } from '../constants';
 import type { ModelLibrary } from './ModelLibrary';
 import type { Block } from './World';
@@ -31,10 +32,11 @@ export class BlockMeshSet {
     this.tops.receiveShadow = true;
     this.tops.name = `${namePrefix}_tops`;
     this.sides = new THREE.Mesh(new THREE.BufferGeometry(), sideMat);
-    this.sides.castShadow = true;
+    this.sides.castShadow = false; // v0.3.3: level geometry only receives
     this.sides.receiveShadow = true;
     this.sides.name = `${namePrefix}_sides`;
     this.outline = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: PALETTE.INK }));
+    markCrisp(this.outline.material as THREE.Material);
     this.outline.name = `${namePrefix}_outline`;
     // Geometry changes in place (islands stream in/out), so bounds are not stable: skip frustum culling.
     for (const m of [this.tops, this.sides, this.outline]) m.frustumCulled = false;

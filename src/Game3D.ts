@@ -65,6 +65,7 @@ import {
   TIER_THREAT,
 } from './systems/Threat';
 import { Missiles } from './systems/Missiles';
+import { fitSunShadow, gfxTierFor, HEMI_INTENSITY, loadPainterly, PainterlyPost, savePainterly, setCaster, SHADOW_MAP_HIGH, type GfxTier, type ShadowRole } from './systems/Graphics';
 import { clearUpdateCache, parseRelease, UpdateUi } from './systems/Updater';
 import { EnemyKind, GameStateSnapshot, ScreenState } from './types';
 
@@ -159,6 +160,13 @@ export class Game3D {
   // ---- v0.2.6 island life ----
   private decor: IslandDecor | null = null;
   private decorQuality: DecorQuality = loadDecorQuality();
+  /** v0.3.3 graphics tier (follows the DECOR setting: high -> high, low / off -> low) and the pause-menu painterly toggle. */
+  private gfxTier: GfxTier = gfxTierFor(this.decorQuality);
+  private painterlyPref = loadPainterly();
+  private post: PainterlyPost | null = null;
+  private readonly sunOffset = new THREE.Vector3(14, 24, 10);
+  private readonly shadowFocus = new THREE.Vector3();
+  private shadowFit = { hx: 0, hy: 0 };
   /** Crates broken / motes taken since the last return home (they respawn at home). Chests persist in the save. */
   private runPickups = new Set<string>();
   private beaconIsland = -2;
@@ -242,6 +250,8 @@ export class Game3D {
     this.renderer.toneMappingExposure = 1.04;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Several passes per frame (shadow, scene, painterly): count them all, reset once per frame in renderFrame.
+    this.renderer.info.autoReset = false;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.5, 160);
@@ -263,6 +273,9 @@ export class Game3D {
       if (this.screenState === 'title') this.loadIslands();
     });
     document.getElementById('btn-decor')?.addEventListener('click', () => this.cycleDecorQuality());
+    document.getElementById('btn-painterly')?.addEventListener('click', () => this.togglePainterly());
+    setCaster(this.player.model, 'hero');
+    this.applyGfx();
     this.padMenu.onMove = (dir) => {
       if (this.mode === 'islands') soundManager.play('menu_move', 0.6, dir * 60 + (Math.random() - 0.5) * 40);
     };
@@ -683,7 +696,7 @@ export class Game3D {
       // home_shrine.glb: flush dais (r <= 1.78, 4 cm) + waystones + crystal on Pivot_Crystal; the trigger is unchanged.
       const sh = this.models.instantiate('home_shrine', false);
       sh.traverse((o) => {
-        o.castShadow = o instanceof THREE.Mesh && !o.name.endsWith('_outline');
+        o.castShadow = false; // v0.3.3: island kit / props only receive
       });
       this.shrine.add(sh);
       this.shrineCrystal = sh.getObjectByName('Pivot_Crystal') ?? null;
@@ -711,7 +724,7 @@ export class Game3D {
       new THREE.MeshStandardMaterial({ color: 0xd8d2c6, map: this.models.textures.pillarStone, roughness: 0.9 })
     );
     dais.position.y = 0.18;
-    dais.castShadow = true;
+    dais.castShadow = false;
     const crystal = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.62, 0),
       new THREE.MeshStandardMaterial({ color: 0x8fd6c8, emissive: 0x2f8f80, emissiveIntensity: 0.9, roughness: 0.3, flatShading: true })
@@ -802,6 +815,40 @@ export class Game3D {
     saveDecorQuality(q);
     this.decor?.setQuality(q);
     this.syncDecorButton(this.mode === 'islands');
+    this.applyGfx();
+  }
+
+  private togglePainterly(): void {
+    this.painterlyPref = !this.painterlyPref;
+    savePainterly(this.painterlyPref);
+    this.applyGfx();
+    soundManager.play(this.mode === 'islands' ? 'menu_confirm' : 'ui_click', 0.7);
+  }
+
+  private painterlyOn(): boolean {
+    return this.gfxTier === 'high' && this.painterlyPref;
+  }
+
+  /** Push the graphics tier to every effect (shadows, post, sea, blob discs). Cheap; called on quality / toggle changes. */
+  private applyGfx(): void {
+    this.gfxTier = gfxTierFor(this.decorQuality);
+    const high = this.gfxTier === 'high';
+    const sun = this.arena.sun;
+    if (sun.castShadow !== high) sun.castShadow = high;
+    if (sun.shadow.mapSize.x !== SHADOW_MAP_HIGH) {
+      sun.shadow.mapSize.set(SHADOW_MAP_HIGH, SHADOW_MAP_HIGH);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.02;
+    this.arena.setWaterQuality(high);
+    this.player.setBlobStrength(high ? 0.24 : 0.36);
+    if (this.painterlyOn() && !this.post) {
+      this.post = new PainterlyPost(this.renderer);
+    }
+    const btn = document.getElementById('btn-painterly');
+    if (btn) btn.textContent = !this.painterlyPref ? 'PAINTERLY: OFF' : high ? 'PAINTERLY: ON' : 'PAINTERLY: ON (HIGH ONLY)';
   }
 
   private cycleDecorQuality(): void {
@@ -978,10 +1025,7 @@ export class Game3D {
       e.maxHp = Math.round(e.maxHp * diff.hpScale);
       e.hp = e.maxHp;
       e.xpValue = Math.round(BASE_XP[kind] * diff.xpScale);
-      // Draw budget: island enemies rely on their blob shadow disc instead of the shadow-map pass.
-      e.model.traverse((o) => {
-        o.castShadow = false;
-      });
+      // v0.3.3: island enemies cast into the (high-only, view-fitted) shadow map; low keeps the blob disc only.
       return e;
     };
     if (i % BOSS_EVERY === 0) {
@@ -989,9 +1033,6 @@ export class Game3D {
       if (this.models.has('harbor_colossus')) {
         // Tim's colossus (authored at 4.8 m) with dock_capstan behaviour: radius / AoE still x2, model NOT scaled.
         boss.setModel(this.models.instantiate('harbor_colossus', true));
-        boss.model.traverse((o) => {
-          o.castShadow = false;
-        });
         boss.makeBoss(2.0, 6, false);
       } else boss.makeBoss(2.0, 6);
       boss.damage = diff.damage + 1;
@@ -1488,9 +1529,6 @@ export class Game3D {
   private makeRandomBoss(e: Enemy3D, damage: number, hpMult: number): void {
     if (this.models.has('harbor_colossus')) {
       e.setModel(this.models.instantiate('harbor_colossus', true));
-      e.model.traverse((o) => {
-        o.castShadow = false;
-      });
       e.makeBoss(2.0, hpMult, false);
     } else e.makeBoss(2.0, hpMult);
     e.randomBoss = true;
@@ -2444,6 +2482,14 @@ export class Game3D {
   }
 
   private renderFrame(dt: number): void {
+    this.renderer.info.reset();
+    if (this.gfxTier === 'high' && this.screenState !== 'title') {
+      this.shadowFocus.set(this.player.x, this.mode === 'arena' ? 0 : this.player.groundY(), this.player.z);
+      this.shadowFit = fitSunShadow(this.arena.sun, this.camera, this.shadowFocus, this.sunOffset);
+    } else if (this.gfxTier === 'high') {
+      this.shadowFocus.set(this.camTarget.x, 0, this.camTarget.z);
+      this.shadowFit = fitSunShadow(this.arena.sun, this.camera, this.shadowFocus, this.sunOffset);
+    }
     if (this.decor && this.mode === 'islands') {
       // tree cutaway around the hero (IslandDecor tree shader): centre on the torso, radius ~ 1.5 m on screen
       const buf = this.renderer.getDrawingBufferSize(this.tmpBuf);
@@ -2454,8 +2500,12 @@ export class Game3D {
       const r = Math.max(24, Math.hypot((t.x * 0.5 + 0.5) * buf.x - cx, (t.y * 0.5 + 0.5) * buf.y - cy));
       this.decor.setHeroScreen(cx, cy, r);
     }
-    this.renderer.render(this.scene, this.camera);
-    const ri = this.renderer.info.render; // autoReset is on (default): values are the frame just rendered
+    if (this.painterlyOn() && this.post) {
+      const buf = this.renderer.getDrawingBufferSize(this.tmpBuf);
+      this.post.setSize(buf.x, buf.y);
+      this.post.render(this.renderer, this.scene, this.camera);
+    } else this.renderer.render(this.scene, this.camera);
+    const ri = this.renderer.info.render; // reset at the top of this method: every pass of this frame
     this.diag.sampleRender(performance.now(), ri.calls, ri.triangles);
     const enemyProjections = this.enemies.map((e) => ({
       id: e.id,
@@ -3315,6 +3365,44 @@ export class Game3D {
           fov: self.camera.fov,
         }),
         render: () => ({ calls: self.renderer.info.render.calls, triangles: self.renderer.info.render.triangles }),
+        /** v0.3.3 graphics state: tier, painterly, shadow map / frustum, sea mode, post targets. */
+        gfx: () => {
+          const sun = self.arena.sun;
+          const sc = sun.shadow.camera;
+          return {
+            quality: self.decorQuality,
+            tier: self.gfxTier,
+            painterlyPref: self.painterlyPref,
+            painterly: self.painterlyOn() && !!self.post,
+            post: self.post && self.painterlyOn() ? self.post.size : null,
+            shadows: sun.castShadow,
+            shadowMap: sun.shadow.mapSize.x,
+            shadowFrustum: { w: +(sc.right - sc.left).toFixed(2), h: +(sc.top - sc.bottom).toFixed(2) },
+            sunTarget: [+sun.target.position.x.toFixed(2), +sun.target.position.z.toFixed(2)],
+            hero: [+self.player.x.toFixed(2), +self.player.z.toFixed(2)],
+            waterHigh: self.arena.waterHigh,
+            exposure: self.renderer.toneMappingExposure,
+            heroFile: self.player.heroFile,
+            capeSign: self.player.capeSign,
+            button: document.getElementById('btn-painterly')?.textContent ?? null,
+          };
+        },
+        setPainterly: (on: boolean) => {
+          if (self.painterlyPref !== on) self.togglePainterly();
+        },
+        /** Every visible mesh with castShadow, grouped by the role tagged on it or an ancestor; `stray` lists untagged casters. */
+        shadowCasters: () => {
+          const roles: Record<string, number> = {};
+          const stray: string[] = [];
+          self.scene.traverseVisible((o) => {
+            if (!(o instanceof THREE.Mesh) || !o.castShadow) return;
+            let r: string | undefined;
+            for (let p: THREE.Object3D | null = o; p && !r; p = p.parent) r = p.userData.shadowRole as ShadowRole | undefined;
+            if (r) roles[r] = (roles[r] ?? 0) + 1;
+            else stray.push(o.name || o.type);
+          });
+          return { roles, stray, lightCasts: self.arena.sun.castShadow };
+        },
       },
     };
   }

@@ -8,6 +8,7 @@ import type { AssetRegistryLoader, PropId } from '../assets/registry';
 import type { DecorSpot, IslandDef, PickupDef } from './Islands';
 import { PALETTE_COUNT } from './Islands';
 import { applyVibranceTree } from './Vibrance';
+import { DITHER_GLSL } from './Graphics';
 
 export type DecorQuality = 'high' | 'low' | 'off';
 export const DECOR_DENSITY: Record<DecorQuality, number> = { high: 1, low: 0.45, off: 0 };
@@ -441,6 +442,9 @@ export class IslandDecor {
           const im = this.meshes.get(id)!;
           (im.material as THREE.Material).dispose();
           im.material = shared;
+          // v0.3.3: chests are in the shadow caster set (instanced: +1 shadow draw per visible variant, high only).
+          im.castShadow = true;
+          im.userData.shadowRole = 'chest';
         }
         mk(`chest_glow_${v}` as PropId, 'none', 0, true);
       }
@@ -540,23 +544,21 @@ export class IslandDecor {
           vec2 oRel = gIp.xz - uClear[0].xy;
           float oAlong = dot(oRel, vec2(0.70710678));
           float oLat = abs(dot(oRel, vec2(0.70710678, -0.70710678)));
-          vOcc = (uClear[0].z > 0.0 && oAlong > -0.6 && oAlong < 7.0 && oLat < 2.4) ? 1.0 : 0.0;
+          // v0.3.3: a smooth occlusion weight (not a hard box) so a tree fades in / out as the hero walks behind it.
+          vOcc = uClear[0].z > 0.0 ? smoothstep(-0.9, 0.3, oAlong) * (1.0 - smoothstep(6.0, 8.0, oAlong)) * (1.0 - smoothstep(1.7, 2.7, oLat)) : 0.0;
           `;
           sh.uniforms.uHeroPx = gu.uHeroPx;
           // Cutaway: inside a circle around the hero on screen the occluding tree is not drawn at all, a dithered ring
           // softens the edge, and the rest of that tree is drawn 3 pixels in 4.
           sh.fragmentShader =
-            'varying float vOcc;\nuniform vec3 uHeroPx;\n' +
+            'varying float vOcc;\nuniform vec3 uHeroPx;\n' + DITHER_GLSL +
             sh.fragmentShader.replace(
               '#include <clipping_planes_fragment>',
               `#include <clipping_planes_fragment>
-  if (vOcc > 0.5 && uHeroPx.z > 0.0) {
+  if (vOcc > 0.01 && uHeroPx.z > 0.0) {
+    // Shared ordered-dither fade (Graphics.DITHER_GLSL): gone inside the hero circle, a dithered ring, 70% density elsewhere.
     float oD = length(gl_FragCoord.xy - uHeroPx.xy) / uHeroPx.z;
-    float oChk = mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0);
-    float oQ = mod(floor(gl_FragCoord.x), 2.0) + mod(floor(gl_FragCoord.y), 2.0);
-    if (oD < 1.0) discard;
-    if (oD < 1.35 && oChk > 0.5) discard;
-    if (oQ < 0.5) discard;
+    cwDitherFade(vOcc * mix(1.0, 0.3, smoothstep(1.0, 1.6, oD)));
   }`
             );
         }
@@ -565,7 +567,9 @@ export class IslandDecor {
       if (kind === 'sway') {
         body += `float h = max(transformed.y, 0.0);
           float ph = instanceMatrix[3][0]*0.37 + instanceMatrix[3][2]*0.21;
-          float w = sin(uTime*1.7 + ph) + 0.35*sin(uTime*3.1 + ph*1.7);
+          // v0.3.3 wind: a slow gust front rolls across the island and modulates the per-plant sway (GPU only).
+          float gust = 0.7 + 0.55 * sin(dot(instanceMatrix[3].xz, vec2(0.13, 0.09)) - uTime * 0.85);
+          float w = (sin(uTime*1.7 + ph) + 0.35*sin(uTime*3.1 + ph*1.7)) * gust + 0.25 * gust;
           transformed.x += w * h * h * uAmt;
           transformed.z += cos(uTime*1.3 + ph) * h * h * uAmt * 0.6;`;
       } else if (kind === 'bob') {

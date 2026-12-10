@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ARENA_CRATES, ARENA_HALF_D, ARENA_HALF_W, ARENA_PILLARS, PALETTE } from '../constants';
 import { ModelLibrary } from './ModelLibrary';
 import { applyVibrance, palette } from './Vibrance';
+import { HEMI_INTENSITY, SHADOW_MAP_HIGH } from './Graphics';
 
 interface PaintDecal3D {
   mesh: THREE.Mesh;
@@ -49,6 +50,20 @@ export class HarborArena {
 
   private hemiLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
+  private readonly waterU = { time: { value: 0 }, high: { value: 1 } };
+
+  /** The sun (its shadow camera is fitted per frame by Game3D on high). */
+  public get sun(): THREE.DirectionalLight {
+    return this.sunLight;
+  }
+
+  public setWaterQuality(high: boolean): void {
+    this.waterU.high.value = high ? 1 : 0;
+  }
+
+  public get waterHigh(): boolean {
+    return this.waterU.high.value > 0.5;
+  }
 
   private vibrancy = 0;
 
@@ -138,13 +153,13 @@ export class HarborArena {
     this.scene.background = this.bleachedFog.clone();
     this.scene.fog = new THREE.FogExp2(this.bleachedFog.getHex(), 0.0145);
 
-    this.hemiLight = new THREE.HemisphereLight(0xf3efe6, 0x6f6a61, 1.85);
+    this.hemiLight = new THREE.HemisphereLight(0xf3efe6, 0x6f6a61, HEMI_INTENSITY);
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xf4f0e8, 2.35);
     this.sunLight.position.set(14, 24, 10);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(SHADOW_MAP_HIGH, SHADOW_MAP_HIGH);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 65;
     this.sunLight.shadow.camera.left = -20;
@@ -167,6 +182,45 @@ export class HarborArena {
       roughness: 0.45,
       metalness: 0.08,
     });
+    // v0.3.3 animated sea (high): a second, slower counter-scrolling sample of the same tile, a gentle colour swell and a
+    // shoreline foam band hugging the pier, all in the shader (uniform time only). Low keeps the single CPU offset scroll.
+    const wu = this.waterU;
+    this.waterMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uWaterTime = wu.time;
+      sh.uniforms.uWaterHigh = wu.high;
+      sh.uniforms.uPier = { value: new THREE.Vector2(ARENA_HALF_W + 0.3, ARENA_HALF_D + 0.3) };
+      sh.vertexShader = 'varying vec3 vWPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWPos = (modelMatrix * vec4(position, 1.0)).xyz;');
+      sh.fragmentShader =
+        'varying vec3 vWPos;\nuniform float uWaterTime;\nuniform float uWaterHigh;\nuniform vec2 uPier;\n' +
+        sh.fragmentShader
+          .replace(
+            '#include <map_fragment>',
+            `#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D(map, vMapUv);
+  if (uWaterHigh > 0.5) {
+    vec4 s2 = texture2D(map, vMapUv * 0.83 + vec2(-uWaterTime * 0.011, uWaterTime * 0.016) + 0.37);
+    sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, s2.rgb, 0.45);
+    float sw = sin(vWPos.x * 0.35 + uWaterTime * 0.6) * sin(vWPos.z * 0.29 - uWaterTime * 0.45);
+    sampledDiffuseColor.rgb *= 1.0 + 0.07 * sw;
+  }
+  diffuseColor *= sampledDiffuseColor;
+#endif`
+          )
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+  if (uWaterHigh > 0.5) {
+    vec2 q = abs(vWPos.xz) - uPier;
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+    float wob = 0.35 * sin(vWPos.x * 1.7 + uWaterTime * 1.3) * sin(vWPos.z * 1.3 - uWaterTime * 0.9);
+    float band = 1.0 - smoothstep(0.0, 0.85 + wob, d);
+    float lace = smoothstep(0.35, 0.75, fract(d * 2.2 - uWaterTime * 0.35 + wob));
+    float foam = d > -0.05 ? band * mix(0.55, 1.0, lace) : 0.0;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.91, 0.87), foam * 0.75);
+  }`
+          );
+    };
+    this.waterMat.customProgramCacheKey = () => 'cw_sea_v033';
     const seaGeo = new THREE.PlaneGeometry(140, 140);
     const seaMesh = new THREE.Mesh(seaGeo, this.waterMat);
     seaMesh.rotation.x = -Math.PI / 2;
@@ -203,7 +257,7 @@ export class HarborArena {
     const curbMesh = new THREE.Mesh(curbGeo, this.trimMat);
     curbMesh.position.y = -0.18;
     curbMesh.receiveShadow = true;
-    curbMesh.castShadow = true;
+    curbMesh.castShadow = false; // v0.3.3: level geometry only receives
     this.group.add(curbMesh);
 
     const inkEdge = new THREE.LineSegments(
@@ -424,6 +478,7 @@ export class HarborArena {
     // Animate sea surface scroll
     this.waterTex.offset.x = (timeSec * 0.018) % 1;
     this.waterTex.offset.y = (timeSec * 0.012) % 1;
+    this.waterU.time.value = timeSec % 1000;
 
     // Follow player slightly with sun shadow frustum so shadows stay crisp across the pier
     const lf = this.lightFollow;
