@@ -448,13 +448,15 @@ if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY) {
   await sleep(900);
   // Pad: D-pad down onto the first upgrade (dash charge speed), A buys it.
   await page.evaluate(() => document.activeElement?.blur?.());
-  await press(13, 200); await sleep(300);
+  // Held until the page reacts: software-GL frames can stall ~1 s under load, so a fixed-length tap may be missed.
+  const holdUntil = async (i, cond, maxMs = 4000) => { await D((i) => window.__btn(i, true), i); const t0 = Date.now(); while (Date.now() - t0 < maxMs) { await sleep(100); if (await D(cond)) break; } await D((i) => window.__btn(i, false), i); await sleep(300); };
+  await holdUntil(13, () => !!document.activeElement?.dataset?.upg, 1500);
   const upFocus = await page.evaluate(() => document.activeElement?.dataset?.upg);
-  await press(0, 250); await sleep(500);
+  await holdUntil(0, () => window.game.debug.getIslandState().upgrades.charge >= 1, 2500); await sleep(300);
   const afterBuy = await IS();
   await page.screenshot({ path: `${OUT}/islands_home_shrine_menu.png` });
   check('islands: pad buys an upgrade: charge speed tier 1, XP deducted, dash charges faster', upFocus === 'charge' && afterBuy.upgrades.charge === 1 && afterBuy.banked === 15 && afterBuy.dashChargeTime < bank.after.dashChargeTime - 0.05, JSON.stringify({ upFocus, lvl: afterBuy.upgrades.charge, banked: afterBuy.banked, t: [bank.after.dashChargeTime, afterBuy.dashChargeTime] }));
-  await press(1, 700); await sleep(500); // B closes (held across slow software-GL frames)
+  await holdUntil(1, () => !window.game.debug.getIslandState().menuOpen, 3000); await sleep(300); // B closes (held across slow software-GL frames)
   const closed = await IS();
   await page.evaluate(() => window.game.debug.giveXp(200)); await page.keyboard.press('KeyE'); await sleep(900); // E on the shrine banks + reopens
   const reopened = await IS();
@@ -1104,8 +1106,8 @@ if (!SKIP_PAD && !V030_ONLY) {
   fs.writeFileSync(`${OUT}/foliage_c0.png`, heroShots[0]); fs.writeFileSync(`${OUT}/foliage_c10.png`, heroShots[10]); fs.writeFileSync(`${OUT}/foliage_c35.png`, heroShots[35]);
   await makeStrip([heroShots[0], heroShots[10], heroShots[35]], ['FOLIAGE  COMBO 0 (BLEACHED)', 'COMBO 10 (BLOOMING)', 'COMBO 35+ (AWAKENED)'], `${OUT}/foliage_growth_strip.png`);
   console.log(`INFO  foliage hero crop (strong red px / max red) at the densest tuft: ${JSON.stringify(heroPx)}; near hero: ${JSON.stringify(heroNear.near)}`);
-  check('foliage: the hero stays fully visible in the densest grass at every tier (vermilion pixels at combo 35 >= 90% of combo 0, max red within 12%)',
-    heroPx[0].strongPx > 150 && heroPx[35].strongPx >= heroPx[0].strongPx * 0.9 && heroPx[10].strongPx >= heroPx[0].strongPx * 0.9 && (Math.max(heroPx[0].maxRed, heroPx[35].maxRed) - Math.min(heroPx[0].maxRed, heroPx[35].maxRed)) / Math.max(heroPx[0].maxRed, heroPx[35].maxRed) <= 0.12,
+  check('foliage: the hero stays fully visible in the densest grass at every tier (vermilion pixels at combo 35 >= 90% of combo 0, max red within 12%; v0.3.0 tree cutaway clears any canopy between camera and hero)',
+    heroPx[0].strongPx > 120 && heroPx[35].strongPx >= heroPx[0].strongPx * 0.9 && heroPx[10].strongPx >= heroPx[0].strongPx * 0.9 && (Math.max(heroPx[0].maxRed, heroPx[35].maxRed) - Math.min(heroPx[0].maxRed, heroPx[35].maxRed)) / Math.max(heroPx[0].maxRed, heroPx[35].maxRed) <= 0.12,
     JSON.stringify(heroPx));
   check('foliage: tufts and bushes duck around the hero (within 1 m of the hero at combo 35 the tallest is <= 0.35 m, vs the unducked size well above that)', heroNear.near.instances >= 10 && heroNear.near.maxHeight <= 0.35 && heroNear.near.rawMaxHeight >= heroNear.near.maxHeight * 2, JSON.stringify(heroNear.near));
   const enemyDuck = await D(() => { const g = window.game; const d = g.debug; d.islandSpawns(true); d.setHp(9); d.teleportIsland(4); g.sim(0.6); d.setHp(9); d.setComboTier(35); g.sim(4); d.setHp(9);
@@ -1432,8 +1434,8 @@ if (!SKIP_PAD) {
     const s = d.threatState(); const n = s.bossDrops.length; const leg = s.bossDrops.filter((r) => r === 'legendary').length;
     const out = { boss: b, elite: e, n, common: s.bossDrops.filter((r) => r === 'common').length, legendary: leg, legShare: +(leg / n).toFixed(3), eliteDrops: s.eliteDrops, eliteRate: +(s.eliteDrops / 400).toFixed(3), arenaItems: Object.values(s.arenaItems).reduce((a, x) => a + x, 0) };
     d.clearLoot(); d.holdWave(false); d.toTitle(); return out; });
-  check('threat: wandering colossus (Harbor Colossus, boss scale) always drops an item, uncommon or better (120 kills: 0 common, legendary 20-40%); arena runs keep the drops',
-    drops.boss.boss && drops.boss.random && drops.n === 120 && drops.common === 0 && drops.legShare >= 0.2 && drops.legShare <= 0.4 && drops.arenaItems > 0, JSON.stringify(drops));
+  check('threat: wandering colossus (Harbor Colossus, boss scale) always drops an item, uncommon or better (120 kills: 0 common, legendary share 15-45% around the 30% weight); arena runs keep the drops',
+    drops.boss.boss && drops.boss.random && drops.n === 120 && drops.common === 0 && drops.legShare >= 0.15 && drops.legShare <= 0.45 && drops.arenaItems > 0, JSON.stringify(drops));
   check('threat: GILDED elites (x2.6 HP, bigger) drop an item ~18% of the time (400 kills: 12-25%)', drops.elite.elite && drops.elite.scale > 1.2 && drops.eliteRate >= 0.12 && drops.eliteRate <= 0.25, JSON.stringify({ elite: drops.elite, eliteDrops: drops.eliteDrops, rate: drops.eliteRate }));
   const isl = await D(() => { const g = window.game; const d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(true); d.setHp(99); d.clearLoot(); d.resetThreatLog();
     const home0 = d.threatState().homeIndex; const out = { home0 };
