@@ -837,7 +837,9 @@ if (!SKIP_PAD && !V030_ONLY) {
   const keys = new Set(cues.map((c) => c.key)); const loaded = new Set(cues.filter((c) => c.loaded).map((c) => c.key));
   const want = ['jump_island', 'land_soft', 'shrine_bank', 'chest_open', 'cue:chest_open', 'cue:crate_break', 'cue:mote_pickup', 'cue:bird_flap', 'boss_arrive', 'boss_defeat', 'new_home'];
   const steps = [...loaded].filter((k) => k.startsWith('step_'));
-  const missing = want.filter((k) => !loaded.has(k) && !(k === 'chest_open' && loaded.has('cue:chest_open')));
+  // v0.3.1: chest opens play Andy's chest_open_<rarity> / chest_free_open cues instead of the old chest_open.
+  const chestV031 = [...loaded].some((k) => /^cue:(chest_open_(common|uncommon|legendary)|chest_free_open)$/.test(k));
+  const missing = want.filter((k) => !loaded.has(k) && !(k.includes('chest_open') && (loaded.has('cue:chest_open') || chestV031)));
   check('audio: island cues fire with decoded files (jump/land, stone + grass footsteps, shrine, chest/crate/xp, bird scatter, boss arrive/defeat/new home)', missing.length === 0 && steps.some((k) => k.includes('stone')) && steps.some((k) => k.includes('grass')),
     JSON.stringify({ missing, steps, fired: [...keys] }));
   check('audio: ambience + music duck under the boss stingers', duck.ducked === true && duck.ambBus !== null && duck.ambBus < 0.25, JSON.stringify({ ducked: duck.ducked, ambBus: duck.ambBus, bgmBus: duck.bgmBus }));
