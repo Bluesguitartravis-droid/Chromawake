@@ -4,6 +4,7 @@ import puppeteer from 'puppeteer-core';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
 const ROOT = path.resolve(arg('--root', '.'));
@@ -1469,7 +1470,7 @@ if (!SKIP_PAD) {
     'pickup_banner', 'crit_hit', 'missile_launch', 'missile_impact', 'ring_dodge', 'colossus_stirs', 'elite_spawn', 'update_available'];
   const cueRes = await D(async (names) => { const d = window.game.debug; for (let i = 0; i < 40; i++) { const m = Object.fromEntries(d.registryCues().map((c) => [c.cue, c.source])); if (names.every((n) => m[n] === 'file')) break; await new Promise((r) => setTimeout(r, 250)); }
     const m = Object.fromEntries(d.registryCues().map((c) => [c.cue, c.source])); return Object.fromEntries(names.map((n) => [n, m[n] ?? 'missing'])); }, LOOT_CUES);
-  const coreSwap = {}; for (const f of ['slash', 'hit', 'telegraph', 'dash']) { const a = crypto.createHash('md5').update(fs.readFileSync(`assets/audio/${f}.wav`)).digest('hex'); const b = crypto.createHash('md5').update(fs.readFileSync(`audio-staging/${f}.wav`)).digest('hex'); coreSwap[f] = a === b; }
+  const coreSwap = {}; for (const f of ['slash', 'hit', 'telegraph', 'dash']) { const a = createHash('md5').update(fs.readFileSync(`assets/audio/${f}.wav`)).digest('hex'); const b = createHash('md5').update(fs.readFileSync(`audio-staging/${f}.wav`)).digest('hex'); coreSwap[f] = a === b; }
   check("audio v0.3.1: all 16 loot-pack cues resolve to Andy's ogg files from the registry (loaded in every mode); core slash / hit / telegraph / dash are Andy's staged files",
     LOOT_CUES.every((n) => cueRes[n] === 'file') && Object.values(coreSwap).every(Boolean), JSON.stringify({ cueRes, coreSwap }));
 
