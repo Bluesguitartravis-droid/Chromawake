@@ -21,118 +21,118 @@
   {
    "profile": "first",
    "seed": 1,
-   "wave": 8,
-   "hpLost": 5,
-   "maxCombo": 304
+   "wave": 9,
+   "hpLost": 7,
+   "maxCombo": 153
   },
   {
    "profile": "skilled",
    "seed": 1,
-   "wave": 6,
-   "hpLost": 5,
-   "maxCombo": 67
+   "wave": 7,
+   "hpLost": 6,
+   "maxCombo": 68
   },
   {
    "profile": "first",
    "seed": 2,
-   "wave": 9,
-   "hpLost": 6,
+   "wave": 8,
+   "hpLost": 5,
    "maxCombo": 149
   },
   {
    "profile": "skilled",
    "seed": 2,
-   "wave": 13,
-   "hpLost": 7,
-   "maxCombo": 443
+   "wave": 5,
+   "hpLost": 5,
+   "maxCombo": 43
   },
   {
    "profile": "first",
    "seed": 3,
    "wave": 7,
    "hpLost": 5,
-   "maxCombo": 82
+   "maxCombo": 156
   },
   {
    "profile": "skilled",
    "seed": 3,
-   "wave": 13,
-   "hpLost": 5,
-   "maxCombo": 429
+   "wave": 14,
+   "hpLost": 7,
+   "maxCombo": 937
   },
   {
    "profile": "first",
    "seed": 4,
-   "wave": 10,
-   "hpLost": 7,
-   "maxCombo": 307
+   "wave": 7,
+   "hpLost": 5,
+   "maxCombo": 112
   },
   {
    "profile": "skilled",
    "seed": 4,
+   "wave": 9,
+   "hpLost": 5,
+   "maxCombo": 222
+  },
+  {
+   "profile": "first",
+   "seed": 5,
+   "wave": 12,
+   "hpLost": 7,
+   "maxCombo": 373
+  },
+  {
+   "profile": "skilled",
+   "seed": 5,
+   "wave": 9,
+   "hpLost": 6,
+   "maxCombo": 212
+  },
+  {
+   "profile": "first",
+   "seed": 6,
+   "wave": 8,
+   "hpLost": 6,
+   "maxCombo": 103
+  },
+  {
+   "profile": "skilled",
+   "seed": 6,
+   "wave": 9,
+   "hpLost": 7,
+   "maxCombo": 138
+  },
+  {
+   "profile": "first",
+   "seed": 7,
    "wave": 5,
    "hpLost": 5,
-   "maxCombo": 60
-  },
-  {
-   "profile": "first",
-   "seed": 5,
-   "wave": 3,
-   "hpLost": 5,
-   "maxCombo": 20
-  },
-  {
-   "profile": "skilled",
-   "seed": 5,
-   "wave": 3,
-   "hpLost": 6,
-   "maxCombo": 26
-  },
-  {
-   "profile": "first",
-   "seed": 6,
-   "wave": 6,
-   "hpLost": 5,
-   "maxCombo": 142
-  },
-  {
-   "profile": "skilled",
-   "seed": 6,
-   "wave": 19,
-   "hpLost": 29,
-   "maxCombo": 529
-  },
-  {
-   "profile": "first",
-   "seed": 7,
-   "wave": 11,
-   "hpLost": 7,
-   "maxCombo": 405
+   "maxCombo": 64
   },
   {
    "profile": "skilled",
    "seed": 7,
-   "wave": 24,
-   "hpLost": 26,
-   "maxCombo": 547
-  },
-  {
-   "profile": "first",
-   "seed": 8,
-   "wave": 12,
-   "hpLost": 19,
-   "maxCombo": 170
-  },
-  {
-   "profile": "skilled",
-   "seed": 8,
    "wave": 13,
    "hpLost": 6,
-   "maxCombo": 292
+   "maxCombo": 453
+  },
+  {
+   "profile": "first",
+   "seed": 8,
+   "wave": 10,
+   "hpLost": 8,
+   "maxCombo": 244
+  },
+  {
+   "profile": "skilled",
+   "seed": 8,
+   "wave": 8,
+   "hpLost": 5,
+   "maxCombo": 132
   }
  ],
- "median": 10,
- "mean": 10.125,
+ "median": 9,
+ "mean": 8.75,
  "baseMedian": 8,
  "baseMean": 9.25
 }

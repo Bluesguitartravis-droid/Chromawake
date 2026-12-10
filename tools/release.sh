@@ -18,7 +18,7 @@ git diff --quiet && git diff --cached --quiet || { echo "commit your changes fir
 if [ "${SKIP_BUILD:-0}" != 1 ]; then npm run apk; fi
 BT=${BT:-${ANDROID_SDK:-/workspace/tools/android-sdk}/build-tools/34.0.0}
 export PATH=/workspace/tools/jdk/bin:$PATH
-"$BT/aapt2" dump badging release/chromawake.apk | grep -q "versionCode='$VC' versionName='$VERSION'" || { echo "APK version mismatch" >&2; exit 1; }
+"$BT/aapt2" dump badging release/chromawake.apk | grep "versionCode='$VC' versionName='$VERSION'" >/dev/null || { echo "APK version mismatch" >&2; exit 1; }
 "$BT/apksigner" verify release/chromawake.apk
 
 AUTH="Authorization: token $TOK"
