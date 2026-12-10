@@ -1119,8 +1119,12 @@ if (!SKIP_PAD && !V030_ONLY) {
     const zones = d.growth().clear; const nEn = es.length;
     d.teleportIsland(10); for (let i = 0; i < 60 && !d.getIslandState().enemies.some((e) => e.boss); i++) g.sim(0.25); d.setHp(9); d.setComboTier(35); g.sim(1); const bz = d.growth().clear;
     d.islandSpawns(false); return { out, zones, nEn, bossZones: bz }; });
-  check('foliage: every live enemy gets a foliage clearance disc (3.2 m, boss 7 m) next to the hero\'s, so telegraph areas stay readable; nothing taller than 0.6 m within 1.4 m of an enemy',
-    enemyDuck.nEn >= 2 && enemyDuck.zones.length === 1 + enemyDuck.nEn && enemyDuck.zones[0].r === 1.9 && enemyDuck.zones.slice(1).every((z) => z.r === 3.2) && enemyDuck.bossZones.some((z) => z.r === 7) && enemyDuck.out.every((e) => e.near.maxHeight <= 0.6), JSON.stringify(enemyDuck));
+  { // a wandering colossus (random since v0.3.0) has its own 7 m disc: compare against the non-boss enemies only
+    const live = enemyDuck.zones.slice(1).filter((z) => z.r !== 7); const bossExtra = enemyDuck.zones.slice(1).length - live.length;
+    enemyDuck.bossExtra = bossExtra; enemyDuck.live = live;
+    check('foliage: every live enemy gets a foliage clearance disc (3.2 m, boss 7 m) next to the hero\'s, so telegraph areas stay readable; nothing taller than 0.6 m within 1.4 m of an enemy',
+      enemyDuck.nEn >= 2 && live.length === enemyDuck.nEn && bossExtra <= 1 && enemyDuck.zones[0].r === 1.9 && live.every((z) => z.r === 3.2) && enemyDuck.bossZones.some((z) => z.r === 7) && enemyDuck.out.every((e) => e.near.maxHeight <= 0.6), JSON.stringify(enemyDuck));
+  }
   walk = await D(() => { const g = window.game; const d = g.debug; const key = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c })); d.islandSpawns(false); d.clearEnemies?.();
     const s = d.getIslandState(); d.setComboTier(35); g.sim(3); const x0 = d.getIslandState().x; const z0 = d.getIslandState().z;
     key('KeyD', 'keydown'); g.sim(0.6); key('KeyD', 'keyup'); g.sim(0.1); const s2 = d.getIslandState(); return { moved: Math.hypot(s2.x - x0, s2.z - z0), grounded: s2.grounded }; });
