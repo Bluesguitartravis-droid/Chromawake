@@ -6,6 +6,7 @@ import { DASH_CONFIG } from '../constants';
 import { islandThreat } from './Threat';
 import type { EnemyKind } from '../types';
 import type { Block } from './World';
+import { generateGauntlet, type GauntletDef } from './Gauntlet';
 
 export const LEVEL = 1.2; // one step; a dash climbs exactly one (DASH_STEP_UP 1.25)
 export const BOSS_EVERY = 10;
@@ -51,6 +52,8 @@ export interface BranchDef {
   gap: number;
   baseCharge: number;
   block: Block;
+  /** v0.3.5: the platforming gauntlet from the take-off out to `block` (its goal platform). */
+  gauntlet: GauntletDef;
 }
 
 export type PickupKind = 'chest' | 'crate' | 'mote' | 'loot';
@@ -369,24 +372,37 @@ export class IslandChain {
       const fw = f.maxX - f.minX;
       if (fw >= 9) {
         const bx = Number((f.minX + range(4.5, fw - 4.5)).toFixed(2));
-        const gap = Number(range(8.0, 8.4).toFixed(2));
-        const bw = range(7, 9);
-        const bd = range(6, 8);
+        // (keep the old draws so stream 1 stays aligned for everything after the branch)
+        range(8.0, 8.4);
+        range(7, 9);
+        range(6, 8);
         const edge = s > 0 ? z1 : z0;
-        const bz0 = s > 0 ? edge + gap : edge - gap - bd;
-        const block: Block = { name: `isl${i}_branch`, minX: bx - bw / 2, maxX: bx + bw / 2, minZ: bz0, maxZ: bz0 + bd, top };
-        blocks.push(block);
+        // v0.3.5: a platforming gauntlet (own stream 5) replaces the single long dash; the chest waits on its goal platform.
+        const r5 = rngFor(this.seed, i, 5);
+        const large = i >= 5 && r5() < 0.3;
+        const gt = generateGauntlet({ island: i, seed: this.seed, side: s, bx, top, edge, xMin: x0 + 0.5, xMax: x1 - 0.5, large });
+        const goal = gt.plats[gt.plats.length - 1];
+        const block = goal.block;
+        for (const p of gt.plats) blocks.push(p.block);
+        const gap = Math.abs((s > 0 ? gt.plats[0].block.minZ : gt.plats[0].block.maxZ) - edge);
         branch = {
-          takeoff: { x: bx, y: top, z: edge - s * BRANCH_RUNUP },
+          takeoff: { x: gt.start.x, y: top, z: gt.start.z },
           dir: { x: 0, z: s },
-          gap,
+          gap: Number(gap.toFixed(2)),
           baseCharge: chargeNeeded(gap, BRANCH_RUNUP),
           block,
+          gauntlet: gt,
         };
-        pickups.push({ id: `${i}:chest:branch`, kind: 'chest', where: 'branch', x: bx, y: top, z: bz0 + bd / 2, baseXp: PICKUP_XP.branchChest });
-        for (let k = 1; k <= 3; k++) {
-          pickups.push({ id: `${i}:mote:b${k}`, kind: 'mote', x: bx, y: top + 0.9, z: edge + s * gap * (k / 4), baseXp: PICKUP_XP.mote });
-        }
+        const gcx = (block.minX + block.maxX) / 2;
+        const gcz = (block.minZ + block.maxZ) / 2;
+        pickups.push({ id: `${i}:chest:branch`, kind: 'chest', where: 'branch', x: gcx - 1.6, y: block.top, z: gcz, baseXp: PICKUP_XP.branchChest });
+        pickups.push({ id: `${i}:loot:gt`, kind: 'loot', loot: large ? 'large' : 'small', x: gcx + 1.6, y: block.top, z: gcz, baseXp: LOOT_CHEST_COST[large ? 'large' : 'small'] });
+        let m = 0;
+        gt.plats.forEach((p, k) => {
+          if (p.kind === 'goal' || p.kind === 'move' || p.kind === 'circle' || k % 2 === 0) return;
+          m++;
+          pickups.push({ id: `${i}:mote:b${m}`, kind: 'mote', x: p.cx, y: p.top + 0.9, z: p.cz, baseXp: PICKUP_XP.mote });
+        });
       }
     }
     // High cache on a stair tower (hidden behind/above terrain).
@@ -503,7 +519,7 @@ export class IslandChain {
       const tiers = side < 0 ? (i >= 3 && r() < 0.55 ? 3 : 2) : 1;
       const w = range(6.5, Math.min(11, x1 - x0 - 6));
       const ax = range(x0 + 3, x1 - 2 - w);
-      if (branch && branch.dir.z === side && ax < branch.block.maxX + 1.5 && ax + w > branch.block.minX - 1.5) continue;
+      if (branch && branch.dir.z === side && ax < branch.gauntlet.bounds.maxX + 10 && ax + w > branch.gauntlet.bounds.minX - 2) continue; // never between the camera and a gauntlet
       const edge = side < 0 ? z0 : z1;
       const D = 1.8 + 1.7 * tiers;
       const added: Block[] = [];
@@ -710,6 +726,7 @@ export class IslandChain {
       const out: DecorSpot[] = [];
       for (let k = 0, tries = 0; k < n && tries < n * 6; tries++) {
         const b = blocks[Math.floor(r() * blocks.length)];
+        if (/_gt\d/.test(b.name)) continue; // gauntlet platforms stay bare (movers / crumblers)
         const m = opts.margin;
         if (b.maxX - b.minX < 2 * m + 0.2 || b.maxZ - b.minZ < 2 * m + 0.2) continue;
         const x = range(b.minX + m, b.maxX - m);

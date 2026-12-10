@@ -114,6 +114,7 @@ export function assembleIsland(isl: IslandDef, seed: number): KitPlacement[] {
   const rand = rng((seed * 7919) ^ (isl.index * 104729));
   const out: KitPlacement[] = [];
   for (const b of isl.blocks) {
+    if (/_gt\d/.test(b.name)) continue; // v0.3.5 gauntlet platforms are drawn by GauntletView
     const ground = b.top <= isl.top + 1e-6; // floors and the branch
     out.push(...assembleBlock(b, rand, { hang: ground, corridor: ground && !/branch/.test(b.name) ? isl.corridor : null, neighbors: isl.blocks }));
   }
