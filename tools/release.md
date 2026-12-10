@@ -16,7 +16,7 @@ and from **Pause → CHECK FOR UPDATES**. A release is offered when:
    over the old build). The keystore lives outside the repo (default: the SDK's `debug.keystore`; override with
    `KEYSTORE`, `KEYSTORE_PASS`, `KEY_PASS`, `KEY_ALIAS` env vars). Never commit it; `.gitignore` blocks `*.keystore`, `*.jks`, etc.
 4. Write release notes to a file (short changelog; the game shows them in the update prompt).
-5. `GITHUB_CHROMAWAKE_TOKEN=… NOTES_FILE=notes.md tools/release.sh`
+5. `GITHUB_CHROMAWAKE_CLASSIC_TOKEN=… NOTES_FILE=release-notes/vX.Y.Z.md tools/release.sh` (a classic PAT with `public_repo`; the fine-grained token creates releases but 500s on asset uploads)
    * builds + verifies the APK (aapt2 version check, apksigner verify),
    * pushes `master` and the `vX.Y.Z` tag with a one-shot auth header (the token is never written to `.git/config`),
    * creates the release with body = notes + `versionCode: N`,
