@@ -1,0 +1,86 @@
+{
+ "5:0": {
+  "hits": 3,
+  "maxHp": 95,
+  "dealt": 34,
+  "dmg": 1,
+  "atkRate": 1.03
+ },
+ "5:1": {
+  "hits": 3,
+  "maxHp": 101,
+  "dealt": 36,
+  "dmg": 1.25,
+  "atkRate": 1.17
+ },
+ "5:2": {
+  "hits": 3,
+  "maxHp": 106,
+  "dealt": 37,
+  "dmg": 1.5,
+  "atkRate": 1.32
+ },
+ "5:4": {
+  "hits": 3,
+  "maxHp": 118,
+  "dealt": 40,
+  "dmg": 2,
+  "atkRate": 1.61
+ },
+ "25:0": {
+  "hits": 4,
+  "maxHp": 418,
+  "dealt": 129,
+  "dmg": 4,
+  "atkRate": 1.5
+ },
+ "25:1": {
+  "hits": 4,
+  "maxHp": 443,
+  "dealt": 134,
+  "dmg": 5,
+  "atkRate": 1.71
+ },
+ "25:2": {
+  "hits": 4,
+  "maxHp": 468,
+  "dealt": 139,
+  "dmg": 6,
+  "atkRate": 1.92
+ },
+ "25:4": {
+  "hits": 4,
+  "maxHp": 518,
+  "dealt": 149,
+  "dmg": 8,
+  "atkRate": 2.34
+ },
+ "68:0": {
+  "hits": 5,
+  "maxHp": 2151,
+  "dealt": 503,
+  "dmg": 9,
+  "atkRate": 1.5
+ },
+ "68:1": {
+  "hits": 5,
+  "maxHp": 2280,
+  "dealt": 523,
+  "dmg": 11.25,
+  "atkRate": 1.71
+ },
+ "68:2": {
+  "hits": 5,
+  "maxHp": 2409,
+  "dealt": 544,
+  "dmg": 13.5,
+  "atkRate": 1.92
+ },
+ "68:4": {
+  "hits": 5,
+  "maxHp": 2667,
+  "dealt": 584,
+  "dmg": 18,
+  "atkRate": 2.34
+ }
+}
