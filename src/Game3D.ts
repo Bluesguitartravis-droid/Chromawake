@@ -2223,6 +2223,7 @@ export class Game3D {
       this.dashPrevHeld = true;
       this.keysJustPressed.clear();
       this.updateCamera(dt);
+      if (this.ride && !this.ride.faded) this.camTarget.y = this.player.y + 0.8; // the camera rides up with the platform
       this.hud.sync(this.getSnapshot(), this.shieldNeed());
       return;
     }

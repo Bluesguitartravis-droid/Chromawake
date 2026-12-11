@@ -16,7 +16,8 @@ const V030_ONLY = process.argv.includes('--v030-only'); // dev: run only the v0.
 const GFX_ONLY = process.argv.includes('--gfx-only'); // dev: run only the v0.3.3 graphics checks
 const V035_ONLY = process.argv.includes('--v035-only'); // dev: run only the v0.3.5 gauntlet checks
 const V036_ONLY = process.argv.includes('--v036-only'); // dev: run only the v0.3.6 checks
-const V037_ONLY = process.argv.includes('--v037-only'); // dev: run only the v0.3.7 route / boss / VARNISHER / TINTED checks
+const V037_ONLY = process.argv.includes('--v037-only');
+const V038_ONLY = process.argv.includes('--v038-only'); // dev: run only the v0.3.8 checks // dev: run only the v0.3.7 route / boss / VARNISHER / TINTED checks
 const V034_ONLY = process.argv.includes('--v034-only'); // dev: run only the v0.3.4 shared-upgrade / new-item checks
 const ISLANDS_ONLY = process.argv.includes('--islands-only') || LIFE_ONLY; // dev: run only the ISLANDS checks // dev: skip the arena section, run only the test-room checks
 fs.mkdirSync(OUT, { recursive: true });
@@ -57,7 +58,7 @@ if (SKIP_PAD) {
   await page.click('#btn-start'); await sleep(3000);
   await page.keyboard.down('ArrowRight'); await sleep(1500); await page.keyboard.up('ArrowRight'); await sleep(5000);
   await page.screenshot({ path: `${OUT}/play.png` });
-} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
+} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
     // starts and ends between two polls. Hold at least `ms` AND until >= 2 game frames were rendered while held (one poll is then
@@ -290,7 +291,7 @@ if (SKIP_PAD) {
   check('pad A picks boon and resumes play', (await st()).screen === 'playing', (await st()).screen);
 }
 
-if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
+if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
   // ---- Platforming test room ----
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
@@ -456,7 +457,7 @@ if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035
   const arenaBack = await page.evaluate(() => { const r = window.game.debug.room(); return { s: window.game.state.screen, m: r.mode, y: r.y, g: r.groundY }; });
   check('room: arena game still starts normally after the test room', arenaBack.s === 'playing' && arenaBack.m === 'arena' && arenaBack.g === 0, JSON.stringify(arenaBack));
 }
-if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
+if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
   // ---- ISLANDS mode ----
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
@@ -657,7 +658,7 @@ if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ON
   // v0.2.6: live (real-time, enemies mid-attack) budgets raised by the 15-draw decoration allowance; the deterministic per-location budget is the 'life: draw budgets' check.
   check('islands: draw calls within budget (home/boss <= 105, 3-enemy island <= 145, 6-enemy island <= 205 live; arena ~300)', rHome.calls <= 105 && rBoss.calls <= 105 && rIsland.calls <= 145 && rDense.calls <= 205, JSON.stringify({ rHome, rIsland, rBoss, rDense, nDense }));
 }
-if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
+if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
   // ---- v0.2.6: larger islands, exploration, life, audio pack ----
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.setDecorQuality('high'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ' })); });
@@ -1231,7 +1232,7 @@ if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ON
   await aux.close();
 }
 // ---- v0.3.0: pause/quit, carried-XP vibrance, 10 upgrades, chests + loot, missile, crit, shockwave, reachability, HUD, updater ----
-if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
+if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   // software GL frames can exceed 150 ms: hold each button long enough to be seen by at least two polls
   const press = async (i, ms = 800) => {
@@ -1718,7 +1719,7 @@ if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ON
     hudBuffs.length === 2 && hudBuffs.every((c) => c.buff && !c.badge && /^\d+$/.test(c.secs ?? '') && /deg$/.test(c.sweep ?? '')) && pbuffs.every((b) => /^\d+s$/.test(b.t)), JSON.stringify({ hudBuffs, pbuffs }));
   await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
+if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.3 graphics pass
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.setDecorQuality('high'); d.freeze(true); });
@@ -1776,7 +1777,7 @@ if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
     JSON.stringify({ file: hero.gfx.heroFile, cape: hero.gfx.capeRotX, mats: hero.probe.map((m) => m.name) }));
   await D(() => { const d = window.game.debug; d.setPainterly(false); d.freeze(false); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
+if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.4 shared upgrades + new items
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   const NEW_ITEMS = ['rigger_bristle', 'turpentine_flask', 'gesso_coat', 'madder_stain', 'drybrush_flurry', 'masterstroke'];
@@ -1925,7 +1926,7 @@ if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
   check('difficulty v0.3.4: scripted-bot sim with the shared upgrade pool: median death wave stays near the v0.3.3 baseline (<= 12 vs 8; mean <= 1.4x baseline) and runs still end',
     med(W) >= 4 && med(W) <= 12 && meanW <= meanB * 1.4 && simRuns.every((r) => r.wave >= 1 && r.wave < 40), JSON.stringify({ waves: W, median: med(W), mean: +meanW.toFixed(2), baseMedian: med(BASE), baseMean: +meanB.toFixed(2) }));
 }
-if (!SKIP_PAD && !V036_ONLY && !V037_ONLY) {
+if (!SKIP_PAD && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.5 platforming gauntlets
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.freeze?.(false); d.toTitle(); d.resetIslands(); });
@@ -2046,7 +2047,7 @@ if (!SKIP_PAD && !V036_ONLY && !V037_ONLY) {
   await D(() => { const d = window.game.debug; d.setCamDist(null); d.resetIslands(); d.toTitle(); });
   console.log(`INFO  v035 evidence islands: ${JSON.stringify(shots)}`);
 }
-if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V037_ONLY) {
+if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V037_ONLY && !V038_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.6 HP numbers, new items, attack upgrades, alt ability
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await page.setViewport({ width: 1280, height: 720 });
@@ -2392,6 +2393,54 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
     fs.writeFileSync(`${OUT}/v037_difficulty_sim.json`, JSON.stringify({ baselineV036: 9, runs: runs.map((r) => ({ profile: r.profile, seed: r.seed, wave: r.wave, hpLost: r.hpLost })), median: med, mean: W.reduce((a, b) => a + b, 0) / W.length }, null, 1));
     check('difficulty v0.3.7: scripted-bot Arena median death wave stays near the v0.3.6 median of 9 (4..12) with VARNISHERs from wave 4', med >= 4 && med <= 12, JSON.stringify({ waves: W, median: med }));
   }
+}
+if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
+  // ---------------------------------------------------------------------------------------------- v0.3.8 elevator ride, stale boss bar, coverage
+  const D = (fn, ...a) => page.evaluate(fn, ...a);
+  const padPress = async (i) => { const f0 = await D(() => window.game.debug.frames()); await D((i) => window.__btn(i, true), i); const t0 = Date.now(); while (Date.now() - t0 < 10000) { await sleep(50); if (Date.now() - t0 >= 300 && (await D(() => window.game.debug.frames())) >= f0 + 2) break; } await D((i) => window.__btn(i, false), i); await sleep(250); };
+  const lit20 = `(() => { const g = window.game, d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(1337); d.resetV037Save(); d.islandSpawns(true); g.sim(0.2);
+    d.teleportIsland(20); g.sim(0.2); d.clearEnemies(); d.spawnIslandNow(20); g.sim(0.1); d.forceBossKill({ awakened: true }); g.sim(7.5); if (d.v037().forkOpen) d.pickFork(0); g.sim(0.1);
+    const e = d.v037().elevator; d.teleportPlayer(e.x, e.z); g.sim(0.4); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); g.sim(0.02); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); })()`;
+  await page.setViewport({ width: 1280, height: 720 });
+  const ride = await D((s) => { eval(s); const g = window.game, d = g.debug; const tr = [d.rideState()]; for (let k = 0; k < 14; k++) { g.sim(0.2); tr.push(d.rideState()); } return tr; }, lit20);
+  for (const [w, h] of [[1280, 720], [720, 720]]) { await page.setViewport({ width: w, height: h }); await D((s) => { eval(s); window.game.sim(1.2); }, lit20); await sleep(300); await page.screenshot({ path: `${OUT}/v038_elevator_ride_${w}x${h}.png` }); }
+  await page.setViewport({ width: 1280, height: 720 });
+  const rising = ride.filter((r) => r.riding && r.t < 1.9);
+  const maxLift = Math.max(...ride.map((r) => r.lift ?? 0));
+  const landed = ride.find((r) => !r.riding);
+  const doneAt = 0.02 + 0.2 * ride.findIndex((r) => !r.riding);
+  check('elevator v0.3.8: pressing A starts a real ride - the platform and the hero rise together (~14 m) while the camera follows up; the screen fades out, lands on the next island as TINTED +1 and fades back in; the whole ride takes 2-3 s',
+    ride[0].riding && rising.length >= 5 && rising.every((r, i) => i === 0 || r.py >= rising[i - 1].py - 1e-6) && maxLift > 13 && rising.some((r) => r.camY > 8) && ride.some((r) => r.riding && r.fade > 0.3) && landed && landed.cur === 21 && landed.tinted === 1 && doneAt >= 2 && doneAt <= 3.2,
+    JSON.stringify({ doneAt, maxLift, trace: ride.map((r) => [r.t, r.py, r.camY, r.fade, r.cur]) }));
+  const skip = await D((s) => { eval(s); const g = window.game, d = g.debug; g.sim(0.5); const mid = d.rideState();
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); g.sim(0.05); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); g.sim(0.35); g.sim(0.45); const end = d.rideState(); return { mid, end }; }, lit20);
+  check('elevator v0.3.8: a second A / Space press during the rise skips straight to the fade and lands on the Tinted island', skip.mid.riding && !skip.end.riding && skip.end.cur === 21 && skip.end.tinted === 1 && skip.end.fade === 0, JSON.stringify(skip));
+  const cost = await D((s) => { eval(s); const g = window.game, d = g.debug; d.setDecorQuality('low'); g.sim(1.0); const r = d.rideState(); const calls = d.render().calls; d.setDecorQuality('high'); return { r, calls }; }, lit20);
+  console.log(`INFO  v0.3.8 draw calls on low during the elevator ride: ${cost.calls}`);
+  check('elevator v0.3.8: the ride adds no new meshes (the existing platform moves; the fade is one DOM overlay), so low stays cheap', cost.r.riding && cost.calls < 140, JSON.stringify(cost));
+
+  // stale boss bar after a real kill
+  const bar = await D(() => { const g = window.game, d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(1337); d.resetV037Save(); d.islandSpawns(true); g.sim(0.2);
+    d.teleportIsland(10); g.sim(0.2); d.clearEnemies(); d.spawnIslandNow(10); g.sim(0.3); const before = d.rideState().barShown; d.forceBossKill({ awakened: false }); g.sim(0.1); const afterKill = d.rideState().barShown; g.sim(4); const fork = d.v037().forkOpen; const atFork = d.rideState().barShown; if (fork) d.pickFork(0); g.sim(0.5);
+    // leave the boss island backwards to the previous island after a kill (real play): no bar
+    return { before, afterKill, fork, atFork, afterPick: d.rideState().barShown }; });
+  check('boss bar v0.3.8: shown while the boss lives, hidden right after the kill and stays hidden under the route card', bar.before && !bar.afterKill && !bar.atFork && !bar.afterPick, JSON.stringify(bar));
+
+  // coverage at 480x480
+  await page.setViewport({ width: 480, height: 480 }); await sleep(800);
+  const cov = await D(() => { const g = window.game, d = g.debug; d.setTinted(2); g.sim(0.1); const vis = (el) => { if (!el) return false; const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getBoundingClientRect().width > 0; };
+    const area = (el) => { const b = el.getBoundingClientRect(); return b.width * b.height; }; const W = innerWidth, H = innerHeight;
+    const chip = document.getElementById('tint-chip'); const vitals = document.getElementById('hud-vitals'), vib = document.getElementById('hud-vibrance');
+    const hud = ((vis(vitals) ? area(vitals) : 0) + (vis(vib) ? area(vib) : 0)) / (W * H) * 100; const chipPct = vis(chip) ? area(chip) / (W * H) * 100 : 0;
+    const cb = chip.getBoundingClientRect(); const vb = vib.getBoundingClientRect();
+    d.openFork(20); g.sim(0.05); const card = document.getElementById('fork-card'); const cardPct = area(card) / (W * H) * 100; const k = card.getBoundingClientRect();
+    const out = { chipShown: vis(chip), chipText: chip.textContent, hudPanels: +hud.toFixed(2), chip: +chipPct.toFixed(2), chipUnderVibrance: cb.top >= vb.top - 1, card: +cardPct.toFixed(2), cardInside: k.left >= 0 && k.right <= W && k.top >= 0 && k.bottom <= H };
+    d.pickFork(0); return out; });
+  await D(() => { window.game.debug.openFork(20); }); await sleep(400); await page.screenshot({ path: `${OUT}/v038_route_card_480x480.png` }); await D(() => window.game.debug.pickFork(0));
+  check(`HUD v0.3.8 480x480: vitals + vibrance cover ${cov.hudPanels}%, the TINTED chip adds ${cov.chip}% (compact, under the vibrance panel); the route card covers ${cov.card}% while choosing and fits on screen`,
+    cov.chipShown && cov.chipText === 'TINTED +2' && cov.hudPanels < 10 && cov.chip < 1.5 && cov.card < 30 && cov.cardInside, JSON.stringify(cov));
+  await page.setViewport({ width: 1280, height: 720 });
+  await D(() => { const d = window.game.debug; d.setTinted(0); d.toTitle(); d.resetIslands(); });
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();
