@@ -68,6 +68,24 @@ export class Player3D {
 
   public hp = PLAYER_CONFIG.maxHp;
   public maxHp = PLAYER_CONFIG.maxHp;
+  /** v0.3.6: extra max HP from items (UNDERPAINTING), added on top of base + shrine levels by applyUpgrades. */
+  public bonusMaxHp = 0;
+  /** v0.3.6 TOPCOAT GLAZE overshield: absorbs damage before HP. */
+  public overshield = 0;
+  public overshieldMax = 0;
+  /** v0.3.6 UPDRAFT QUILL: mid-air jumps allowed (set by the game) / left / used in total (run stat). */
+  public extraJumps = 0;
+  public airJumpsLeft = 0;
+  public airJumps = 0;
+  /** v0.3.6 SWEEPING STROKE: strikes within this many seconds of a dash ending sweep 360 deg (0 = off). */
+  public sweepWindow = 0;
+  public sweepActive = false;
+  private sinceDashEnd = 99;
+  /** v0.3.6: dash lifecycle hooks (attack upgrades). frac = charge fraction; alt = the homing alt-ability dash. */
+  public onDashStart: ((frac: number) => void) | null = null;
+  public onDashEnd: ((frac: number, alt: boolean) => void) | null = null;
+  private dashFrac = 0;
+  private altDash = false;
 
   /** Collision world (flat arena by default; block world in the platforming test room). */
   public world: PlayerWorld = ARENA_WORLD;
@@ -94,6 +112,8 @@ export class Player3D {
   private lastDashTraveled = 0;
   private lastCooldownApplied = 0;
   public killResets = 0;
+  /** v0.3.6: seconds since HP last dropped (TOPCOAT GLAZE regen). */
+  public lastHurtAt = 99;
   private aimGroup = new THREE.Group();
   private aimShaft!: THREE.Mesh;
   private aimHead!: THREE.Mesh;
@@ -261,7 +281,9 @@ export class Player3D {
     this.cancelDashCharge();
     this.isDashing = false;
     this.dashRemaining = 0;
+    this.altDash = false;
     this.grounded = true;
+    this.airJumpsLeft = this.extraJumps;
     this.lastSafe = { x, y, z };
     this.knockTimer = 0;
   }
@@ -277,6 +299,10 @@ export class Player3D {
     this.facingAngle = 0;
     this.hp = PLAYER_CONFIG.maxHp;
     this.maxHp = PLAYER_CONFIG.maxHp;
+    this.bonusMaxHp = 0;
+    this.overshield = 0;
+    this.airJumpsLeft = 0;
+    this.altDash = false;
     this.isDashing = false;
     this.isAttacking = false;
     this.invulnTimer = 0;
@@ -382,6 +408,37 @@ export class Player3D {
     this.dashCooldownTimer = 0;
   }
 
+  /** v0.3.6 alt ability: a dash of an exact length toward (dx, dz) that ignores and does not touch the normal dash cooldown. */
+  public forceDash(dirX: number, dirZ: number, dist: number, speed = 30): void {
+    const len = Math.max(1e-4, Math.hypot(dirX, dirZ));
+    this.cancelDashCharge();
+    this.dashDirX = dirX / len;
+    this.dashDirZ = dirZ / len;
+    this.facingAngle = Math.atan2(this.dashDirX, this.dashDirZ);
+    this.dashSpeedCur = speed;
+    this.dashRemaining = Math.max(0.05, Math.min(DASH_MAX_DISTANCE, dist));
+    this.lastDashPlanned = this.dashRemaining;
+    this.dashStartX = this.x;
+    this.dashStartZ = this.z;
+    this.dashChargedHit = false;
+    this.dashFrac = 0;
+    this.altDash = true;
+    this.isDashing = true;
+    this.isAttacking = false;
+    this.slashGroup.visible = false;
+    this.dashTimer = this.dashRemaining / speed;
+    this.invulnTimer = Math.max(this.invulnTimer, this.dashTimer + 0.12);
+    this.hitEnemiesThisSwing.clear();
+    this.vx = this.dashDirX * speed;
+    this.vz = this.dashDirZ * speed;
+    this.vy = Math.max(this.vy, 0) * 0.2;
+    soundManager.play('dash', 0.9, 300);
+  }
+
+  public get dashCooldownLeft(): number {
+    return this.dashCooldownTimer;
+  }
+
   public dashHitDamageFactor(): number {
     return this.boons.dashDamages ? 0.65 : DASH_CONFIG.chargedHitDamageMult;
   }
@@ -406,6 +463,8 @@ export class Player3D {
     this.dashStartX = this.x;
     this.dashStartZ = this.z;
     this.dashChargedHit = frac >= DASH_CONFIG.chargedHitThreshold;
+    this.dashFrac = frac;
+    this.altDash = false;
 
     this.isDashing = true;
     this.isAttacking = false;
@@ -427,6 +486,7 @@ export class Player3D {
     this.vy = Math.max(this.vy, 0) * 0.2;
 
     soundManager.play('dash', 0.85 + 0.15 * frac, (Math.random() - 0.5) * 120 - frac * 200);
+    this.onDashStart?.(frac);
     return true;
   }
 
@@ -572,6 +632,7 @@ export class Player3D {
 
     this.isAttacking = true;
     this.isDashing = false;
+    this.sweepActive = this.sweepWindow > 0 && this.sinceDashEnd <= this.sweepWindow;
     this.attackTimer = PLAYER_CONFIG.attackDuration;
     this.attackCooldownTimer = PLAYER_CONFIG.attackCooldown;
     this.attackStep = (this.attackStep + 1) % 2;
@@ -598,7 +659,7 @@ export class Player3D {
     const dist = Math.hypot(dx, dz);
     const maxReach = PLAYER_CONFIG.slashReach * this.boons.slashRangeMult + enemyRadius;
     if (dist > maxReach) return false;
-    if (dist < 1.25) return true; // Point-blank cleave
+    if (dist < 1.25 || this.sweepActive) return true; // Point-blank cleave (or a SWEEPING STROKE: all around)
     const fx = Math.sin(this.facingAngle);
     const fz = Math.cos(this.facingAngle);
     const dot = (dx * fx + dz * fz) / dist;
@@ -638,7 +699,8 @@ export class Player3D {
   /** Debug/telemetry: how many frames the edge guard cancelled knockback motion. */
   public knockEdgeStops = 0;
 
-  public takeHit(knockX: number, knockZ: number): 'shield_blocked' | 'damaged' | 'invuln' {
+  /** amount: numeric HP (v0.3.6; one old heart = 10). TOPCOAT GLAZE overshield absorbs first. */
+  public takeHit(knockX: number, knockZ: number, amount = 10): 'shield_blocked' | 'damaged' | 'invuln' {
     if (this.invulnTimer > 0) return 'invuln';
     this.startKnockGuard();
 
@@ -657,7 +719,10 @@ export class Player3D {
       return 'shield_blocked';
     }
 
-    this.hp = Math.max(0, this.hp - 1);
+    const soak = Math.min(this.overshield, amount);
+    this.overshield -= soak;
+    this.hp = Math.max(0, this.hp - (amount - soak));
+    this.lastHurtAt = 0;
     this.cancelDashCharge();
     this.invulnTimer = 0.95;
     this.isAttacking = false;
@@ -713,6 +778,8 @@ export class Player3D {
     }
 
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    this.lastHurtAt += dt;
+    this.sinceDashEnd += dt;
     this.snaredTimer = Math.max(0, this.snaredTimer - dt);
     this.dashCooldownTimer = Math.max(0, this.dashCooldownTimer - dt);
     this.attackCooldownTimer = Math.max(0, this.attackCooldownTimer - dt * this.attackSpeed);
@@ -725,8 +792,20 @@ export class Player3D {
       this.vy = PLAYER_CONFIG.jumpVelocity * this.boons.jumpMult * snarePenalty;
       this.coyoteTimer = 0;
       this.jumpBufferTimer = 0;
+      this.airJumpsLeft = this.extraJumps;
       soundManager.play(this.jumpSfx, 0.72, this.jumpSfx === 'jump_island' ? (Math.random() - 0.5) * 120 : 0);
     }
+
+    else if (this.jumpBufferTimer > 0 && this.coyoteTimer <= 0 && !this.grounded && !this.isDashing && this.airJumpsLeft > 0) {
+      // v0.3.6 UPDRAFT QUILL mid-air jump.
+      const snarePenalty = this.snaredTimer > 0 ? 0.55 : 1.0;
+      this.vy = PLAYER_CONFIG.jumpVelocity * this.boons.jumpMult * snarePenalty * 0.9;
+      this.airJumpsLeft -= 1;
+      this.airJumps += 1;
+      this.jumpBufferTimer = 0;
+      soundManager.play(this.jumpSfx, 0.6, 350);
+    }
+    if (this.coyoteTimer > 0 && this.vy <= 0) this.airJumpsLeft = this.extraJumps;
 
     // Horizontal motion
     let dashEnding = false;
@@ -854,6 +933,10 @@ export class Player3D {
       this.vx = this.dashDirX * 5.0;
       this.vz = this.dashDirZ * 5.0;
       this.lastDashTraveled = Math.hypot(this.x - this.dashStartX, this.z - this.dashStartZ);
+      this.sinceDashEnd = 0;
+      const wasAlt = this.altDash;
+      this.altDash = false;
+      this.onDashEnd?.(this.dashFrac, wasAlt);
     }
 
     const speedHoriz = Math.hypot(this.vx, this.vz);

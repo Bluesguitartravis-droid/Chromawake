@@ -42,7 +42,7 @@ export const UPGRADES: UpgradeDef[] = [
   { id: 'charge', name: 'SWIFT TIDE', desc: 'Dash charges faster', costs: [25, 60, 120, 220], page: 0, weight: 1, accentCss: '#2B7A78' },
   { id: 'cooldown', name: 'QUICK EBB', desc: 'Shorter dash cooldown', costs: [25, 60, 120, 220], page: 0, weight: 1, accentCss: '#00E5FF' },
   { id: 'distance', name: 'LONG REACH', desc: 'Longer charged dash (hard cap 11)', costs: [30, 70, 140, 250], page: 0, weight: 0.6, accentCss: '#F4A261' },
-  { id: 'maxHp', name: 'DEEP HUE', desc: '+1 max HP', costs: [40, 90, 170, 300], page: 0, weight: 0.7, accentCss: '#E63946' },
+  { id: 'maxHp', name: 'DEEP HUE', desc: '+10 max HP', costs: [40, 90, 170, 300], page: 0, weight: 0.7, accentCss: '#E63946' },
   { id: 'magnet', name: 'WIDE PALETTE', desc: 'XP motes pull in from +0.9 m farther', costs: [20, 45, 90], page: 0, weight: 0, accentCss: '#8FD6C8', only: { mode: 'islands', why: 'the Arena has no XP motes to pull in' } },
   { id: 'damage', name: 'BOLD STROKES', desc: '+10% attack damage', costs: [35, 80, 150, 260], page: 1, weight: 1.2, accentCss: '#FF2A3A' },
   { id: 'atkSpeed', name: 'QUICK BRUSH', desc: '+12% attack speed', costs: [40, 90, 170], page: 1, weight: 1.1, accentCss: '#FFD36B' },
@@ -102,7 +102,8 @@ export const GALE_SPEED = [1, 1.1, 1.2, 1.3];
 export const GALE_JUMP = [1, 1.05, 1.1, 1.15];
 
 export interface IslandSaveData {
-  v: 1;
+  /** v2 (v0.3.6): HP is numeric (10 per old heart). v1 saves are migrated on load. */
+  v: 2;
   seed: number;
   banked: number;
   upgrades: UpgradeLevels;
@@ -119,14 +120,21 @@ export interface IslandSaveData {
   /** v0.3.0 run loot: item stacks (kept through banking, lost on death) and timed buffs (seconds left). */
   items: Record<string, number>;
   buffs: { id: string; t: number }[];
+  /** v0.3.6: HP when last saved (numeric scale); null = full. */
+  hp: number | null;
+  /** v0.3.6 run stat: mid-air jumps (future achievements). */
+  doubleJumps: number;
 }
 
 export const ISLAND_SAVE_KEY = 'chromawake_islands_v1';
 export const DEFAULT_SEED = 1337;
 
 export function freshSave(seed = DEFAULT_SEED): IslandSaveData {
-  return { v: 1, seed, banked: 0, upgrades: zeroLevels(), homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [], items: {}, buffs: [] };
+  return { v: 2, seed, banked: 0, upgrades: zeroLevels(), homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [], items: {}, buffs: [], hp: null, doubleJumps: 0 };
 }
+
+/** Old heart-scale value -> numeric HP. */
+export const HEARTS_TO_HP = 10;
 
 export function loadIslandSave(): IslandSaveData {
   try {
@@ -144,6 +152,11 @@ export function loadIslandSave(): IslandSaveData {
       f.masterpieceCount = Math.max(0, Math.floor(p.masterpieceCount ?? 0));
       f.paintedHomes = Array.isArray(p.paintedHomes) ? [...new Set(p.paintedHomes.filter((c): c is number => Number.isInteger(c) && c >= 0))] : [];
       if (p.items && typeof p.items === 'object') for (const [k, v] of Object.entries(p.items)) if (typeof v === 'number' && v > 0) f.items[k] = Math.floor(v);
+      // v0.3.6 migration: v1 stored heart values (hp, if present) -> x10; v2 is already numeric.
+      const ver = typeof p.v === 'number' ? p.v : 1;
+      const rawHp = (p as { hp?: unknown }).hp;
+      if (typeof rawHp === 'number' && rawHp > 0) f.hp = Math.round(ver < 2 ? rawHp * HEARTS_TO_HP : rawHp);
+      f.doubleJumps = Math.max(0, Math.floor((p as { doubleJumps?: number }).doubleJumps ?? 0));
       if (Array.isArray(p.buffs)) f.buffs = p.buffs.filter((b) => b && typeof b.id === 'string' && typeof b.t === 'number' && b.t > 0).map((b) => ({ id: b.id, t: b.t }));
       return f;
     }
@@ -194,7 +207,7 @@ export function applyUpgrades(player: Player3D, lv: UpgradeLevels, refillHp: boo
   b.damageMult = EDGE_DAMAGE[lv.crimson_edge];
   b.slashRangeMult = EDGE_RANGE[lv.crimson_edge];
   b.shieldThreshold = Math.max(4, PLAYER_CONFIG.shieldComboThreshold - SHIELD_HITS_LESS[lv.living_pigment]);
-  const newMax = PLAYER_CONFIG.maxHp + lv.maxHp;
+  const newMax = PLAYER_CONFIG.maxHp + lv.maxHp * HEARTS_TO_HP + player.bonusMaxHp;
   const gained = newMax - player.maxHp;
   player.maxHp = newMax;
   player.hp = refillHp ? newMax : Math.min(newMax, player.hp + Math.max(0, gained));

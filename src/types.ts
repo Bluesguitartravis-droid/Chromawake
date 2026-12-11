@@ -23,6 +23,8 @@ export interface PlayerSnapshot {
   vz: number;
   hp: number;
   maxHp: number;
+  /** v0.3.6 TOPCOAT GLAZE overshield HP. */
+  overshield?: number;
   facingAngle: number;
   isDashing: boolean;
   isAttacking: boolean;

@@ -37,7 +37,20 @@ export type ItemId =
   | 'gesso_coat'
   | 'madder_stain'
   | 'drybrush_flurry'
-  | 'masterstroke';
+  | 'masterstroke'
+  // v0.3.6
+  | 'topcoat_glaze'
+  | 'underpainting'
+  | 'turncoat_pigment'
+  | 'updraft_quill'
+  | 'still_life'
+  | 'muse_familiar'
+  // v0.3.6 swordsman attack upgrades (large chests / rare Arena pick only)
+  | 'stormstroke'
+  | 'impasto_slam'
+  | 'crosshatch'
+  | 'sweeping_stroke'
+  | 'paint_vortex';
 export type BuffId = 'frenzy_varnish' | 'gilt_rush';
 
 export interface ItemDef {
@@ -52,7 +65,14 @@ export interface ItemDef {
   glyph: string;
   /** v0.3.4: the total effect of n stacks, shown under the description in the pause inventory. */
   now?: (n: number) => string;
+  /** v0.3.6: 'attack' = a hero core-move upgrade (never in the normal chest pools; large chests / rare Arena pick). */
+  kind?: 'attack';
+  /** v0.3.6: hero an attack upgrade belongs to (gunslinger hook: his roll upgrades slot in here once he exists). */
+  hero?: HeroId;
 }
+/** v0.3.6 heroes. Only the swordsman is built; the gunslinger (roll) is a hook for future attack upgrades / alt ability. */
+export type HeroId = 'swordsman' | 'gunslinger';
+export const CURRENT_HERO: HeroId = 'swordsman';
 export interface BuffDef {
   id: BuffId;
   name: string;
@@ -78,12 +98,55 @@ export const ATK_SPEED_CAP = 4;
 export const softCapMove = (raw: number): number => (raw <= MOVE_SOFT ? raw : Math.min(MOVE_HARD, MOVE_SOFT + (raw - MOVE_SOFT) * 0.4));
 export const gessoSeconds = (n: number): number => GESSO_SECS / (1 + 0.5 * Math.max(0, n - 1));
 const ordinal = (k: number): string => `${k}${k === 2 ? 'nd' : k === 3 ? 'rd' : 'th'}`;
+/** v0.3.6 numbers. HP: 1 old heart = 10 HP. */
+export const HP_PER_HEART = 10;
+export const GLAZE_FRAC = 0.2; // overshield cap: 20% of max HP per stack
+export const GLAZE_DELAY = 4; // seconds without taking damage before it regenerates
+export const GLAZE_REGEN = 0.25; // of the cap per second
+export const UNDERPAINT_HP = 10;
+export const TURNCOAT_SECS = 10;
+export const turncoatChance = (n: number): number => (n <= 0 ? 0 : Math.min(0.3, 0.1 + 0.05 * (n - 1)));
+export const QUILL_JUMP = 0.9; // mid-air jump velocity vs a ground jump
+export const STILL_DELAY = 1.0;
+export const STILL_HPS = 2; // HP per second per stack
+export const STILL_TICK = 0.5;
+export const FAMILIAR_DMG = 1.0; // x base hit per stack
+export const FAMILIAR_CD = 0.4;
+export const STORM_CHANCE = 0.5;
+export const STORM_DMG = 0.8;
+export const STORM_RANGE = 6;
+export const STORM_JUMP = 4.5;
+export const stormJumps = (n: number): number => 2 + 2 * n; // targets hit: 4 at 1 stack, +2 per stack
+export const IMPASTO_DMG = 1.2;
+export const IMPASTO_R = 3;
+export const CROSS_MULT = 2;
+export const CROSS_SECS = 3;
+export const SWEEP_WINDOW = 0.35;
+export const SWEEP_MULT = 1.5;
+export const VORTEX_EVERY = 4;
+export const VORTEX_SECS = 2;
+export const VORTEX_R = 3;
+export const VORTEX_PULL = 2.5;
+export const VORTEX_TICK = 0.25; // x base hit per 0.5 s tick per stack
+/** Chance a large-chest drop (or one Arena pick card from wave 3 on) is a hero attack upgrade instead. */
+export const ATTACK_DROP_LARGE = 0.3;
+export const ATTACK_ARENA_CHANCE = 0.12;
+/** v0.3.6 alt ability (third face button). Long term unlocked by meta-progression; for now one flag equips it. */
+export const ALT_ABILITY_EQUIPPED = true;
+export const ALT_ABILITIES: Record<HeroId, { id: string; name: string; cooldown: number; built: boolean }> = {
+  swordsman: { id: 'homing_dash', name: 'HUNTING STROKE', cooldown: 5, built: true },
+  gunslinger: { id: 'rapid_fire', name: 'RAPID FIRE', cooldown: 7, built: false }, // hook: +fire rate 5 s, 7 s cooldown (not built)
+};
+export const HOMING_TARGETS = 3;
+export const HOMING_RANGE = 9;
+export const HOMING_CHAIN = 7;
+export const HOMING_DMG = 1.5;
 export const masterstrokeEvery = (n: number): number => Math.max(2, 6 - n);
 
 export const ITEMS: ItemDef[] = [
   { id: 'glint_lens', name: 'GLINT LENS', rarity: 'common', desc: '+10% critical hit chance', stacking: 'linear +10% crit chance per stack', glyph: 'GL', now: (n) => `+${10 * n}% crit chance` },
   { id: 'linseed_oil', name: 'LINSEED OIL', rarity: 'common', desc: '+12% attack speed', stacking: 'linear +12% attack speed per stack', glyph: 'LO', now: (n) => `+${12 * n}% attack speed` },
-  { id: 'ochre_tonic', name: 'OCHRE TONIC', rarity: 'common', desc: 'Kills may restore 1 heart', stacking: 'hyperbolic heal chance 1-1/(1+0.10n) on kill', glyph: 'OT', now: (n) => `${Math.round(hyper(n, 0.1) * 100)}% heal chance on kill` },
+  { id: 'ochre_tonic', name: 'OCHRE TONIC', rarity: 'common', desc: 'Kills may restore 10 HP', stacking: 'hyperbolic heal chance 1-1/(1+0.10n) on kill', glyph: 'OT', now: (n) => `${Math.round(hyper(n, 0.1) * 100)}% heal chance on kill` },
   { id: 'splatter_brush', name: 'SPLATTER BRUSH', rarity: 'common', desc: 'Hits may splash paint on nearby foes', stacking: '15% on hit; splash 50% dmg +50% per extra stack, 2.5 m (coef 0.3)', glyph: 'SB', now: (n) => `15% on hit, splash ${50 * n}% damage` },
   { id: 'patrons_coin', name: "PATRON'S COIN", rarity: 'common', desc: '+15% XP from kills', stacking: 'linear +15% kill XP per stack', glyph: 'PC', now: (n) => `+${15 * n}% kill XP` },
   { id: 'sable_brush', name: 'SABLE BRUSH', rarity: 'uncommon', desc: '+35% critical damage', stacking: 'linear +35% crit damage per stack', glyph: 'SA', now: (n) => `+${35 * n}% crit damage` },
@@ -99,6 +162,19 @@ export const ITEMS: ItemDef[] = [
   { id: 'madder_stain', name: 'MADDER STAIN', rarity: 'uncommon', desc: 'Hits may stain a foe: it bleeds paint for 4 s', stacking: `20% per stack on hit (coef-scaled); ${STAIN_TICK * 100}% of a hit per 0.5 s tick per stack, re-stain refreshes`, glyph: 'MS', now: (n) => `${Math.min(100, 20 * n)}% stain chance, ${Math.round(STAIN_TICK * 100 * n * 8)}% damage over 4 s` },
   { id: 'drybrush_flurry', name: 'DRYBRUSH FLURRY', rarity: 'uncommon', desc: 'Kills grant +25% movement speed for 3 s', stacking: `linear +${FLURRY_MOVE * 100}% move speed per stack for ${FLURRY_SECS} s, refreshed per kill; inside the move-speed soft cap`, glyph: 'DF', now: (n) => `+${Math.round(FLURRY_MOVE * 100 * n)}% move speed for ${FLURRY_SECS} s after a kill` },
   { id: 'masterstroke', name: 'MASTERSTROKE', rarity: 'legendary', desc: 'Every 5th hit you land is a guaranteed critical', stacking: 'every (6 - stacks)th hit, minimum every 2nd', glyph: 'MA', now: (n) => `every ${ordinal(masterstrokeEvery(n))} hit crits` },
+  // ---- v0.3.6 ----
+  { id: 'topcoat_glaze', name: 'TOPCOAT GLAZE', rarity: 'uncommon', desc: `A glaze overshield (${GLAZE_FRAC * 100}% max HP) absorbs damage first; it regrows after ${GLAZE_DELAY} s unhurt or on any pickup`, stacking: `+${GLAZE_FRAC * 100}% of max HP overshield per stack; regen ${GLAZE_REGEN * 100}% of the cap per s after ${GLAZE_DELAY} s without damage; item / buff / heal pickups refill it`, glyph: 'TG', now: (n) => `overshield ${Math.round(GLAZE_FRAC * 100 * n)}% of max HP` },
+  { id: 'underpainting', name: 'UNDERPAINTING', rarity: 'common', desc: `+${UNDERPAINT_HP} max HP`, stacking: `linear +${UNDERPAINT_HP} max HP per stack (healed on pickup)`, glyph: 'UP', now: (n) => `+${UNDERPAINT_HP * n} max HP` },
+  { id: 'turncoat_pigment', name: 'TURNCOAT PIGMENT', rarity: 'uncommon', desc: `Slain foes may turn: ${TURNCOAT_SECS} s fighting for you`, stacking: `10% on kill, +5% per extra stack (cap 30%); ally lasts ${TURNCOAT_SECS} s, bosses never turn`, glyph: 'TC', now: (n) => `${Math.round(turncoatChance(n) * 100)}% of kills turn for ${TURNCOAT_SECS} s` },
+  { id: 'updraft_quill', name: 'UPDRAFT QUILL', rarity: 'uncommon', desc: 'Jump again in mid-air', stacking: `+1 mid-air jump per stack (${QUILL_JUMP * 100}% of a ground jump)`, glyph: 'UQ', now: (n) => `${n} mid-air jump${n > 1 ? 's' : ''}` },
+  { id: 'still_life', name: 'STILL LIFE', rarity: 'common', desc: `Stand still ${STILL_DELAY} s to heal`, stacking: `${STILL_HPS} HP/s per stack after ${STILL_DELAY} s without moving (swinging is fine)`, glyph: 'SL', now: (n) => `${STILL_HPS * n} HP/s while still` },
+  { id: 'muse_familiar', name: 'MUSE FAMILIAR', rarity: 'legendary', desc: 'A paint familiar fires homing lasers whenever a heal would overflow your max HP', stacking: `laser ${FAMILIAR_DMG * 100}% damage per stack (coef 0.3), at most one per ${FAMILIAR_CD} s`, glyph: 'MF', now: (n) => `overflow heals fire ${Math.round(FAMILIAR_DMG * 100 * n)}% lasers` },
+  // ---- v0.3.6 swordsman ATTACK UPGRADES ----
+  { id: 'stormstroke', name: 'STORMSTROKE', rarity: 'uncommon', kind: 'attack', hero: 'swordsman', desc: `Dashes have a ${STORM_CHANCE * 100}% chance to cast chain lightning`, stacking: `${STORM_CHANCE * 100}% per dash; arcs ${STORM_RANGE} m then ${STORM_JUMP} m hops for ${STORM_DMG * 100}% damage; ${stormJumps(1)} targets +2 per extra stack`, glyph: 'ST', now: (n) => `${STORM_CHANCE * 100}% per dash, chains ${stormJumps(n)} foes` },
+  { id: 'impasto_slam', name: 'IMPASTO SLAM', rarity: 'uncommon', kind: 'attack', hero: 'swordsman', desc: 'Charged dashes end in a thick paint splash', stacking: `dash charged 50%+: ${IMPASTO_R} m splash, ${IMPASTO_DMG * 100}% damage +60% per extra stack`, glyph: 'IS', now: (n) => `${Math.round((IMPASTO_DMG + 0.6 * (n - 1)) * 100)}% splash at dash end` },
+  { id: 'crosshatch', name: 'CROSSHATCH', rarity: 'uncommon', kind: 'attack', hero: 'swordsman', desc: 'Dashing past foes marks them; your next strike on a mark deals double', stacking: `marks within 1.8 m for ${CROSS_SECS} s; x${CROSS_MULT} strike, +0.5x per extra stack`, glyph: 'CH', now: (n) => `marked strikes x${(CROSS_MULT + 0.5 * (n - 1)).toFixed(1)}` },
+  { id: 'sweeping_stroke', name: 'SWEEPING STROKE', rarity: 'uncommon', kind: 'attack', hero: 'swordsman', desc: 'A strike right after a dash sweeps all around you', stacking: `strike within ${SWEEP_WINDOW} s of a dash ending: 360 deg arc, +${(SWEEP_MULT - 1) * 100}% damage (+25% per extra stack)`, glyph: 'SW', now: (n) => `dash-strike sweeps for +${Math.round((SWEEP_MULT - 1 + 0.25 * (n - 1)) * 100)}%` },
+  { id: 'paint_vortex', name: 'PAINT VORTEX', rarity: 'legendary', kind: 'attack', hero: 'swordsman', desc: `Every ${VORTEX_EVERY}th strike leaves a vortex that drags foes in`, stacking: `${VORTEX_R} m vortex for ${VORTEX_SECS} s, pulls ${VORTEX_PULL} m/s, ${VORTEX_TICK * 100}% damage per 0.5 s tick per stack`, glyph: 'PV', now: (n) => `vortex ticks ${Math.round(VORTEX_TICK * 100 * n)}% for ${VORTEX_SECS} s` },
 ];
 export const BUFFS: BuffDef[] = [
   { id: 'frenzy_varnish', name: 'FRENZY VARNISH', desc: 'Double attack speed for 20 s', seconds: 20, glyph: 'FV' },
@@ -128,8 +204,15 @@ export function rollRarity(kind: ChestKind, luck: number, rnd: () => number): Ra
   return t < w[0] ? 'common' : t < w[0] + w[1] ? 'uncommon' : 'legendary';
 }
 /** Draw one item from a rarity's pool (chests pre-roll their rarity at spawn; see presetRarity). */
+export const poolItems = (rar: Rarity): ItemDef[] => ITEMS.filter((d) => d.rarity === rar && d.kind !== 'attack');
+/** v0.3.6 hero attack upgrades of a rarity (uncommon = the 'rare' tier); falls back to the hero's whole list. */
+export function attackItems(hero: HeroId = CURRENT_HERO, rar?: Rarity): ItemDef[] {
+  const all = ITEMS.filter((d) => d.kind === 'attack' && d.hero === hero);
+  const p = rar ? all.filter((d) => d.rarity === rar) : all;
+  return p.length ? p : all;
+}
 export function itemFromRarity(rar: Rarity, rnd: () => number): ItemDef {
-  const pool = ITEMS.filter((d) => d.rarity === rar);
+  const pool = poolItems(rar);
   return pool[Math.floor(rnd() * pool.length) % pool.length];
 }
 /** Deterministic per (seed, chest id, luck) rarity roll, so a chest shows the same rarity model across reloads. */
@@ -144,7 +227,7 @@ export function presetRarity(kind: ChestKind, luck: number, seed: number, id: st
 }
 export function rollItem(kind: ChestKind, luck: number, rnd: () => number): ItemDef {
   const rar = rollRarity(kind, luck, rnd);
-  const pool = ITEMS.filter((d) => d.rarity === rar);
+  const pool = poolItems(rar);
   return pool[Math.floor(rnd() * pool.length) % pool.length];
 }
 /**
@@ -173,9 +256,22 @@ export const ITEM_ICONS: Partial<Record<string, string>> = {
   madder_stain: 'madder_stain_uncommon',
   drybrush_flurry: 'drybrush_flurry_uncommon',
   masterstroke: 'masterstroke_legendary',
+  // v0.3.6 PLACEHOLDERS (tools/gen-placeholder-icons.py); replace with Tim's art.
+  topcoat_glaze: 'topcoat_glaze_uncommon',
+  underpainting: 'underpainting_common',
+  turncoat_pigment: 'turncoat_pigment_uncommon',
+  updraft_quill: 'updraft_quill_uncommon',
+  still_life: 'still_life_common',
+  muse_familiar: 'muse_familiar_legendary',
+  stormstroke: 'stormstroke_uncommon',
+  impasto_slam: 'impasto_slam_uncommon',
+  crosshatch: 'crosshatch_uncommon',
+  sweeping_stroke: 'sweeping_stroke_uncommon',
+  paint_vortex: 'paint_vortex_legendary',
 };
 /** Items whose icon is a generated placeholder until Tim provides art. */
-export const PLACEHOLDER_ICON_ITEMS: ItemId[] = ['rigger_bristle', 'turpentine_flask', 'gesso_coat', 'madder_stain', 'drybrush_flurry', 'masterstroke'];
+export const PLACEHOLDER_ICON_ITEMS: ItemId[] = ['rigger_bristle', 'turpentine_flask', 'gesso_coat', 'madder_stain', 'drybrush_flurry', 'masterstroke',
+  'topcoat_glaze', 'underpainting', 'turncoat_pigment', 'updraft_quill', 'still_life', 'muse_familiar', 'stormstroke', 'impasto_slam', 'crosshatch', 'sweeping_stroke', 'paint_vortex'];
 export const iconUrl = (name: string): string => `assets/ui/icons/${name}.png`;
 /** Breaking a crate grants a random timed buff with this chance (rarer free pickup). */
 export const crateBuffChance = (luck: number): number => 0.08 + 0.04 * Math.max(0, Math.min(3, luck));
@@ -250,7 +346,7 @@ export function itemOdds(kind: ChestKind, luck: number): Record<string, number> 
   const out: Record<string, number> = {};
   const rw: Record<Rarity, number> = { common: w[0] / tot, uncommon: w[1] / tot, legendary: w[2] / tot };
   for (const r of ['common', 'uncommon', 'legendary'] as Rarity[]) {
-    const pool = ITEMS.filter((d) => d.rarity === r);
+    const pool = poolItems(r);
     for (const d of pool) out[d.id] = Number(((rw[r] / pool.length) * 100).toFixed(2));
   }
   return out;

@@ -55,7 +55,7 @@ import {
   zeroLevels,
 } from './systems/IslandSave';
 import { IslandsHud } from './systems/IslandsHud';
-import { BUFFS, buffDef, combatStats, crateBuffChance, CombatStats, emptyLoot, FLURRY_MOVE, FLURRY_SECS, gessoSeconds, hyper, luckShift, type LootStore, masterstrokeEvery, STAIN_SECS, STAIN_STEP, STAIN_TICK, iconUrl, itemDef, ITEM_ICONS, itemOdds, ITEMS, MAX_PROC_DEPTH, MISSILE_DAMAGE, PROC_COEF, RARITY_COLORS, RARITY_NAMES, itemFromRarity, presetRarity, rollItem, rollRarity, type ChestKind, type Rarity } from './systems/Loot';
+import { ALT_ABILITIES, ALT_ABILITY_EQUIPPED, ATTACK_ARENA_CHANCE, ATTACK_DROP_LARGE, attackItems, CROSS_MULT, CROSS_SECS, CURRENT_HERO, FAMILIAR_CD, FAMILIAR_DMG, GLAZE_FRAC, GLAZE_DELAY, GLAZE_REGEN, HOMING_CHAIN, HOMING_DMG, HOMING_RANGE, HOMING_TARGETS, HP_PER_HEART, IMPASTO_DMG, IMPASTO_R, STILL_DELAY, STILL_HPS, STILL_TICK, STORM_CHANCE, STORM_DMG, STORM_JUMP, STORM_RANGE, stormJumps, SWEEP_MULT, SWEEP_WINDOW, TURNCOAT_SECS, turncoatChance, UNDERPAINT_HP, VORTEX_EVERY, VORTEX_PULL, VORTEX_R, VORTEX_SECS, VORTEX_TICK, BUFFS, buffDef, combatStats, crateBuffChance, CombatStats, emptyLoot, FLURRY_MOVE, FLURRY_SECS, gessoSeconds, hyper, luckShift, type LootStore, masterstrokeEvery, STAIN_SECS, STAIN_STEP, STAIN_TICK, iconUrl, itemDef, ITEM_ICONS, itemOdds, ITEMS, MAX_PROC_DEPTH, MISSILE_DAMAGE, PROC_COEF, RARITY_COLORS, RARITY_NAMES, itemFromRarity, presetRarity, rollItem, rollRarity, type ChestKind, type Rarity } from './systems/Loot';
 import {
   arenaBossAllowed,
   arenaThreat,
@@ -141,6 +141,30 @@ export class Game3D {
   /** v0.3.4 item runtime state (not saved): MADDER STAIN bleeds, DRYBRUSH FLURRY timer, GESSO COAT timer, MASTERSTROKE hit counter. */
   private stains = new Map<number, { t: number; tick: number; stacks: number }>();
   private flurryT = 0;
+  // v0.3.6 runtime
+  private allies: { e: Enemy3D; t: number }[] = [];
+  private familiarMesh: THREE.Mesh | null = null;
+  private laserMesh: THREE.Mesh | null = null;
+  private boltMesh: THREE.Mesh | null = null;
+  private vortexMesh: THREE.Mesh | null = null;
+  private familiarPos = new THREE.Vector3();
+  private familiarCd = 0;
+  private laserT = 0;
+  private boltT = 0;
+  private stillT = 0;
+  private stillTick = 0;
+  private strikeCount = 0;
+  private jumpsSeen = 0;
+  private vortex: { x: number; y: number; z: number; t: number; tick: number } | null = null;
+  private crossMarks = new Map<number, number>();
+  private altCd = 0;
+  private forceAttackDrop = false;
+  private forceArenaAttack: boolean | null = null;
+  private homing: { ids: number[]; idx: number; leg: boolean; hits: number } | null = null;
+  private stormForce: boolean | null = null;
+  private turncoatForce: boolean | null = null;
+  private stormRnd: () => number = Math.random;
+  private v036Log = { heals: {} as Record<string, number>, lasers: 0, lightning: 0, lightningHits: 0, dashes: 0, stormProcs: 0, impasto: 0, vortexes: 0, vortexHits: 0, crossHits: 0, marks: 0, sweepHits: 0, turned: 0, allyHits: 0, stillTicks: 0, doubleJumps: 0, altUses: 0, homingHits: 0, lastChain: 0 };
   private flurryStacks = 0;
   private gessoT = 0;
   private hitCounter = 0;
@@ -301,6 +325,8 @@ export class Game3D {
     this.padMenu.onConfirm = () => {
       if (this.mode === 'islands') soundManager.play('menu_confirm', 0.7);
     };
+    this.player.onDashStart = () => this.onDashStartV036();
+    this.player.onDashEnd = (frac, alt) => this.onDashEndV036(frac, alt);
     this.player.onLand = (drop, dashDrop) => {
       if (this.mode !== 'islands') return;
       if (drop >= 2.5 || dashDrop) soundManager.play('land_hard', 0.85, (Math.random() - 0.5) * 100 - (drop > 5 ? 200 : 0));
@@ -596,7 +622,7 @@ export class Game3D {
     if (this.mode === 'islands') soundManager.play('pit_fall', 0.8);
     const p = this.player;
     p.cancelDashCharge();
-    p.hp = Math.max(1, p.hp - 1);
+    p.hp = Math.max(1, p.hp - HP_PER_HEART); // v0.3.6: a fall costs 10 HP (one old heart) and never kills
     const gt = this.mode === 'islands' ? this.gtView?.respawnSpot() ?? null : null;
     if (gt) {
       // v0.3.5 gauntlet fall: back to the start (or last checkpoint), -1 HP (never below 1), fade + splash, combo kept.
@@ -1525,7 +1551,7 @@ export class Game3D {
   }
 
   private enemyHitsPlayer(enemy: Enemy3D, dirX: number, dirZ: number): void {
-    const outcome = this.player.takeHit(dirX, dirZ);
+    const outcome = this.player.takeHit(dirX, dirZ, Math.max(1, enemy.damage) * HP_PER_HEART);
     if (outcome !== 'invuln') this.interruptRecall();
     if (outcome === 'shield_blocked') {
       Rumble.shieldBreak();
@@ -1545,7 +1571,6 @@ export class Game3D {
       this.shieldChargeCounter = 0;
       this.triggerShake(0.24, 0.52);
       this.hitstopTimer = 0.06;
-      if (enemy.damage > 1) this.player.hp = Math.max(0, this.player.hp - (enemy.damage - 1));
       if (this.player.hp <= 0) {
         if (this.mode === 'islands' && this.stack('undying_hue') > 0) {
           // UNDYING HUE: consumed to cheat death.
@@ -1664,15 +1689,23 @@ export class Game3D {
     setTouchControls(false);
     const lv = this.upgradeLevels();
     const offer = offerUpgrades(lv, 'arena', Math.random, 3);
-    this.hud.showBoons(
-      offer.map((u) => ({
-        id: u.id,
-        title: u.name,
-        subtitle: `${u.desc}${upgradeMax(u.id) > 1 ? `  (LEVEL ${lv[u.id] + 1} / ${upgradeMax(u.id)})` : ''}`,
-        accent: parseInt(u.accentCss.slice(1), 16),
-        accentCss: u.accentCss,
-      }))
-    );
+    const cards: { id: string; title: string; subtitle: string; accent: number; accentCss: string }[] = offer.map((u) => ({
+      id: u.id as string,
+      title: u.name,
+      subtitle: `${u.desc}${upgradeMax(u.id) > 1 ? `  (LEVEL ${lv[u.id] + 1} / ${upgradeMax(u.id)})` : ''}`,
+      accent: parseInt(u.accentCss.slice(1), 16),
+      accentCss: u.accentCss,
+    }));
+    // v0.3.6: from wave 3, a rare chance that one card is a hero ATTACK UPGRADE (an item).
+    const rare = this.forceArenaAttack ?? (this.wave >= 3 && Math.random() < ATTACK_ARENA_CHANCE);
+    if (rare) {
+      const pool = attackItems(CURRENT_HERO);
+      const it = pool[Math.floor(Math.random() * pool.length) % pool.length];
+      const card = { id: `item:${it.id}`, title: `★ ${it.name}`, subtitle: `ATTACK UPGRADE · ${it.desc}`, accent: parseInt(RARITY_COLORS[it.rarity].slice(1), 16), accentCss: RARITY_COLORS[it.rarity] };
+      if (cards.length >= 3) cards[2] = card;
+      else cards.push(card);
+    }
+    this.hud.showBoons(cards);
   }
 
   private selectBoon(id: string): void {
@@ -1687,13 +1720,14 @@ export class Game3D {
 
   /** Arena pick: +1 level of a shared-pool upgrade (stops at its max level). */
   private takeUpgrade(id: string): boolean {
+    if (id.startsWith('item:')) return this.giveLoot(id.slice(5));
     const def = upgradeDef(id);
     if (!def) return false;
     const lv = this.upgradeLevels();
     if (lv[def.id] >= def.costs.length) return false;
     lv[def.id] += 1;
     this.applyUpgradeState(false);
-    if (def.id === 'living_pigment') this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+    if (def.id === 'living_pigment') this.healPlayer(HP_PER_HEART, 'pick');
     return true;
   }
 
@@ -1787,15 +1821,21 @@ export class Game3D {
     }
 
     const interactPressed = this.consumeJustPressed('KeyE'); // islands shrine (read before readInputs clears just-pressed keys)
+    const altKey = this.consumeJustPressed('KeyQ');
     const { moveX, moveZ, jumpPressed, dashHeld, dashAim, strikePressed, strikeFromPad } = this.readInputs();
     this.keysJustPressed.clear();
 
     if (jumpPressed) this.player.queueJump();
-    this.updateDashInput(dt, dashHeld, dashAim);
-    if (strikePressed) {
+    this.altCd = Math.max(0, this.altCd - dt);
+    // v0.3.6 alt ability: gamepad Y (top face button) / keyboard Q.
+    if (altKey || (this.pad.connected && this.pad.consume('y'))) this.useAltAbility();
+    if (!this.homing) this.updateDashInput(dt, dashHeld, dashAim);
+    if (strikePressed && !this.homing) {
+      const wasAtk = this.player.isAttacking;
       if (this.botInput && this.botStrikeAt) this.player.tryStrike(this.botStrikeAt.x, this.botStrikeAt.z);
       else if (strikeFromPad) this.padStrike();
       else this.player.tryStrike();
+      if (!wasAtk && this.player.isAttacking) this.onStrikeV036();
     }
 
     if (this.mode === 'islands' && this.gtView) {
@@ -1868,7 +1908,7 @@ export class Game3D {
 
       if (this.player.canHitEnemyWithSlash(e.x, e.y + e.baseY, e.z, e.radius) && this.player.markEnemyHit(e.id)) {
         const dmg = Math.round(
-          PLAYER_CONFIG.baseDamage * this.player.boons.damageMult * (1 + Math.min(0.6, this.combo * 0.025))
+          PLAYER_CONFIG.baseDamage * this.player.boons.damageMult * (1 + Math.min(0.6, this.combo * 0.025)) * this.strikeMultV036(e, true)
         );
         this.onHitEnemy(e, dmg, knockX, knockZ);
       } else if (this.player.canHitEnemyWithDash(e.x, e.y + e.baseY, e.z, e.radius) && this.player.markEnemyHit(e.id)) {
@@ -1879,8 +1919,8 @@ export class Game3D {
 
       if (!e.alive) {
         this.onKillEnemy(e);
-        e.destroy();
         this.enemies.splice(i, 1);
+        if (!this.tryTurncoat(e)) e.destroy();
       }
     }
 
@@ -1928,6 +1968,7 @@ export class Game3D {
     } else {
       stats.push({ key: 'combo', label: 'COMBO', value: `${this.combo}×` });
     }
+    if (this.stack('updraft_quill') > 0 && this.lootActive()) stats.push({ key: 'jumps', label: 'AIR JUMPS', value: String(this.v036Log.doubleJumps) });
     const relics: PauseInfo['relics'] = [];
     const buffs: PauseInfo['buffs'] = [];
     if (this.lootActive()) {
@@ -1975,8 +2016,10 @@ export class Game3D {
         }
       }
     }
+    const ai = this.altInfo();
     return {
       dash,
+      alt: ALT_ABILITY_EQUIPPED && ai.built && this.mode !== 'testroom' ? { frac: 1 - this.altCd / ai.cooldown, ready: this.altCd <= 0, secs: this.altCd } : null,
       comboFrac: this.combo > 0 ? (this.comboTimer > 0 ? this.comboTimer / hold : 0) : 0,
       comboDrain: this.combo > 0 && this.comboTimer <= 0,
       bonus: isl ? this.vib.bonus : 0,
@@ -2118,10 +2161,10 @@ export class Game3D {
       this.procLog.flurries++;
     }
     const ot = this.stack('ochre_tonic');
-    if (ot > 0 && this.player.hp < this.player.maxHp && Math.random() < hyper(ot, 0.1) * coef) {
-      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+    if (ot > 0 && (this.player.hp < this.player.maxHp || this.stack('muse_familiar') > 0) && Math.random() < hyper(ot, 0.1) * coef) {
+      this.healPlayer(HP_PER_HEART, 'ochre');
       this.procLog.heals++;
-      this.hud.spawnFloatingText(this.player.x, this.player.y + 2.4, this.player.z, '+1 ♥', '#FF9DB8');
+      this.hud.spawnFloatingText(this.player.x, this.player.y + 2.4, this.player.z, `+${HP_PER_HEART} HP`, '#FF9DB8');
       soundManager.play('shield_up', 0.4, 600);
     }
     const wk = this.stack('wake_of_colour');
@@ -2234,8 +2277,422 @@ export class Game3D {
     }
   }
 
+  // ---------------- v0.3.6: HP heals, new items, attack upgrades, alt ability ----------------
+  /** Heal through one path so MUSE FAMILIAR sees overflow. Returns HP actually restored. */
+  private healPlayer(amount: number, source: string): number {
+    const p = this.player;
+    const before = p.hp;
+    p.hp = Math.min(p.maxHp, p.hp + amount);
+    const got = p.hp - before;
+    const over = amount - got;
+    this.v036Log.heals[source] = (this.v036Log.heals[source] ?? 0) + got;
+    if (over > 0 && this.stack('muse_familiar') > 0) this.fireFamiliarLaser();
+    return got;
+  }
+
+  /** TOPCOAT GLAZE: pickups refill the overshield. */
+  private glazeRefill(): void {
+    if (this.player.overshieldMax > 0) this.player.overshield = this.player.overshieldMax;
+  }
+
+  private ensureV036Meshes(): void {
+    if (this.familiarMesh) return;
+    this.familiarMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), new THREE.MeshBasicMaterial({ color: 0xffd25a, toneMapped: false }));
+    this.familiarMesh.visible = false;
+    this.familiarMesh.castShadow = false;
+    this.scene.add(this.familiarMesh);
+    this.laserMesh = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 1), new THREE.MeshBasicMaterial({ color: 0xff5adc, toneMapped: false, transparent: true, opacity: 0.9 }));
+    this.laserMesh.visible = false;
+    this.scene.add(this.laserMesh);
+    this.boltMesh = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 1), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, toneMapped: false, transparent: true, opacity: 0.95 }));
+    this.boltMesh.visible = false;
+    this.scene.add(this.boltMesh);
+    this.vortexMesh = new THREE.Mesh(new THREE.RingGeometry(0.5, VORTEX_R, 24, 1), new THREE.MeshBasicMaterial({ color: 0xbe6eff, toneMapped: false, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }));
+    this.vortexMesh.rotation.x = -Math.PI / 2;
+    this.vortexMesh.visible = false;
+    this.scene.add(this.vortexMesh);
+  }
+
+  /** One reusable beam mesh between two points, shown for `t` seconds. */
+  private showBeam(mesh: THREE.Mesh | null, ax: number, ay: number, az: number, bx: number, by: number, bz: number): void {
+    if (!mesh) return;
+    const len = Math.max(0.05, Math.hypot(bx - ax, by - ay, bz - az));
+    mesh.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+    mesh.scale.set(1, 1, len);
+    mesh.lookAt(bx, by, bz);
+    mesh.visible = true;
+  }
+
+  private fireFamiliarLaser(): boolean {
+    if (this.familiarCd > 0) return false;
+    const fx = this.familiarPos.x;
+    const fz = this.familiarPos.z;
+    const t = this.nearestEnemy(fx, fz, null);
+    if (!t) return false;
+    this.familiarCd = FAMILIAR_CD;
+    const n = this.stack('muse_familiar');
+    this.v036Log.lasers++;
+    this.showBeam(this.laserMesh, fx, this.familiarPos.y, fz, t.x, t.y + t.baseY + 1, t.z);
+    this.laserT = 0.12;
+    this.procDamage(t, Math.max(1, Math.round(this.baseHit() * FAMILIAR_DMG * n)), 0.3, 1, t.x - fx, t.z - fz);
+    soundManager.play('shield_up', 0.35, 900);
+    return true;
+  }
+
+  /** STORMSTROKE chain lightning from (x, z): nearest foe within STORM_RANGE, then hops of STORM_JUMP. */
+  private castChainLightning(x: number, y: number, z: number, n: number): number {
+    const hit = new Set<number>();
+    let cx = x;
+    let cz = z;
+    let cy = y;
+    let range = STORM_RANGE;
+    const dmg = Math.max(1, Math.round(this.baseHit() * STORM_DMG));
+    for (let k = 0; k < stormJumps(n); k++) {
+      let best: Enemy3D | null = null;
+      let bd = range;
+      for (const e of this.enemies) {
+        if (!e.alive || hit.has(e.id)) continue;
+        const d = Math.hypot(e.x - cx, e.z - cz);
+        if (d <= bd) {
+          bd = d;
+          best = e;
+        }
+      }
+      if (!best) break;
+      hit.add(best.id);
+      if (k === 0) this.showBeam(this.boltMesh, cx, cy + 1, cz, best.x, best.y + best.baseY + 1, best.z);
+      this.boltT = 0.14;
+      this.procDamage(best, dmg, 0.3, 1, best.x - cx, best.z - cz);
+      cx = best.x;
+      cz = best.z;
+      cy = best.y + best.baseY;
+      range = STORM_JUMP;
+    }
+    if (hit.size) {
+      this.v036Log.lightning++;
+      this.v036Log.lightningHits += hit.size;
+      soundManager.play('shield_break', 0.45, 700);
+    }
+    return hit.size;
+  }
+
+  private onDashStartV036(): void {
+    if (!this.lootActive()) return;
+    const st = this.stack('stormstroke');
+    if (st > 0) {
+      this.v036Log.dashes++;
+      const forced = this.stormForce;
+      if (forced === true || (forced === null && this.stormRnd() < STORM_CHANCE)) {
+        this.v036Log.stormProcs++;
+        this.castChainLightning(this.player.x, this.player.y, this.player.z, st);
+      }
+    }
+  }
+
+  private onDashEndV036(frac: number, alt: boolean): void {
+    if (!this.lootActive()) return;
+    const im = this.stack('impasto_slam');
+    if (im > 0 && !alt && frac >= DASH_CONFIG.chargedHitThreshold) {
+      this.v036Log.impasto++;
+      const p = this.player;
+      const dmg = Math.max(1, Math.round(this.baseHit() * (IMPASTO_DMG + 0.6 * (im - 1))));
+      this.spawnBloom(p.x, p.z, p.y, IMPASTO_R);
+      this.arena.splashPaint(p.x, p.z, 1.8, PALETTE.GOLD);
+      for (const e of this.enemies) if (e.alive && Math.hypot(e.x - p.x, e.z - p.z) < IMPASTO_R + e.radius * 0.5) this.procDamage(e, dmg, 0.5, 1, e.x - p.x, e.z - p.z);
+    }
+  }
+
+  /** Called when a strike starts (PAINT VORTEX counts strikes). */
+  private onStrikeV036(): void {
+    if (!this.lootActive()) return;
+    const pv = this.stack('paint_vortex');
+    if (pv <= 0) return;
+    this.strikeCount++;
+    if (this.strikeCount % VORTEX_EVERY === 0) {
+      const p = this.player;
+      const fx = Math.sin(p.facingAngle);
+      const fz = Math.cos(p.facingAngle);
+      this.vortex = { x: p.x + fx * 1.6, y: p.y, z: p.z + fz * 1.6, t: VORTEX_SECS, tick: 0.5 };
+      this.v036Log.vortexes++;
+    }
+  }
+
+  /** Extra damage multiplier on a player strike / dash hit (CROSSHATCH mark, SWEEPING STROKE). */
+  private strikeMultV036(e: Enemy3D, slash: boolean): number {
+    let m = 1;
+    if (!slash || !this.lootActive()) return m;
+    const ch = this.stack('crosshatch');
+    if (ch > 0 && (this.crossMarks.get(e.id) ?? 0) > this.simTime) {
+      this.crossMarks.delete(e.id);
+      this.v036Log.crossHits++;
+      m *= CROSS_MULT + 0.5 * (ch - 1);
+    }
+    const sw = this.stack('sweeping_stroke');
+    if (sw > 0 && this.player.sweepActive) {
+      this.v036Log.sweepHits++;
+      m *= SWEEP_MULT + 0.25 * (sw - 1);
+    }
+    return m;
+  }
+
+  /** TURNCOAT PIGMENT: maybe keep a dying foe as a 10 s ally. Returns true when it turned. */
+  private tryTurncoat(e: Enemy3D): boolean {
+    const n = this.stack('turncoat_pigment');
+    if (n <= 0 || e.isBoss || !this.lootActive()) return false;
+    const coef = (this.lastHitInfo.get(e.id) ?? { coef: 1 }).coef;
+    const forced = this.turncoatForce;
+    if (!(forced === true || (forced === null && Math.random() < turncoatChance(n) * coef))) return false;
+    e.alive = true;
+    e.hp = Math.max(1, Math.round(e.maxHp * 0.6));
+    e.allyTint = true;
+    e.xpValue = 0;
+    e.onCheckPlayerHit = (ax, _ay, az, hitRadius, _k, dx, dz) => {
+      let any = false;
+      for (const o of this.enemies) {
+        if (!o.alive || Math.hypot(o.x - ax, o.z - az) > hitRadius + o.radius + 0.6) continue;
+        this.v036Log.allyHits++;
+        this.procDamage(o, Math.max(1, Math.round(this.baseHit() * 0.6)), 0.3, 1, dx, dz);
+        any = true;
+      }
+      return any;
+    };
+    e.onRingCheck = () => 'none';
+    e.onRingDodged = undefined;
+    e.onSpawnRope = () => {
+      const t = this.nearestEnemy(e.x, e.z, null);
+      if (t) {
+        this.v036Log.allyHits++;
+        this.procDamage(t, Math.max(1, Math.round(this.baseHit() * 0.5)), 0.3, 1, t.x - e.x, t.z - e.z);
+      }
+    };
+    this.allies.push({ e, t: TURNCOAT_SECS });
+    this.v036Log.turned++;
+    this.hud.spawnFloatingText(e.x, e.y + e.baseY + e.getHpBarHeight() + 0.4, e.z, 'TURNCOAT!', '#2EE6C8');
+    return true;
+  }
+
+  private updateAllies(dt: number): void {
+    for (let i = this.allies.length - 1; i >= 0; i--) {
+      const a = this.allies[i];
+      a.t -= dt;
+      const e = a.e;
+      if (a.t <= 0 || !this.lootActive()) {
+        this.spawnBloom(e.x, e.z, e.baseY, 1.0);
+        e.destroy();
+        this.allies.splice(i, 1);
+        continue;
+      }
+      e.hp = Math.max(1, e.hp); // allies are not targeted and never die early
+      const t = this.nearestEnemy(e.x, e.z, null);
+      const p = this.player;
+      if (t) e.update(dt, this.simTime, t.x, t.y + t.baseY, t.z, 1);
+      else e.update(dt, this.simTime, p.x + 1.5, p.y, p.z + 1.5, 1);
+    }
+  }
+
+  private clearAllies(): void {
+    for (const a of this.allies) a.e.destroy();
+    this.allies = [];
+  }
+
+  /** Per-frame upkeep for the v0.3.6 items (called from updateItemRuntime). */
+  private updateV036(dt: number): void {
+    const p = this.player;
+    // UNDERPAINTING: item max HP on top of base + shrine levels.
+    const want = UNDERPAINT_HP * this.stack('underpainting');
+    if (p.bonusMaxHp !== want) {
+      const d = want - p.bonusMaxHp;
+      p.bonusMaxHp = want;
+      p.maxHp = Math.max(1, p.maxHp + d);
+      p.hp = Math.max(1, Math.min(p.maxHp, p.hp + Math.max(0, d)));
+    }
+    // UPDRAFT QUILL
+    p.extraJumps = this.stack('updraft_quill');
+    if (p.airJumps !== this.jumpsSeen) {
+      this.v036Log.doubleJumps += p.airJumps - this.jumpsSeen;
+      if (this.mode === 'islands') this.islandSave.doubleJumps += p.airJumps - this.jumpsSeen;
+      this.jumpsSeen = p.airJumps;
+    }
+    // TOPCOAT GLAZE
+    const gl = this.stack('topcoat_glaze');
+    const cap = gl > 0 ? Math.round(GLAZE_FRAC * gl * p.maxHp) : 0;
+    if (cap !== p.overshieldMax) {
+      if (cap > p.overshieldMax) p.overshield += cap - p.overshieldMax; // a new stack arrives charged
+      p.overshieldMax = cap;
+    }
+    p.overshield = Math.min(p.overshield, cap);
+    if (cap > 0 && p.lastHurtAt >= GLAZE_DELAY && p.overshield < cap) p.overshield = Math.min(cap, p.overshield + cap * GLAZE_REGEN * dt);
+    // STILL LIFE
+    const sl = this.stack('still_life');
+    const moving = Math.hypot(p.vx, p.vz) > 0.6 || p.isDashing || !p.grounded;
+    if (moving) {
+      this.stillT = 0;
+      this.stillTick = 0;
+    } else this.stillT += dt;
+    if (sl > 0 && this.stillT >= STILL_DELAY) {
+      this.stillTick += dt;
+      while (this.stillTick >= STILL_TICK) {
+        this.stillTick -= STILL_TICK;
+        this.v036Log.stillTicks++;
+        this.healPlayer(STILL_HPS * sl * STILL_TICK, 'still');
+      }
+    }
+    // MUSE FAMILIAR: bobs over the left shoulder (1 draw call; hidden without the item).
+    this.familiarCd = Math.max(0, this.familiarCd - dt);
+    const fam = this.stack('muse_familiar') > 0;
+    if (fam) this.ensureV036Meshes();
+    const fa = p.facingAngle + 2.2;
+    this.familiarPos.set(p.x + Math.sin(fa) * 0.9, p.y + 2.1 + Math.sin(this.simTime * 3) * 0.12, p.z + Math.cos(fa) * 0.9);
+    if (this.familiarMesh) {
+      this.familiarMesh.visible = fam;
+      if (fam) {
+        this.familiarMesh.position.copy(this.familiarPos);
+        this.familiarMesh.rotation.y += dt * 2;
+      }
+    }
+    if (this.laserMesh && this.laserT > 0) {
+      this.laserT -= dt;
+      if (this.laserT <= 0) this.laserMesh.visible = false;
+    }
+    if (this.boltMesh && this.boltT > 0) {
+      this.boltT -= dt;
+      if (this.boltT <= 0) this.boltMesh.visible = false;
+    }
+    // CROSSHATCH: dashing past foes marks them.
+    if (p.isDashing && this.stack('crosshatch') > 0) {
+      for (const e of this.enemies) if (e.alive && Math.hypot(e.x - p.x, e.z - p.z) < 1.8 + e.radius * 0.5) {
+        if (!((this.crossMarks.get(e.id) ?? 0) > this.simTime)) this.v036Log.marks++;
+        this.crossMarks.set(e.id, this.simTime + CROSS_SECS);
+      }
+    }
+    p.sweepWindow = this.stack('sweeping_stroke') > 0 ? SWEEP_WINDOW : 0;
+    // PAINT VORTEX
+    const v = this.vortex;
+    if (v) {
+      if (this.stack('paint_vortex') > 0) this.ensureV036Meshes();
+      v.t -= dt;
+      v.tick -= dt;
+      const pv = Math.max(1, this.stack('paint_vortex'));
+      for (const e of this.enemies) {
+        if (!e.alive || e.isBoss) continue;
+        const dx = v.x - e.x;
+        const dz = v.z - e.z;
+        const d = Math.hypot(dx, dz);
+        if (d < VORTEX_R + e.radius && d > 0.3) {
+          e.x += (dx / d) * VORTEX_PULL * dt;
+          e.z += (dz / d) * VORTEX_PULL * dt;
+        }
+      }
+      if (v.tick <= 0) {
+        v.tick += 0.5;
+        const dmg = Math.max(1, Math.round(this.baseHit() * VORTEX_TICK * pv));
+        for (const e of this.enemies) if (e.alive && Math.hypot(e.x - v.x, e.z - v.z) < VORTEX_R + e.radius * 0.5) {
+          this.v036Log.vortexHits++;
+          this.procDamage(e, dmg, 0.2, 1, 0.01, 0);
+        }
+      }
+      if (this.vortexMesh) {
+        this.vortexMesh.visible = true;
+        this.vortexMesh.position.set(v.x, v.y + 0.06, v.z);
+        this.vortexMesh.rotation.z += dt * 6;
+      }
+      if (v.t <= 0) {
+        this.vortex = null;
+        if (this.vortexMesh) this.vortexMesh.visible = false;
+      }
+    }
+    this.updateAllies(dt);
+    this.updateHoming(dt);
+  }
+
+  // ---- Alt ability: HUNTING STROKE (swordsman homing dash) ----
+  private altInfo() {
+    return ALT_ABILITIES[CURRENT_HERO];
+  }
+
+  /** Activate the alt ability. Returns the number of targets queued (0 = nothing in range: no cooldown spent). */
+  private useAltAbility(): number {
+    if (!ALT_ABILITY_EQUIPPED || !this.altInfo().built || this.altCd > 0 || this.homing) return 0;
+    if (this.mode === 'islands' && this.islandsHud.menuOpen) return 0;
+    const p = this.player;
+    const chain: Enemy3D[] = [];
+    let cx = p.x;
+    let cz = p.z;
+    let range = HOMING_RANGE;
+    for (let k = 0; k < HOMING_TARGETS; k++) {
+      let best: Enemy3D | null = null;
+      let bd = range;
+      for (const e of this.enemies) {
+        if (!e.alive || chain.includes(e) || Math.abs(e.y + e.baseY - p.y) > 2.5) continue;
+        const d = Math.hypot(e.x - cx, e.z - cz);
+        if (d <= bd) {
+          bd = d;
+          best = e;
+        }
+      }
+      if (!best) break;
+      chain.push(best);
+      cx = best.x;
+      cz = best.z;
+      range = HOMING_CHAIN;
+    }
+    if (!chain.length) {
+      this.hud.spawnFloatingText(p.x, p.y + 2.4, p.z, 'NO TARGET', '#E9E4DA');
+      return 0;
+    }
+    this.altCd = this.altInfo().cooldown;
+    this.v036Log.altUses++;
+    this.homing = { ids: chain.map((e) => e.id), idx: 0, leg: false, hits: 0 };
+    this.hud.spawnFloatingText(p.x, p.y + 2.6, p.z, this.altInfo().name, '#FF5ADC');
+    return chain.length;
+  }
+
+  private updateHoming(_dt: number): void {
+    const h = this.homing;
+    if (!h) return;
+    const p = this.player;
+    if (h.leg) {
+      if (p.isDashing) return;
+      // Leg finished: strike the target if we reached it.
+      const e = this.enemies.find((q) => q.id === h.ids[h.idx] && q.alive);
+      if (e && Math.hypot(e.x - p.x, e.z - p.z) < 2.4 + e.radius) {
+        h.hits++;
+        this.v036Log.homingHits++;
+        const dmg = Math.round(PLAYER_CONFIG.baseDamage * HOMING_DMG * p.boons.damageMult);
+        this.onHitEnemy(e, dmg, e.x - p.x, e.z - p.z);
+        this.arena.splashPaint(e.x, e.z, 1.2, PALETTE.CYAN);
+      }
+      h.leg = false;
+      h.idx++;
+    }
+    while (h.idx < h.ids.length) {
+      const e = this.enemies.find((q) => q.id === h.ids[h.idx] && q.alive);
+      if (!e) {
+        h.idx++;
+        continue;
+      }
+      const dx = e.x - p.x;
+      const dz = e.z - p.z;
+      const d = Math.hypot(dx, dz);
+      p.forceDash(dx, dz, Math.max(0.05, d - 0.9), 30);
+      h.leg = true;
+      return;
+    }
+    this.v036Log.lastChain = h.hits;
+    this.homing = null;
+  }
+
   private resetItemRuntime(): void {
     this.stains.clear();
+    this.clearAllies();
+    this.vortex = null;
+    if (this.vortexMesh) this.vortexMesh.visible = false;
+    this.crossMarks.clear();
+    this.homing = null;
+    this.altCd = 0;
+    this.strikeCount = 0;
+    this.stillT = 0;
+    this.player.overshield = 0;
     this.flurryT = 0;
     this.flurryStacks = 0;
     this.gessoT = 0;
@@ -2244,6 +2701,7 @@ export class Game3D {
 
   /** v0.3.4 per-frame item timers: DRYBRUSH FLURRY countdown, GESSO COAT shield priming, MADDER STAIN bleed ticks. */
   private updateItemRuntime(dt: number): void {
+    this.updateV036(dt);
     if (this.flurryT > 0) {
       this.flurryT -= dt;
       if (this.flurryT <= 0) this.flurryStacks = 0;
@@ -2304,6 +2762,7 @@ export class Game3D {
       if (this.mode !== 'arena') saveIslandSave(this.islandSave);
     };
     const it = itemDef(id);
+    this.glazeRefill();
     if (it) {
       sv.items[id] = (sv.items[id] ?? 0) + n;
       this.procLog.items += n;
@@ -2356,7 +2815,12 @@ export class Game3D {
     if (kind === 'free') {
       if (!this.islandSave.chests.includes(pk.def.id)) this.islandSave.chests.push(pk.def.id);
     } else this.runPickups.add(pk.def.id);
-    const it = pk.def.rarity ? itemFromRarity(pk.def.rarity, Math.random) : rollItem(kind, this.stats.luck, Math.random);
+    let it = pk.def.rarity ? itemFromRarity(pk.def.rarity, Math.random) : rollItem(kind, this.stats.luck, Math.random);
+    // v0.3.6: a large chest may hold a hero ATTACK UPGRADE of its rarity instead.
+    if (kind === 'large' && (this.forceAttackDrop || Math.random() < ATTACK_DROP_LARGE)) {
+      const pool = attackItems(CURRENT_HERO, it.rarity === 'legendary' ? 'legendary' : 'uncommon');
+      it = pool[Math.floor(Math.random() * pool.length) % pool.length];
+    }
     this.procLog.chests++;
     this.lastLoot = { id: it.id, name: it.name, rarity: it.rarity, chest: kind, cost };
     this.chestSting(kind, it.rarity);
@@ -2477,7 +2941,8 @@ export class Game3D {
       this.pad.consume('b');
       this.pad.consume('rb');
       this.pad.consume('lt');
-      if (this.pad.isDown('x') || this.pad.isDown('y') || this.pad.isDown('rt')) {
+      // v0.3.6: Y is now the alt ability (it used to duplicate strike); strike = X / RT.
+      if (this.pad.isDown('x') || this.pad.isDown('rt')) {
         strikePressed = true;
         strikeFromPad = true;
       }
@@ -2777,6 +3242,7 @@ export class Game3D {
         vz: Number(this.player.vz.toFixed(2)),
         hp: this.player.hp,
         maxHp: this.player.maxHp,
+        overshield: Math.round(this.player.overshield),
         facingAngle: Number(this.player.facingAngle.toFixed(3)),
         isDashing: this.player.isDashing,
         isAttacking: this.player.isAttacking,
@@ -2857,6 +3323,27 @@ export class Game3D {
           self.openBoonChoice();
           return [...document.querySelectorAll<HTMLElement>('#boon-grid .boon-card')].map((c) => ({ title: c.querySelector('.boon-title')?.textContent ?? '', desc: c.querySelector('.boon-desc')?.textContent ?? '' }));
         },
+        // ---- v0.3.6 hooks ----
+        simTime: () => self.simTime,
+        v036: () => ({ ...self.v036Log, heals: { ...self.v036Log.heals }, hp: self.player.hp, maxHp: self.player.maxHp, overshield: self.player.overshield, overshieldMax: self.player.overshieldMax,
+          extraJumps: self.player.extraJumps, airJumpsLeft: self.player.airJumpsLeft, airJumps: self.player.airJumps, saveJumps: self.islandSave.doubleJumps, allies: self.allies.map((a) => ({ id: a.e.id, t: a.t, x: a.e.x, z: a.e.z, kind: a.e.kind, tint: a.e.allyTint })),
+          enemies: self.enemies.length, altCd: self.altCd, homing: self.homing ? { ...self.homing } : null, vortex: self.vortex ? { ...self.vortex } : null, marks: [...self.crossMarks.entries()].filter(([, t]) => t > self.simTime).map(([id]) => id),
+          familiar: !!self.familiarMesh?.visible, stillT: self.stillT, sweep: self.player.sweepActive, grounded: self.player.grounded, y: self.player.y, vy: self.player.vy, dashCd: self.player.dashCooldownLeft, dashing: self.player.isDashing }),
+        resetV036Log: () => { for (const k of Object.keys(self.v036Log) as (keyof typeof self.v036Log)[]) (self.v036Log as Record<string, unknown>)[k] = k === 'heals' ? {} : 0; },
+        setStormForce: (v: boolean | null) => { self.stormForce = v; },
+        setStormRnd: (seed: number | null) => { let s = (seed ?? 0) >>> 0 || 1; self.stormRnd = seed === null ? Math.random : () => ((s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 >>> 0), (s >>> 8) / 16777216); },
+        setTurncoatForce: (v: boolean | null) => { self.turncoatForce = v; },
+        setForceAttackDrop: (v: boolean) => { self.forceAttackDrop = v; },
+        setForceArenaAttack: (v: boolean | null) => { self.forceArenaAttack = v; },
+        useAlt: () => self.useAltAbility(),
+        heal: (n: number, src = 'debug') => self.healPlayer(n, src),
+        hitPlayer: (amount: number) => { self.player.invulnTimer = 0; return self.player.takeHit(1, 0, amount); },
+        playerDash: (dx: number, dz: number, frac = 0) => { self.player.resetDashCooldown(); return self.player.tryDash(dx, dz, frac); },
+        strike: (ax?: number, az?: number) => { const was = self.player.isAttacking; const ok = self.player.tryStrike(ax, az); if (ok && !was) self.onStrikeV036(); return ok; },
+        jumpNow: () => self.player.queueJump(),
+        loadSaveRaw: (raw: string) => { window.localStorage.setItem('chromawake_islands_v1', raw); const s = loadIslandSave(); return { v: s.v, hp: s.hp, upgrades: s.upgrades, banked: s.banked, doubleJumps: s.doubleJumps }; },
+        boonCards: () => [0, 1, 2].map((i) => self.hud.getCurrentBoonIdByIndex(i)),
+        attackPool: (hero = 'swordsman') => attackItems(hero as 'swordsman').map((d) => d.id),
         itemRuntime: () => ({ stains: self.stains.size, flurryT: self.flurryT, flurryStacks: self.flurryStacks, gessoT: self.gessoT, hitCounter: self.hitCounter, shield: self.player.shieldActive }),
         pauseInventory: () => self.pauseInfo().relics.map((r) => ({ id: r.id, name: r.name, count: r.count, desc: r.desc, icon: r.icon ?? null })),
         /** v0.3.4: set the current mode's item stack directly (tests). */

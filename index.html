@@ -315,6 +315,15 @@
     .ink-panel { background: rgba(24, 22, 19, 0.66); border: calc(1.5 * var(--u)) solid rgba(229, 225, 216, 0.5); border-radius: calc(8 * var(--u)); padding: calc(5 * var(--u)) calc(8 * var(--u)); }
     .hud-vitals { display: flex; flex-direction: column; gap: calc(6 * var(--u)); }
     .hp-row { display: flex; align-items: center; gap: calc(8 * var(--u)); margin: calc(3 * var(--u)) calc(3 * var(--u)) 0; }
+    /* v0.3.6 numeric HP bar (same footprint as the old 5 diamonds): red HP, pale-cyan glaze overshield after it */
+    .hp-bar { position: relative; width: calc(104 * var(--u)); height: calc(12 * var(--u)); background: #4A463F; border: calc(1.5 * var(--u)) solid #E5E1D8; border-radius: calc(3 * var(--u)); overflow: hidden; }
+    .hp-bar .hp-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: #FF2A3A; box-shadow: 0 0 calc(6 * var(--u)) rgba(255, 42, 58, 0.55); }
+    .hp-bar .os-fill { position: absolute; top: 0; bottom: 0; width: 0; background: #A8ECFF; }
+    .hp-bar .hp-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: calc(9 * var(--u)); font-weight: 700; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; letter-spacing: 0.04em; line-height: 1; }
+    .pip.alt .pip-fill { background: #FF5ADC; }
+    .pip.alt.ready { color: #FF5ADC; box-shadow: 0 0 calc(5 * var(--u)) currentColor; }
+    .pip.alt.off { display: none; }
+    .ready-row .pip { min-width: calc(30 * var(--u)); }
     .hp-diamond { width: calc(12 * var(--u)); height: calc(11 * var(--u)); transform: rotate(45deg); border: calc(1.5 * var(--u)) solid #E5E1D8; background: #4A463F; transition: background-color 0.15s ease; }
     .hp-diamond.active { background: #FF2A3A; box-shadow: 0 0 calc(6 * var(--u)) rgba(255, 42, 58, 0.55); }
     /* one slim readiness strip: a dash pip (cyan) and a colour-shield pip (amber, red + glow when ready) */
@@ -455,10 +464,11 @@
       <div id="hud-top" class="hud-top" style="display:none;">
         <div class="hud-left">
           <div class="ink-panel hud-vitals" id="hud-vitals">
-            <div id="hp-row" class="hp-row"></div>
+            <div id="hp-row" class="hp-row"><div class="hp-bar" id="hp-bar"><div class="hp-fill" id="hp-fill"></div><div class="os-fill" id="os-fill"></div><div class="hp-text" id="hp-text">HP 50/50</div></div></div>
             <div class="ready-row" id="ready-row">
               <div class="pip dash ready" id="dash-pip" title="Dash"><div id="dash-fill" class="pip-fill"></div></div>
               <div class="pip shield" id="shield-pip" title="Color shield"><div id="shield-fill" class="pip-fill"></div></div>
+              <div class="pip alt ready" id="alt-pip" title="Alt ability (Y / Q)"><div id="alt-fill" class="pip-fill" style="width:100%"></div></div>
             </div>
           </div>
           <div id="hud-items" class="hud-items"></div>

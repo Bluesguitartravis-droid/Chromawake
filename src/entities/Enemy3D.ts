@@ -89,6 +89,8 @@ export class Enemy3D {
   public attackRate = 1;
   /** v0.3.0 GILDED elite (tougher, faster, +1 damage, gold ring) and random (non-milestone) bosses. */
   public isElite = false;
+  /** v0.3.6 TURNCOAT PIGMENT: this foe fights for the player (teal tint). */
+  public allyTint = false;
   public randomBoss = false;
 
   private phaseTimer = 0;
@@ -741,6 +743,9 @@ export class Enemy3D {
       if (this.hitFlashTimer > 0) {
         mat.emissive.setHex(0xffffff);
         mat.emissiveIntensity = 0.95;
+      } else if (this.allyTint) {
+        mat.emissive.setHex(0x2ee6c8);
+        mat.emissiveIntensity = 0.6;
       } else if (windupPulse) {
         mat.emissive.setHex(PALETTE.VERMILION);
         mat.emissiveIntensity = 0.68;
@@ -750,7 +755,9 @@ export class Enemy3D {
       }
 
       if (base) {
-        if (vivid) {
+        if (this.allyTint) {
+          mat.color.copy(base).lerp(new THREE.Color(0x2ee6c8), 0.55);
+        } else if (vivid) {
           mat.color.copy(base).lerp(new THREE.Color(vividTint), 0.48);
         } else {
           mat.color.copy(base);

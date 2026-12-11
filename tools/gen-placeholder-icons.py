@@ -147,6 +147,57 @@ def glyph_master(d):
         stroke(d, [(pts[i][0] - 1, pts[i][1] - 1), (pts[i + 1][0] - 1, pts[i + 1][1] - 1)], (255, 236, 150, 255), w * 0.35)
     d.polygon(P(100, 14, 104, 24, 114, 28, 104, 32, 100, 42, 96, 32, 86, 28, 96, 24), fill=(255, 245, 190, 255))
 
+# ---- v0.3.6 placeholders ----
+def glyph_glaze(d):
+    d.ellipse(P(30, 26, 98, 94), outline=(150, 220, 255, 255), width=6 * S)
+    d.arc(P(40, 36, 88, 84), 200, 300, fill=(255, 255, 255, 230), width=4 * S)
+def glyph_underpaint(d):
+    d.rectangle(P(30, 30, 98, 92), fill=(176, 120, 70, 255))
+    stroke(d, [(64, 40), (64, 82)], (255, 80, 90, 255), 8)
+    stroke(d, [(43, 61), (85, 61)], (255, 80, 90, 255), 8)
+def glyph_turncoat(d):
+    d.ellipse(P(30, 30, 64, 64), fill=(255, 70, 80, 255))
+    d.ellipse(P(64, 54, 98, 88), fill=(60, 220, 200, 255))
+    stroke(d, [(50, 72), (66, 90)], (255, 255, 255, 255), 3)
+    stroke(d, [(78, 42), (62, 26)], (255, 255, 255, 255), 3)
+def glyph_quill(d):
+    stroke(d, [(34, 96), (92, 26)], (235, 235, 245, 255), 6)
+    for k in range(5):
+        stroke(d, [(48 + k * 9, 80 - k * 11), (40 + k * 9, 66 - k * 11)], (200, 220, 255, 255), 3)
+    for y in (100, 90):
+        stroke(d, [(60, y), (70, y - 8), (80, y)], (159, 232, 255, 255), 3)
+def glyph_still(d):
+    d.ellipse(P(38, 50, 90, 96), fill=(240, 150, 60, 255))
+    stroke(d, [(64, 50), (64, 34)], (90, 160, 70, 255), 4)
+    stroke(d, [(28, 30), (40, 30)], (255, 157, 184, 255), 4)
+    stroke(d, [(34, 24), (34, 36)], (255, 157, 184, 255), 4)
+def glyph_familiar(d):
+    d.ellipse(P(36, 30, 80, 74), fill=(255, 210, 90, 255))
+    d.ellipse(P(48, 44, 56, 52), fill=(30, 26, 32, 255))
+    d.ellipse(P(62, 44, 70, 52), fill=(30, 26, 32, 255))
+    stroke(d, [(78, 60), (110, 90)], (255, 90, 220, 255), 4)
+def glyph_storm(d):
+    d.polygon(P(70, 14, 40, 64, 62, 64, 48, 112, 92, 52, 68, 52, 84, 14), fill=(159, 232, 255, 255))
+def glyph_impasto(d):
+    d.ellipse(P(26, 50, 102, 96), fill=(255, 120, 40, 255))
+    for x, y in ((30, 34), (60, 22), (94, 34), (20, 60)):
+        d.ellipse(P(x - 6, y - 6, x + 6, y + 6), fill=(255, 160, 80, 255))
+def glyph_cross(d):
+    for k in range(4):
+        stroke(d, [(28 + k * 14, 30), (60 + k * 14, 96)], (240, 236, 226, 255), 3)
+        stroke(d, [(100 - k * 14, 30), (68 - k * 14, 96)], (255, 60, 70, 255), 3)
+def glyph_sweep(d):
+    d.arc(P(22, 22, 106, 106), 20, 340, fill=(255, 220, 120, 255), width=8 * S)
+    stroke(d, [(64, 30), (64, 98)], (196, 196, 204, 255), 5)
+def glyph_vortex(d):
+    pts = []
+    for i in range(80):
+        t = i / 79 * 4 * math.pi
+        r = 4 + t * 3.0
+        pts.append((64 + r * math.cos(t), 62 + r * math.sin(t)))
+    for i in range(len(pts) - 1):
+        stroke(d, [pts[i], pts[i + 1]], (190, 110, 255, 255), 3 + i * 0.06)
+
 ICONS = [
     ('rigger_bristle_common', 'common', glyph_rigger),
     ('turpentine_flask_common', 'common', glyph_turps),
@@ -154,10 +205,24 @@ ICONS = [
     ('madder_stain_uncommon', 'uncommon', glyph_madder),
     ('drybrush_flurry_uncommon', 'uncommon', glyph_flurry),
     ('masterstroke_legendary', 'legendary', glyph_master),
+    ('topcoat_glaze_uncommon', 'uncommon', glyph_glaze),
+    ('underpainting_common', 'common', glyph_underpaint),
+    ('turncoat_pigment_uncommon', 'uncommon', glyph_turncoat),
+    ('updraft_quill_uncommon', 'uncommon', glyph_quill),
+    ('still_life_common', 'common', glyph_still),
+    ('muse_familiar_legendary', 'legendary', glyph_familiar),
+    ('stormstroke_uncommon', 'uncommon', glyph_storm),
+    ('impasto_slam_uncommon', 'uncommon', glyph_impasto),
+    ('crosshatch_uncommon', 'uncommon', glyph_cross),
+    ('sweeping_stroke_uncommon', 'uncommon', glyph_sweep),
+    ('paint_vortex_legendary', 'legendary', glyph_vortex),
 ]
 
 if __name__ == '__main__':
+    import sys
+    only = sys.argv[1:]
     for name, kind, fn in ICONS:
+        if only and not any(name.startswith(o) for o in only): continue
         rnd.seed(sum(ord(c) * (i + 1) for i, c in enumerate(name)))
         img, inner = base(kind)
         layer = Image.new('RGBA', (N, N), (0, 0, 0, 0))

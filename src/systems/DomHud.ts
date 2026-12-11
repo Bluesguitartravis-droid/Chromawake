@@ -34,6 +34,8 @@ export interface HudExtra {
   comboFrac: number;
   comboDrain: boolean;
   bonus: number;
+  /** v0.3.6 alt ability readout (null = not equipped). */
+  alt?: { frac: number; ready: boolean; secs: number } | null;
   xp: { carried: number; thresholds: number[]; xpTier: number } | null;
   /** Active timed buffs only (relics live in the pause inventory). */
   items: { key: string; glyph: string; name: string; count: number; color: string; buff: boolean; frac: number; rarity?: 'common' | 'uncommon' | 'legendary'; icon?: string; secs?: number }[];
@@ -43,7 +45,9 @@ export class DomHud {
   private cb: HudCallbacks;
 
   private hudTop: HTMLElement;
-  private hpDiamonds: HTMLDivElement[] = [];
+  private hpFill!: HTMLElement;
+  private osFill!: HTMLElement;
+  private hpText!: HTMLElement;
   private shieldPip: HTMLElement;
   private shieldFill: HTMLElement;
   private waveText: HTMLElement;
@@ -77,14 +81,9 @@ export class DomHud {
     this.cb = callbacks;
 
     this.hudTop = document.getElementById('hud-top')!;
-    const hpRow = document.getElementById('hp-row')!;
-    hpRow.innerHTML = '';
-    for (let i = 0; i < 5; i++) {
-      const d = document.createElement('div');
-      d.className = 'hp-diamond active';
-      hpRow.appendChild(d);
-      this.hpDiamonds.push(d);
-    }
+    this.hpFill = document.getElementById('hp-fill')!;
+    this.osFill = document.getElementById('os-fill')!;
+    this.hpText = document.getElementById('hp-text')!;
 
     this.shieldPip = document.getElementById('shield-pip')!;
     this.shieldFill = document.getElementById('shield-fill')!;
@@ -132,7 +131,15 @@ export class DomHud {
       timer: document.getElementById('combo-timer-fill')!,
       xpFill: document.getElementById('xp-fill')!,
       items: document.getElementById('hud-items')!,
+      altPip: document.getElementById('alt-pip')!,
+      altFill: document.getElementById('alt-fill')!,
     });
+    el.altPip.classList.toggle('off', !x.alt);
+    if (x.alt) {
+      el.altPip.classList.toggle('ready', x.alt.ready);
+      el.altFill.style.width = `${Math.round(Math.max(0, Math.min(1, x.alt.frac)) * 100)}%`;
+      el.altPip.title = x.alt.ready ? 'Alt ability ready (Y / Q)' : `Alt ability ${x.alt.secs.toFixed(1)} s`;
+    }
     const d = x.dash;
     el.dashPip.classList.toggle('ready', d.state === 'ready');
     el.dashPip.classList.toggle('cool', d.state === 'cool');
@@ -433,19 +440,18 @@ export class DomHud {
         `Score: <b>${snap.score}</b> &nbsp;•&nbsp; Best: <b>${snap.bestScore}</b>`;
     }
 
-    if (snap.player.maxHp !== this.hpDiamonds.length) {
-      // Max HP can change (Islands upgrades): rebuild the diamond row.
-      const hpRow = document.getElementById('hp-row')!;
-      while (this.hpDiamonds.length < snap.player.maxHp) {
-        const d = document.createElement('div');
-        d.className = 'hp-diamond active';
-        hpRow.appendChild(d);
-        this.hpDiamonds.push(d);
-      }
-      while (this.hpDiamonds.length > snap.player.maxHp) this.hpDiamonds.pop()!.remove();
-    }
-    for (let i = 0; i < this.hpDiamonds.length; i++) {
-      this.hpDiamonds[i].classList.toggle('active', i < snap.player.hp);
+    {
+      // v0.3.6 numeric HP bar: HP fill + glaze overshield segment (the bar spans max HP + overshield).
+      const hp = Math.max(0, Math.ceil(snap.player.hp));
+      const mx = Math.max(1, snap.player.maxHp);
+      const os = Math.max(0, snap.player.overshield ?? 0);
+      const span = Math.max(mx, hp + os);
+      const hw = (hp / span) * 100;
+      this.hpFill.style.width = `${hw.toFixed(1)}%`;
+      this.osFill.style.left = `${hw.toFixed(1)}%`;
+      this.osFill.style.width = `${((os / span) * 100).toFixed(1)}%`;
+      const t = `HP ${hp}/${mx}${os > 0 ? ` +${os}` : ''}`;
+      if (this.hpText.textContent !== t) this.hpText.textContent = t;
     }
 
     if (snap.shieldActive) {

@@ -49,7 +49,8 @@ export const PALETTE = {
 };
 
 export const PLAYER_CONFIG = {
-  maxHp: 5,
+  /** v0.3.6: numeric HP (1 old heart = 10 HP; was 5 hearts). */
+  maxHp: 50,
   radius: 0.56,
   moveSpeed: 8.6,
   jumpVelocity: 11.2,
