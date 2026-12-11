@@ -1293,9 +1293,15 @@ if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ON
     await sleep(400);
     await press(9); await sleep(450);
     const p0 = (await Q()).paused;
+    // v0.3.10: same hardening as press(): hold B until >= 2 game frames rendered (a 250 ms wall wait can be < 1 frame on a loaded box;
+    // both v0.3.10 full runs saw the first sample still paused, then resumed, with no dash).
+    const fb0 = await D(() => window.game.debug.frames());
     await D(() => window.__btn(1, true)); await sleep(250);
+    { const t0 = Date.now(); while (Date.now() - t0 < 10000 && (await D(() => window.game.debug.frames())) < fb0 + 2) await sleep(50); }
     const held = []; for (let i = 0; i < 5; i++) { held.push(await Q()); await sleep(80); }
+    const fb1 = await D(() => window.game.debug.frames());
     await D(() => window.__btn(1, false)); await sleep(250);
+    { const t0 = Date.now(); while (Date.now() - t0 < 10000 && (await D(() => window.game.debug.frames())) < fb1 + 2) await sleep(50); }
     const rel = []; for (let i = 0; i < 4; i++) { rel.push(await Q()); await sleep(80); }
     check('pause: B resumes and does not start or fire a dash (held through the resume, then released)', p0 && held.every((q) => !q.paused && !q.dashing && !q.charging) && rel.every((q) => !q.paused && !q.dashing && !q.charging), JSON.stringify({ p0, held: held.map((q) => [q.paused, q.charging, q.dashing]), rel: rel.map((q) => [q.paused, q.charging, q.dashing]) }));
     await press(9); await sleep(450); const p1 = (await Q()).paused; await press(9); await sleep(300); const p2 = (await Q()).paused;
