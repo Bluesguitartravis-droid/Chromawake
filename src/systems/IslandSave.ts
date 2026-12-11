@@ -150,7 +150,7 @@ export const ISLAND_SAVE_KEY = 'chromawake_islands_v1';
 export const DEFAULT_SEED = 1337;
 
 export function freshSave(seed = DEFAULT_SEED): IslandSaveData {
-  return { v: 2, seed, banked: 0, upgrades: zeroLevels(), homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [], items: {}, buffs: [], hp: null, doubleJumps: 0, routes: {}, tinted: 0, tintedBest: 0, litElevators: [], riddenElevators: [], hero: 'swordsman' };
+  return { v: 2, seed, banked: 0, upgrades: zeroLevels(), homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [], items: {}, buffs: [], hp: null, doubleJumps: 0, routes: {}, tinted: 0, tintedBest: 0, litElevators: [], riddenElevators: [], hero: 'swordsman', runCleared: 0, metaXp: 0, runs: 0, bestIsland: 0 };
 }
 
 /** Old heart-scale value -> numeric HP. */
@@ -187,6 +187,12 @@ export function loadIslandSave(): IslandSaveData {
       f.riddenElevators = ints(p.riddenElevators);
       // v0.3.9 migration: saves from before SPLATTER JACK have no hero -> the swordsman.
       f.hero = (p as { hero?: unknown }).hero === 'gunslinger' ? 'gunslinger' : 'swordsman';
+      // v0.3.11 run tempo + permanent meta (older saves start at 0).
+      const nn = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
+      f.runCleared = nn(p.runCleared);
+      f.metaXp = nn(p.metaXp);
+      f.runs = nn(p.runs);
+      f.bestIsland = nn(p.bestIsland);
       if (Array.isArray(p.buffs)) f.buffs = p.buffs.filter((b) => b && typeof b.id === 'string' && typeof b.t === 'number' && b.t > 0).map((b) => ({ id: b.id, t: b.t }));
       return f;
     }
