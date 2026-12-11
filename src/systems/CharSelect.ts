@@ -14,23 +14,23 @@ export const SKINS: Record<HeroId, SkinDef[]> = {
   swordsman: [
     { id: 'vermilion', name: 'VERMILION', locked: false, tint: 0xffffff, accent: 0xff2a3a, note: 'The Huekeeper as the first canvas knew him.' },
     { id: 'indigo_wash', name: 'INDIGO WASH', locked: false, tint: 0x9fb2ff, accent: 0x5b6ee1, note: 'Cooled in the night tide of the harbor.' },
-    { id: 'gilded_leaf', name: 'GILDED LEAF', locked: true, tint: 0xffd36b, accent: 0xf4c95d, note: 'Unlock in Meta / Index' },
+    { id: 'gilded_leaf', name: 'GILDED LEAF', locked: true, tint: 0xffd36b, accent: 0xf4c95d, note: 'Leaf-gold armour from the shrine\'s last commission.' },
   ],
   gunslinger: [
     { id: 'cobalt', name: 'COBALT', locked: false, tint: 0x2f4fb8, accent: 0x2ee6c8, scarf: 0xe8a23a, note: 'Jack\'s road coat, cobalt and turpentine.' },
     { id: 'sanguine', name: 'SANGUINE', locked: false, tint: 0xa8262f, accent: 0xffb347, scarf: 0xf4e3c1, note: 'Dyed red after the Palette Knife duel.' },
-    { id: 'oil_slick', name: 'OIL SLICK', locked: true, tint: 0x1e1b2e, accent: 0xd946ef, scarf: 0x2ee6c8, note: 'Unlock in Meta / Index' },
+    { id: 'oil_slick', name: 'OIL SLICK', locked: true, tint: 0x1e1b2e, accent: 0xd946ef, scarf: 0x2ee6c8, note: 'Rainbow-black, slick as spilled turpentine.' },
   ],
 };
 
 export const ALTS: Record<HeroId, AltDef[]> = {
   swordsman: [
     { id: 'homing_dash', name: 'HUNTING STROKE', desc: 'Homing dash through up to 3 foes. 5 s cooldown.', locked: false },
-    { id: 'prism_parry', name: 'PRISM PARRY', desc: 'Unlock in Meta / Index', locked: true },
+    { id: 'prism_parry', name: 'PRISM PARRY', desc: '0.45 s parry stance: blocks hits + bolts, then a prismatic counter-burst and 1 s invulnerability. 6 s cooldown.', locked: true },
   ],
   gunslinger: [
     { id: 'rapid_fire', name: 'RAPID FIRE', desc: 'x1.6 fire rate for 5 s. 7 s cooldown.', locked: false },
-    { id: 'pigment_grenade', name: 'PIGMENT GRENADE', desc: 'Unlock in Meta / Index', locked: true },
+    { id: 'pigment_grenade', name: 'PIGMENT GRENADE', desc: 'Lob a paint grenade along your aim: AoE burst + a slowing splash zone. 6 s cooldown.', locked: true },
   ],
 };
 

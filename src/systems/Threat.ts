@@ -113,5 +113,7 @@ export const heroPower = (level: number): number => islandThreat(level).hpScale 
 export const RUN_TEMPO_PER = 0.015;
 /** v0.3.11 colour shield: after a shield breaks (or forms) it cannot form again for this long (+0.4 s per TINTED level). */
 export const SHIELD_RECHARGE = 3.0;
+/** v0.4.1 balance: the melee Huekeeper recharges his colour shield faster (he has to stand in the fight). */
+export const SWORD_SHIELD_RECHARGE = 2.0;
 /** Bolt hits charge the colour shield at half rate (Jack lands ~2x the hits). */
 export const SHIELD_BOLT_CHARGE = 0.5;

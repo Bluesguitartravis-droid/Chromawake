@@ -53,6 +53,21 @@ export class PadMenu {
           moved = dir === 'up' || dir === 'left' ? -1 : 1;
         }
       }
+    } else if (overlay.hasAttribute('data-tabnav')) {
+      // v0.4.1 INDEX / WORKSHOP: left / right switch tabs (like LB / RB), up / down walk the list (scrolling it into view).
+      const l = pad.consume('left');
+      const r = pad.consume('right');
+      if (l || r) overlay.dispatchEvent(new CustomEvent('padtab', { detail: { dir: l ? -1 : 1 } }));
+      const prev = pad.consume('up');
+      const next = pad.consume('down');
+      if (prev) idx = idx <= 0 ? buttons.length - 1 : idx - 1;
+      else if (next) idx = idx + 1 >= buttons.length ? 0 : idx + 1;
+      if (prev || next) {
+        buttons[idx].focus();
+        buttons[idx].scrollIntoView({ block: 'nearest' });
+        moved = prev ? -1 : 1;
+      }
+      if (l || r) moved = l ? -1 : 1;
     } else {
       const prev = pad.consume('left') || pad.consume('up');
       const next = pad.consume('right') || pad.consume('down');

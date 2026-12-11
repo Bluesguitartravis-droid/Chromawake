@@ -55,7 +55,19 @@ export type ItemId =
   | 'shroud_roll'
   | 'carom_glaze'
   | 'pooling_rounds'
-  | 'saturation_point';
+  | 'saturation_point'
+  // v0.4.1 META pool items (bought with Meta XP) + ACHIEVEMENT reward items: locked out of every drop pool until unlocked
+  | 'crimson_chain'
+  | 'vampiric_pigment'
+  | 'tremor_sole'
+  | 'golden_easel'
+  | 'quickdry_varnish'
+  | 'cloud_brush'
+  | 'slipstream_ink'
+  | 'gilt_frame'
+  | 'tint_well'
+  | 'halo_varnish'
+  | 'spectrum_core';
 export type BuffId = 'frenzy_varnish' | 'gilt_rush';
 
 export interface ItemDef {
@@ -150,6 +162,17 @@ export const ALT_ABILITIES: Record<HeroId, { id: string; name: string; cooldown:
   swordsman: { id: 'homing_dash', name: 'HUNTING STROKE', cooldown: 5, built: true },
   gunslinger: { id: 'rapid_fire', name: 'RAPID FIRE', cooldown: 7, built: true }, // v0.3.9: x1.6 fire rate for 5 s, 7 s cooldown
 };
+/** v0.4.1 alt cooldowns by alt id + PRISM PARRY / PIGMENT GRENADE numbers. */
+export const ALT_CDS: Record<string, number> = { homing_dash: 5, rapid_fire: 7, prism_parry: 6, pigment_grenade: 6 };
+export const PARRY_WINDOW = 0.45;
+export const PARRY_INVULN = 1.0;
+export const PARRY_DMG = 3.0;
+export const PARRY_R = 4.5;
+export const GRENADE_RANGE = 7;
+export const GRENADE_FLIGHT = 0.55;
+export const GRENADE_R = 3.2;
+export const GRENADE_DMG = 2.5;
+export const GRENADE_SLOW_SECS = 3.5;
 export const HOMING_TARGETS = 3;
 export const HOMING_RANGE = 9;
 export const HOMING_CHAIN = 7;
@@ -166,6 +189,13 @@ export const SAT_HITS = 3;
 export const SAT_WINDOW = 2;
 export const SAT_R = 2.5;
 export const SAT_DMG = 1.0;
+/** v0.4.1 meta / achievement item numbers. */
+export const CHAIN_DMG = 0.6;
+export const CHAIN_RANGE = 5;
+export const VAMP_HP = 2;
+export const TREMOR_R = 3;
+export const TREMOR_DMG = 0.8;
+export const HALO_SECS = 4;
 export const masterstrokeEvery = (n: number): number => Math.max(2, 6 - n);
 
 export const ITEMS: ItemDef[] = [
@@ -205,6 +235,19 @@ export const ITEMS: ItemDef[] = [
   { id: 'carom_glaze', name: 'CAROM GLAZE', rarity: 'uncommon', kind: 'attack', hero: 'gunslinger', desc: 'Bolts ricochet once to a nearby foe', stacking: `bounce to the nearest foe within ${CAROM_RANGE} m for ${CAROM_DMG * 100}% damage (+15% per extra stack)`, glyph: 'CG', now: (n) => `ricochets for ${Math.round((CAROM_DMG + 0.15 * (n - 1)) * 100)}%` },
   { id: 'pooling_rounds', name: 'POOLING ROUNDS', rarity: 'uncommon', kind: 'attack', hero: 'gunslinger', desc: 'Bolts may leave a slowing paint puddle', stacking: `${POOL_CHANCE * 100}% per bolt (coef-scaled), +10% per extra stack; ${POOL_R} m puddle for ${POOL_SECS} s slows foes ${POOL_SLOW * 100}%`, glyph: 'PR', now: (n) => `${Math.round((POOL_CHANCE + 0.1 * (n - 1)) * 100)}% puddle chance` },
   { id: 'saturation_point', name: 'SATURATION POINT', rarity: 'uncommon', kind: 'attack', hero: 'gunslinger', desc: `Every ${SAT_HITS}rd bolt on the same foe pops a paint burst`, stacking: `${SAT_HITS} hits within ${SAT_WINDOW} s: ${SAT_R} m burst for ${SAT_DMG * 100}% damage (+50% per extra stack)`, glyph: 'SP', now: (n) => `bursts for ${Math.round((SAT_DMG + 0.5 * (n - 1)) * 100)}%` },
+  // ---- v0.4.1 META POOL ITEMS (Meta XP unlocks) ----
+  { id: 'crimson_chain', name: 'CRIMSON CHAIN', rarity: 'uncommon', desc: `Crits arc to a nearby foe for ${CHAIN_DMG * 100}% damage`, stacking: `+${CHAIN_DMG * 100}% of the crit per stack, nearest foe within ${CHAIN_RANGE} m (coef 0.4)`, glyph: 'CC', now: (n) => `crits arc for ${Math.round(CHAIN_DMG * n * 100)}%` },
+  { id: 'vampiric_pigment', name: 'VAMPIRIC PIGMENT', rarity: 'uncommon', desc: `Every kill restores ${VAMP_HP} HP`, stacking: `linear +${VAMP_HP} HP per kill per stack`, glyph: 'VP', now: (n) => `+${VAMP_HP * n} HP per kill` },
+  { id: 'tremor_sole', name: 'TREMOR SOLE', rarity: 'uncommon', desc: 'Dashes and rolls stamp a damaging shockwave', stacking: `${TREMOR_R} m ring, ${TREMOR_DMG * 100}% dmg +${TREMOR_DMG * 100}% per extra stack (coef 0.5)`, glyph: 'TS', now: (n) => `${Math.round(TREMOR_DMG * n * 100)}% shockwave` },
+  { id: 'golden_easel', name: 'GOLDEN EASEL', rarity: 'common', desc: '+20% XP and a wider pickup magnet', stacking: 'linear +20% kill XP and +1.5 m magnet per stack', glyph: 'GE', now: (n) => `+${20 * n}% XP, +${(1.5 * n).toFixed(1)} m magnet` },
+  // ---- v0.4.1 ACHIEVEMENT REWARD ITEMS ----
+  { id: 'quickdry_varnish', name: 'QUICKDRY VARNISH', rarity: 'common', desc: '+6% attack speed and +6% movement speed', stacking: 'linear +6% attack and move speed per stack', glyph: 'QV', now: (n) => `+${6 * n}% attack / move speed` },
+  { id: 'cloud_brush', name: 'CLOUD BRUSH', rarity: 'uncommon', desc: '+1 mid-air jump; hits while airborne deal +20%', stacking: '+1 mid-air jump and +20% airborne damage per stack', glyph: 'CB', now: (n) => `+${n} air jump${n > 1 ? 's' : ''}, +${20 * n}% airborne dmg` },
+  { id: 'slipstream_ink', name: 'SLIPSTREAM INK', rarity: 'uncommon', desc: 'Bonus movement speed also boosts your damage', stacking: '+50% of your bonus move speed as damage per stack', glyph: 'SI', now: (n) => `${50 * n}% of bonus speed as damage` },
+  { id: 'gilt_frame', name: 'GILT FRAME', rarity: 'legendary', desc: '+35% damage against bosses and GILDED elites', stacking: 'linear +35% vs bosses / elites per stack', glyph: 'GF', now: (n) => `+${35 * n}% vs bosses / elites` },
+  { id: 'tint_well', name: 'TINT WELL', rarity: 'uncommon', desc: '+8% damage per TINTED level (at least +8%)', stacking: '+8% per TINTED level (min 1; Arena: per 5 waves) per stack', glyph: 'TW', now: (n) => `+${8 * n}% per TINTED level` },
+  { id: 'halo_varnish', name: 'HALO VARNISH', rarity: 'legendary', desc: `Unhurt for ${HALO_SECS} s: +40% damage`, stacking: `+40% damage per stack while you have not been hurt for ${HALO_SECS} s`, glyph: 'HV', now: (n) => `+${40 * n}% when unhurt ${HALO_SECS} s` },
+  { id: 'spectrum_core', name: 'SPECTRUM CORE', rarity: 'legendary', desc: 'Alt ability (Y) recharges 35% faster', stacking: 'cooldown / (1 + 0.35 per stack)', glyph: 'SC', now: (n) => `alt cooldown x${(1 / (1 + 0.35 * n)).toFixed(2)}` },
 ];
 export const BUFFS: BuffDef[] = [
   { id: 'frenzy_varnish', name: 'FRENZY VARNISH', desc: 'Double attack speed for 20 s', seconds: 20, glyph: 'FV' },
@@ -234,7 +277,14 @@ export function rollRarity(kind: ChestKind, luck: number, rnd: () => number): Ra
   return t < w[0] ? 'common' : t < w[0] + w[1] ? 'uncommon' : 'legendary';
 }
 /** Draw one item from a rarity's pool (chests pre-roll their rarity at spawn; see presetRarity). */
-export const poolItems = (rar: Rarity): ItemDef[] => ITEMS.filter((d) => d.rarity === rar && d.kind !== 'attack');
+/** v0.4.1: items locked out of every drop pool (Meta XP / achievement unlocks not yet earned). Game3D syncs this from the save. */
+const POOL_LOCKED = new Set<string>();
+export function setPoolLocked(ids: Iterable<string>): void {
+  POOL_LOCKED.clear();
+  for (const id of ids) POOL_LOCKED.add(id);
+}
+export const poolLocked = (id: string): boolean => POOL_LOCKED.has(id);
+export const poolItems = (rar: Rarity): ItemDef[] => ITEMS.filter((d) => d.rarity === rar && d.kind !== 'attack' && !POOL_LOCKED.has(d.id));
 /** v0.3.6 hero attack upgrades of a rarity (uncommon = the 'rare' tier); falls back to the hero's whole list. */
 export function attackItems(hero: HeroId = CURRENT_HERO, rar?: Rarity): ItemDef[] {
   const all = ITEMS.filter((d) => d.kind === 'attack' && d.hero === hero);
@@ -346,6 +396,8 @@ export interface CombatOpts {
   moveBurst?: number;
   /** v0.3.11 run tempo: extra attack-speed fraction earned this run. */
   tempo?: number;
+  /** v0.4.1 permanent meta trait: starting move speed multiplier (applied before the soft cap). */
+  metaMove?: number;
 }
 
 /** Combat stats from upgrades + item stacks + active buffs: the same maths in Arena and Islands. */
@@ -353,14 +405,14 @@ export function combatStats(src: LootSource, opts: CombatOpts = {}): CombatStats
   const n = (id: ItemId) => src.items[id] ?? 0;
   const u = src.upgrades;
   const buff = (id: BuffId) => src.buffs.some((b) => b.id === id && b.t > 0);
-  const rawMove = (GALE_SPEED[u.gale_stride] ?? 1) * (1 + TURPS_MOVE * n('turpentine_flask') + (opts.moveBurst ?? 0));
+  const rawMove = (GALE_SPEED[u.gale_stride] ?? 1) * (1 + TURPS_MOVE * n('turpentine_flask') + 0.06 * n('quickdry_varnish') + (opts.moveBurst ?? 0)) * (opts.metaMove ?? 1);
   return {
     damageMult: DAMAGE_MULT[u.damage] ?? 1,
-    atkSpeed: softCapAtk((ATK_SPEED_MULT[u.atkSpeed] ?? 1) * (1 + 0.12 * n('linseed_oil') + RIGGER_ATK * n('rigger_bristle') + (opts.tempo ?? 0)) * (buff('frenzy_varnish') ? 2 : 1)),
+    atkSpeed: softCapAtk((ATK_SPEED_MULT[u.atkSpeed] ?? 1) * (1 + 0.12 * n('linseed_oil') + RIGGER_ATK * n('rigger_bristle') + 0.06 * n('quickdry_varnish') + (opts.tempo ?? 0)) * (buff('frenzy_varnish') ? 2 : 1)),
     critChance: Math.min(1, (opts.baseCrit ?? BASE_CRIT_CHANCE) + (CRIT_CHANCE_ADD[u.critChance] ?? 0) + 0.1 * n('glint_lens')),
     critMult: BASE_CRIT_MULT + (CRIT_DAMAGE_ADD[u.critDamage] ?? 0) + 0.35 * n('sable_brush'),
-    xpMult: (1 + 0.15 * n('patrons_coin')) * (buff('gilt_rush') ? 1.5 : 1),
-    magnet: MAGNET_ADD[u.magnet] ?? 0,
+    xpMult: (1 + 0.15 * n('patrons_coin') + 0.2 * n('golden_easel')) * (buff('gilt_rush') ? 1.5 : 1),
+    magnet: (MAGNET_ADD[u.magnet] ?? 0) + 1.5 * n('golden_easel'),
     luck: u.luck,
     moveSpeed: softCapMove(rawMove),
     jump: GALE_JUMP[u.gale_stride] ?? 1,

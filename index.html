@@ -472,6 +472,29 @@
     .index-body .ix b { float: right; color: #F4C95D; }
     .index-body .ix.locked { opacity: 0.55; }
     .index-note { font-size: 11px; color: #9f998f; margin-bottom: 12px; }
+    .mx-card { width: min(760px, 96vw); max-width: 96vw; max-height: 94vh; display: flex; flex-direction: column; padding: clamp(8px, 2vmin, 18px) clamp(8px, 2.4vmin, 22px); text-align: left; }
+    .mx-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .mx-title { font-size: clamp(18px, 4vmin, 28px); font-weight: 800; letter-spacing: 0.14em; color: #E5E1D8; }
+    .mx-sum { font-size: clamp(9px, 1.8vmin, 12px); color: #C8C4BC; letter-spacing: 0.04em; }
+    .mx-bal { font-size: clamp(13px, 2.8vmin, 18px); font-weight: 800; color: #F4C95D; }
+    .mx-tabs-row { display: flex; align-items: center; gap: 6px; margin: 0.8vmin 0; }
+    .mx-tabs { display: flex; flex: 1; gap: 3px; flex-wrap: wrap; }
+    .mx-tabs span { flex: 1; text-align: center; font-size: clamp(9px, 1.8vmin, 12px); font-weight: 800; padding: 4px 2px; color: #9f998f; border-bottom: 2px solid rgba(229,225,216,0.2); white-space: nowrap; }
+    .mx-tabs span.cur { color: #1C1A17; background: #F4C95D; border-color: #F4C95D; }
+    .mx-list { overflow-y: auto; flex: 1; min-height: 0; max-height: 60vh; display: flex; flex-direction: column; gap: 3px; }
+    .mx-row { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: rgba(229,225,216,0.06); border: 1px solid rgba(229,225,216,0.12); color: #E5E1D8; padding: 4px 6px; font: inherit; cursor: pointer; }
+    .mx-row:focus { outline: 2px solid #F4C95D; background: rgba(244,201,93,0.16); }
+    .mx-row.locked { opacity: 0.55; }
+    .mx-row.locked:focus { opacity: 0.85; }
+    .mx-ic { width: clamp(22px, 4.4vmin, 34px); height: clamp(22px, 4.4vmin, 34px); flex: none; }
+    .mx-sw { width: clamp(16px, 3.4vmin, 24px); height: clamp(16px, 3.4vmin, 24px); flex: none; border: 2px solid rgba(229,225,216,0.5); }
+    .mx-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .mx-t b { font-size: clamp(10px, 2vmin, 14px); letter-spacing: 0.04em; }
+    .mx-t i { font-style: normal; font-size: clamp(9px, 1.7vmin, 12px); color: #B9B4AA; }
+    .mx-r { flex: none; font-size: clamp(8px, 1.6vmin, 11px); font-weight: 800; color: #F4C95D; text-align: right; max-width: 34%; }
+    .mx-msg { min-height: 1.2em; font-size: clamp(10px, 2vmin, 13px); font-weight: 800; color: #8FD6C8; margin-top: 4px; }
+    .mx-foot { display: flex; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+    .mx-back { margin: 0 !important; min-width: 0; padding: 6px 18px; }
     .death-backdrop { background: rgba(14, 6, 7, 0.78); z-index: 70; }
     .death-card { border-color: #FF2A3A; max-width: min(560px, 94vw); padding: clamp(10px, 2.2vmin, 22px) clamp(12px, 3vmin, 28px); }
     .death-title { font-size: clamp(20px, 4.6vmin, 34px); font-weight: 800; color: #FF2A3A; letter-spacing: 0.12em; }
@@ -597,20 +620,30 @@
         <button id="btn-islands" class="cta-btn menu-btn" type="button">ISLANDS<span id="islands-sub" class="menu-sub">NEW RUN</span></button>
         <button id="btn-islands-new" class="cta-btn secondary-btn menu-btn" type="button" style="display:none">NEW ISLANDS RUN<span class="menu-sub">ABANDON SAVED RUN</span></button>
         <button id="btn-start" class="cta-btn secondary-btn menu-btn" type="button">ARENA<span class="menu-sub">ENDLESS WAVES</span></button>
-        <button id="btn-index" class="cta-btn secondary-btn menu-btn" type="button">INDEX<span class="menu-sub">DISCOVERIES</span></button>
+        <button id="btn-index" class="cta-btn secondary-btn menu-btn" type="button">INDEX<span class="menu-sub">DISCOVERIES • ACHIEVEMENTS</span></button>
+        <button id="btn-meta" class="cta-btn secondary-btn menu-btn" type="button">WORKSHOP<span id="meta-sub" class="menu-sub">META UNLOCKS</span></button>
         <button id="btn-settings" class="cta-btn secondary-btn menu-btn" type="button">SETTINGS<span class="menu-sub">SOUND • QUALITY • SAVE</span></button>
         <button id="btn-testroom" class="cta-btn secondary-btn menu-btn menu-small" type="button">TEST ROOM</button>
         <div class="menu-hint">D-PAD / STICK MOVE &nbsp;•&nbsp; A SELECT &nbsp;•&nbsp; B BACK</div>
       </div>
     </div>
 
-    <div id="index-overlay" class="overlay-backdrop dim">
-      <div class="modal-card index-card">
-        <div class="title-logo" style="font-size:26px">INDEX</div>
-        <div class="crimson-rule"></div>
-        <div id="index-body" class="index-body"></div>
-        <div class="index-note">Coming in the next update — tracks discovered items, enemies, bosses, and unlocks.</div>
-        <button id="btn-index-back" class="cta-btn secondary-btn" data-back type="button">BACK</button>
+    <div id="index-overlay" class="overlay-backdrop dim" data-tabnav>
+      <div class="modal-card mx-card">
+        <div class="mx-head"><span class="mx-title">INDEX</span><span id="index-summary" class="mx-sum"></span></div>
+        <div class="mx-tabs-row"><span class="pad-hint">LB</span><div id="index-tabs" class="mx-tabs"></div><span class="pad-hint">RB</span></div>
+        <div id="index-body" class="mx-list"></div>
+        <div class="mx-foot"><button id="btn-index-back" class="cta-btn secondary-btn mx-back" data-back type="button">BACK</button><span class="menu-hint">LB / RB / ◀ ▶ TAB • ▲ ▼ SCROLL • B BACK</span></div>
+      </div>
+    </div>
+
+    <div id="meta-overlay" class="overlay-backdrop dim" data-tabnav>
+      <div class="modal-card mx-card">
+        <div class="mx-head"><span class="mx-title">WORKSHOP</span><span id="meta-bal" class="mx-sum mx-bal">META XP 0</span></div>
+        <div class="mx-tabs-row"><span class="pad-hint">LB</span><div id="meta-tabs" class="mx-tabs"></div><span class="pad-hint">RB</span></div>
+        <div id="meta-body" class="mx-list"></div>
+        <div id="meta-msg" class="mx-msg"></div>
+        <div class="mx-foot"><button id="btn-meta-back" class="cta-btn secondary-btn mx-back" data-back type="button">BACK</button><span class="menu-hint">A BUY • LB / RB / ◀ ▶ TAB • B BACK</span></div>
       </div>
     </div>
 

@@ -1,4 +1,5 @@
 // ISLANDS meta-progression: banked XP, shrine upgrades, home position/tier. Persisted in localStorage.
+import { freshMeta, parseMeta, type MetaData } from './MetaSave';
 import { PLAYER_CONFIG } from '../constants';
 import type { Player3D } from '../entities/Player3D';
 import type { RouteKind } from './Routes';
@@ -144,13 +145,15 @@ export interface IslandSaveData {
   metaXp?: number;
   runs?: number;
   bestIsland?: number;
+  /** v0.4.1 permanent unlocks / traits / achievements / Index discoveries (kept across runs; wiped only by RESET ALL SAVE DATA). */
+  meta?: MetaData;
 }
 
 export const ISLAND_SAVE_KEY = 'chromawake_islands_v1';
 export const DEFAULT_SEED = 1337;
 
 export function freshSave(seed = DEFAULT_SEED): IslandSaveData {
-  return { v: 2, seed, banked: 0, upgrades: zeroLevels(), homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [], items: {}, buffs: [], hp: null, doubleJumps: 0, routes: {}, tinted: 0, tintedBest: 0, litElevators: [], riddenElevators: [], hero: 'swordsman', runCleared: 0, metaXp: 0, runs: 0, bestIsland: 0 };
+  return { v: 2, seed, banked: 0, upgrades: zeroLevels(), homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [], items: {}, buffs: [], hp: null, doubleJumps: 0, routes: {}, tinted: 0, tintedBest: 0, litElevators: [], riddenElevators: [], hero: 'swordsman', runCleared: 0, metaXp: 0, runs: 0, bestIsland: 0, meta: freshMeta() };
 }
 
 /** Old heart-scale value -> numeric HP. */
@@ -193,6 +196,8 @@ export function loadIslandSave(): IslandSaveData {
       f.metaXp = nn(p.metaXp);
       f.runs = nn(p.runs);
       f.bestIsland = nn(p.bestIsland);
+      // v0.4.1 migration: saves before meta progression get an empty meta block (metaXp / runs / bests / the run itself untouched).
+      f.meta = parseMeta((p as { meta?: unknown }).meta);
       if (Array.isArray(p.buffs)) f.buffs = p.buffs.filter((b) => b && typeof b.id === 'string' && typeof b.t === 'number' && b.t > 0).map((b) => ({ id: b.id, t: b.t }));
       return f;
     }
