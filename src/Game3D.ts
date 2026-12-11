@@ -1606,6 +1606,7 @@ export class Game3D {
     if (this.pad.consume('a') || this.consumeJustPressed('Enter') || this.consumeJustPressed('Space')) this.pickFork(this.v037.forkSel);
   }
   private forkHeld = false;
+  private elevatorReadyAt = -99;
 
   private pickFork(k: number): void {
     const route = this.v037.forkOpts[k];
@@ -1632,7 +1633,10 @@ export class Game3D {
     this.syncElevator(c);
     const el = this.elevator;
     const p = this.player;
-    this.v037.elevatorReady = !!el && el.group.visible && this.elevatorLit() && !this.enemies.some((e) => e.isBoss && e.alive) && p.grounded && Math.hypot(p.x - el.x, p.z - el.z) < 1.4 && Math.abs(p.y - el.y) < 0.6;
+    const readyNow = !!el && el.group.visible && this.elevatorLit() && !this.enemies.some((e) => e.isBoss && e.alive) && p.grounded && Math.hypot(p.x - el.x, p.z - el.z) < 1.4 && Math.abs(p.y - el.y) < 0.6;
+    // Latched for 0.3 s so a press that lands on an airborne / hit-stop frame still counts.
+    if (readyNow) this.elevatorReadyAt = this.simTime;
+    this.v037.elevatorReady = readyNow || (!!el && this.elevatorLit() && this.simTime - this.elevatorReadyAt < 0.3 && Math.hypot(p.x - el.x, p.z - el.z) < 1.6);
     if (this.v037.elevatorPress) {
       this.v037.elevatorPress = false;
       if (this.v037.elevatorReady) this.rideElevator();
