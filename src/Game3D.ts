@@ -79,7 +79,7 @@ import {
   TIER_THREAT,
 } from './systems/Threat';
 import { Missiles } from './systems/Missiles';
-import { arenaHasBuffer, bandStart, BOSSES, bossHpScale, bossTempo, bossTypeFor, BUFFER, forkOptions, islandHasBuffer, ROUTES, routeMods, TINT, tintedCadence, tintedDmgMult, tintedHeroDmg, tintedHpMult, tintedHue, tintedXpMult, type RouteKind } from './systems/Routes';
+import { arenaHasBuffer, bandStart, BOSS_ROTATION, BOSSES, bossHpScale, bossTempo, bossTypeFor, BUFFER, forkOptions, islandHasBuffer, ROUTES, routeMods, TINT, tintedCadence, tintedDmgMult, tintedHeroDmg, tintedHpMult, tintedHue, tintedXpMult, type BossType, type RouteKind } from './systems/Routes';
 import { HeroMarks } from './systems/HeroMarks';
 import { Patterns, patternPlanFor } from './systems/Patterns';
 import { heroPower, RUN_TEMPO_PER, SHIELD_BOLT_CHARGE, SHIELD_RECHARGE, SWORD_SHIELD_RECHARGE } from './systems/Threat';
@@ -91,6 +91,9 @@ import { ALTS, type AltDef, applySkin, CharSelectStage, HERO_ORDER, SHEETS, SKIN
 import { VERSION } from './version';
 
 const INV_SQRT2 = Math.SQRT1_2;
+
+/** v0.4.2 combo boss swarm bookkeeping for one milestone island. */
+interface SwarmState { island: number; total: number; spawned: number; killed: number; combo: number; queue: BossType[]; maxHp: number; spawnNext: () => void }
 
 /** v0.3.0 arena spawn queue entry: a kind plus an optional GILDED elite / wandering-boss modifier. */
 interface SpawnEntry {
@@ -146,6 +149,15 @@ export class Game3D {
   private readonly tmpBuf = new THREE.Vector2();
   // v0.3.0 threat: random bosses / elites
   private lastBossWave = -99;
+  /** v0.4.2 combo boss swarm on the current milestone island (null when none / after the island resets). */
+  private swarm: SwarmState | null = null;
+  private lastSwarmFinal = true;
+  public static readonly SWARM_CAP = 16;
+  /** v0.4.2: bosses on a milestone island = 1 + one per full 100 combo past 100 (0-199 -> 1, 200 -> 2, 1,200 -> 12). */
+  public static swarmCount(combo: number): number {
+    return 1 + Math.floor(Math.max(0, Math.floor(combo) - 100) / 100);
+  }
+  private v042 = { swarms: [] as { island: number; combo: number; total: number; live: number }[], reinforcements: 0, swarmKills: 0, studioShown: 0, studioSkipped: 0, studioAuto: 0 };
   private lastRandomBossIsland = -99;
   private debugTier: number | null = null;
   private debugForce: { boss?: boolean; elite?: boolean } = {};
@@ -1219,27 +1231,67 @@ export class Game3D {
     };
     if (i % BOSS_EVERY === 0) {
       const bt = bossTypeFor(i, BOSS_EVERY);
-      const bd = BOSSES[bt];
-      const boss = add(bd.base, isl.center.x + 3, isl.center.z);
-      if (bt !== 'charger') {
-        boss.makeBoss(bd.size, bd.hp * bossHpScale(i, BOSS_EVERY));
-      } else if (this.models.has('harbor_colossus')) {
-        // Tim's colossus (authored at 4.8 m) with dock_capstan behaviour: radius / AoE still x2, model NOT scaled.
-        boss.setModel(this.models.instantiate('harbor_colossus', true));
-        boss.makeBoss(2.0, 6, false);
-      } else boss.makeBoss(2.0, 6);
-      if (bt === 'charger' && bossHpScale(i, BOSS_EVERY) > 1) {
-        boss.maxHp = Math.round(boss.maxHp * bossHpScale(i, BOSS_EVERY));
-        boss.hp = boss.maxHp;
+      // v0.4.2 COMBO SWARM: every full 100 combo past 100 at spawn time adds a boss (1,200x = 12). Mixed archetypes on a ring;
+      // at most SWARM_CAP live at once, the rest arrive as reinforcements while the island is held.
+      const total = Game3D.swarmCount(this.combo);
+      const ringN = Math.min(total, Game3D.SWARM_CAP);
+      const rr = total > 1 ? Math.max(2.2, Math.min(m.maxX - m.minX, m.maxZ - m.minZ) * 0.34) : 0;
+      const slot = (k: number): { x: number; z: number } => {
+        if (total <= 1) return { x: isl.center.x + 3, z: isl.center.z };
+        const a = ((k % ringN) / ringN) * Math.PI * 2 + (k >= ringN ? Math.PI / ringN : 0);
+        return {
+          x: THREE.MathUtils.clamp(isl.center.x + Math.cos(a) * rr, m.minX + 1, m.maxX - 1),
+          z: THREE.MathUtils.clamp(isl.center.z + Math.sin(a) * rr, m.minZ + 1, m.maxZ - 1),
+        };
+      };
+      const types: BossType[] = [];
+      const r0 = BOSS_ROTATION.indexOf(bt);
+      for (let k = 0; k < total; k++) types.push(BOSS_ROTATION[(r0 + k) % BOSS_ROTATION.length]);
+      const spawnBoss = (bt: BossType, k: number): Enemy3D => {
+        const bd = BOSSES[bt];
+        const p0 = slot(k);
+        const boss = add(bd.base, p0.x, p0.z);
+        if (bt !== 'charger') {
+          boss.makeBoss(bd.size, bd.hp * bossHpScale(i, BOSS_EVERY));
+        } else if (this.models.has('harbor_colossus')) {
+          // Tim's colossus (authored at 4.8 m) with dock_capstan behaviour: radius / AoE still x2, model NOT scaled.
+          boss.setModel(this.models.instantiate('harbor_colossus', true));
+          boss.makeBoss(2.0, 6, false);
+        } else boss.makeBoss(2.0, 6);
+        if (bt === 'charger' && bossHpScale(i, BOSS_EVERY) > 1) {
+          boss.maxHp = Math.round(boss.maxHp * bossHpScale(i, BOSS_EVERY));
+          boss.hp = boss.maxHp;
+        }
+        boss.role = bt;
+        boss.brain = bossBrain(bt, this.brainCtx(bossTempo(i, BOSS_EVERY)));
+        boss.colorShift = new THREE.Color(bd.color);
+        boss.colorShiftAmt = 0.6;
+        boss.damage = diff.damage + 1;
+        boss.xpValue = Math.round(BOSS_XP * diff.xpScale);
+        this.applyTinted(boss, true);
+        this.v037log(`boss:${bt}:${i}`);
+        boss.swarmIsland = i;
+        return boss;
+      };
+      const sw: SwarmState = { island: i, total, spawned: 0, killed: 0, combo: this.combo, queue: types, maxHp: 0, spawnNext: () => {} };
+      this.swarm = sw;
+      sw.spawnNext = () => {
+        const t = sw.queue.shift();
+        if (!t) return;
+        const b = spawnBoss(t, sw.spawned);
+        sw.spawned++;
+        sw.maxHp += b.maxHp;
+        if (sw.spawned > ringN) {
+          this.v042.reinforcements++;
+          this.spawnBloom(b.x, b.z, b.baseY, 1.4);
+        }
+      };
+      for (let k = 0; k < ringN; k++) sw.spawnNext();
+      this.v042.swarms.push({ island: i, combo: this.combo, total, live: ringN });
+      if (total > 1) {
+        this.hud.showBanner(`COMBO SWARM! ×${total} BOSSES`, `${this.combo}× COMBO — ${total} BOSSES AWAKEN!`, 3200, '#FF3B6B');
+        this.triggerShake(0.35, 0.6);
       }
-      boss.role = bt;
-      boss.brain = bossBrain(bt, this.brainCtx(bossTempo(i, BOSS_EVERY)));
-      boss.colorShift = new THREE.Color(bd.color);
-      boss.colorShiftAmt = 0.6;
-      boss.damage = diff.damage + 1;
-      boss.xpValue = Math.round(BOSS_XP * diff.xpScale);
-      this.applyTinted(boss, true);
-      this.v037log(`boss:${bt}:${i}`);
       soundManager.play('boss_arrive', 0.9);
       soundManager.duck(2.8);
       const escorts = Math.floor((i - BOSS_EVERY) / BOSS_EVERY);
@@ -1298,6 +1350,15 @@ export class Game3D {
         this.enemies.splice(k, 1);
       }
     }
+    const sw = this.swarm;
+    if (sw && !this.spawnedIslands.has(sw.island)) this.swarm = null;
+    else if (sw && sw.queue.length > 0) {
+      let live = this.enemies.filter((e) => e.alive && e.swarmIsland === sw.island).length;
+      while (sw.queue.length > 0 && live < Game3D.SWARM_CAP) {
+        sw.spawnNext();
+        live++;
+      }
+    }
     for (const idx of [...this.spawnedIslands]) {
       if (!this.enemies.some((e) => e.islandIndex === idx)) {
         this.spawnedIslands.delete(idx);
@@ -1315,7 +1376,7 @@ export class Game3D {
       p.grounded
     ) {
       this.spawnIsland(c);
-      if (c % BOSS_EVERY === 0) this.hud.showBanner(`ISLAND ${c}`, 'A COLOSSUS STIRS', 2200);
+      if (c % BOSS_EVERY === 0 && (this.swarm?.total ?? 1) <= 1) this.hud.showBanner(`ISLAND ${c}`, 'A COLOSSUS STIRS', 2200);
     }
 
     // Shrine: stepping on banks carried XP and opens the upgrade menu; LB / E re-opens while standing on it.
@@ -1365,7 +1426,13 @@ export class Game3D {
       }
       this.decor.update(dt, p, this.camTarget);
     }
-    this.islandsHud.setBoss(boss ? { name: `${boss.role && boss.role in BOSSES ? BOSSES[boss.role as keyof typeof BOSSES].name : 'HARBOR COLOSSUS'} — ISLAND ${boss.islandIndex}${boss.untouchable ? ' • SHIELDED' : ''}`, hp: boss.hp, maxHp: boss.maxHp } : null);
+    const swh = this.swarm;
+    if (swh && swh.total > 1 && swh.killed < swh.total) {
+      const alive = this.enemies.filter((e) => e.alive && e.swarmIsland === swh.island);
+      const avg = swh.spawned > 0 ? swh.maxHp / swh.spawned : 1;
+      const hp = alive.reduce((a, e) => a + Math.max(0, e.hp), 0) + swh.queue.length * avg;
+      this.islandsHud.setBoss({ name: `BOSS SWARM (${swh.total - swh.killed}/${swh.total}) — ${swh.combo}× COMBO`, hp, maxHp: swh.maxHp + swh.queue.length * avg });
+    } else this.islandsHud.setBoss(boss ? { name: `${boss.role && boss.role in BOSSES ? BOSSES[boss.role as keyof typeof BOSSES].name : 'HARBOR COLOSSUS'} — ISLAND ${boss.islandIndex}${boss.untouchable ? ' • SHIELDED' : ''}`, hp: boss.hp, maxHp: boss.maxHp } : null);
     this.updateV037Islands(dt);
     const where = c === home ? `HOME • TIER ${this.islandSave.homeTier}` : `ISLAND ${c} • LV ${difficultyFor(c).level}`;
     this.hudWhere = where;
@@ -2642,7 +2709,24 @@ export class Game3D {
     }
     this.v037.shieldPairs = pairs.length;
     fx.setTethers(pairs);
-    if (!this.enemies.some((e) => e.alive && e.role === 'summoner' && e.untouchable)) fx.bubble.visible = false;
+    fx.prune(this.enemies);
+  }
+
+  /** v0.4.2: count a milestone-boss kill toward its swarm; true when it was the last one (the island's NEW HOME / fork / loot banner). */
+  private swarmKilled(e: Enemy3D): boolean {
+    const sw = this.swarm;
+    if (!sw || e.swarmIsland !== sw.island) {
+      this.lastSwarmFinal = true;
+      return true;
+    }
+    sw.killed++;
+    this.v042.swarmKills++;
+    this.lastSwarmFinal = sw.killed >= sw.total;
+    if (!this.lastSwarmFinal && sw.total > 1) {
+      const left = sw.total - sw.killed;
+      this.hud.showToast(`BOSS DOWN — ${left} LEFT`, `SWARM ${sw.killed}/${sw.total}`, '#FF3B6B', undefined, 1400);
+    }
+    return this.lastSwarmFinal;
   }
 
   private onBossDefeated(i: number, masterpiece = false): void {
@@ -2718,6 +2802,7 @@ export class Game3D {
   }
 
   private clearEntities(): void {
+    this.swarm = null;
     this.bossFx?.reset();
     this.patterns?.reset();
     this.missiles.clear();
@@ -2989,6 +3074,12 @@ export class Game3D {
     if (enemy.isBoss) this.threatLog.bossDrops.push(rar);
     else this.threatLog.eliteDrops++;
     const milestone = enemy.isBoss && !enemy.randomBoss && this.mode === 'islands';
+    // v0.4.2: a swarm boss that is not the last one drops its item quietly (the floating name below); the final kill gets the banner.
+    if (milestone && !this.lastSwarmFinal) {
+      this.giveLoot(it.id, 1, false, false);
+      this.hud.spawnFloatingText(enemy.x, enemy.baseY + enemy.getHpBarHeight() + 1.1, enemy.z, it.name, RARITY_COLORS[it.rarity]);
+      return;
+    }
     // Milestone bosses already show NEW HOME: the item banner waits its turn.
     this.giveLoot(it.id, 1, !milestone, !milestone);
     if (milestone) this.pendingBanners.push({ at: this.simTime + 5.4, title: it.name, label: `${RARITY_NAMES[it.rarity]} • ${it.desc}`, ms: 2200, cue: () => this.relicSting(it.rarity) });
@@ -4520,7 +4611,7 @@ export class Game3D {
       if (enemy.isBoss) {
         if (masterpiece) this.masterpieceBurst(enemy.x, enemy.z, enemy.baseY);
         // A wandering (random) colossus is a bonus fight: it never founds a NEW HOME.
-        if (!enemy.randomBoss) this.onBossDefeated(enemy.islandIndex, masterpiece);
+        if (!enemy.randomBoss && this.swarmKilled(enemy)) this.onBossDefeated(enemy.islandIndex, masterpiece);
       }
     }
     if (this.lootActive()) this.threatDrop(enemy);

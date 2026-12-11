@@ -93,6 +93,8 @@ export class Enemy3D {
   public isElite = false;
   /** v0.3.6 TURNCOAT PIGMENT: this foe fights for the player (teal tint). */
   public allyTint = false;
+  /** v0.4.2: milestone island this boss belongs to as part of a combo swarm (-1 = none). */
+  public swarmIsland = -1;
   public randomBoss = false;
   /** v0.3.7: a boss / VARNISHER brain replaces the kind AI (it sets vx/vy/vz and phase itself). */
   public brain: ((e: Enemy3D, dt: number, t: number, px: number, py: number, pz: number) => void) | null = null;

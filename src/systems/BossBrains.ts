@@ -53,12 +53,61 @@ export class BossFx {
   public meshes(): THREE.Object3D[] {
     return [this.strip, this.target, this.bubble, this.ringMesh, this.tethers];
   }
+  /** v0.4.2 boss swarm: each live boss gets its own strip / target / bubble (the first owner reuses the shared meshes; extra bosses
+   *  get lazily-made clones that share geometry + shader). Hidden meshes cost no draw call. */
+  private views = new Map<Enemy3D, { strip: THREE.Mesh; target: THREE.Mesh; bubble: THREE.Mesh; base: boolean }>();
+  private spare: { strip: THREE.Mesh; target: THREE.Mesh; bubble: THREE.Mesh }[] = [];
+  public of(e: Enemy3D): { strip: THREE.Mesh; target: THREE.Mesh; bubble: THREE.Mesh } {
+    let v = this.views.get(e);
+    if (v) return v;
+    if (![...this.views.values()].some((q) => q.base)) v = { strip: this.strip, target: this.target, bubble: this.bubble, base: true };
+    else {
+      const s = this.spare.pop();
+      if (s) v = { ...s, base: false };
+      else {
+        const mk = (src: THREE.Mesh) => {
+          const m = new THREE.Mesh(src.geometry, (src.material as THREE.Material).clone());
+          m.visible = false;
+          m.castShadow = false;
+          m.receiveShadow = false;
+          m.name = 'v042fx';
+          this.scene.add(m);
+          return m;
+        };
+        v = { strip: mk(this.strip), target: mk(this.target), bubble: mk(this.bubble), base: false };
+      }
+    }
+    this.views.set(e, v);
+    return v;
+  }
+  /** Hide + release the telegraph views of bosses that died / despawned; a bubble only shows on a live untouchable boss. */
+  public prune(live: readonly Enemy3D[]): void {
+    for (const [e, v] of this.views) {
+      if (e.alive && live.includes(e)) {
+        if (!e.untouchable) v.bubble.visible = false;
+        continue;
+      }
+      v.strip.visible = v.target.visible = v.bubble.visible = false;
+      this.views.delete(e);
+      if (!v.base) this.spare.push({ strip: v.strip, target: v.target, bubble: v.bubble });
+    }
+  }
+  public get viewCount(): number {
+    return this.views.size;
+  }
   public reset(): void {
     this.rings = [];
     for (const m of this.meshes()) m.visible = false;
+    for (const [, v] of this.views) {
+      v.strip.visible = v.target.visible = v.bubble.visible = false;
+      if (!v.base) this.spare.push({ strip: v.strip, target: v.target, bubble: v.bubble });
+    }
+    this.views.clear();
   }
   public dispose(): void {
     for (const m of this.meshes()) this.scene.remove(m);
+    for (const s of this.spare) for (const m of [s.strip, s.target, s.bubble]) this.scene.remove(m);
+    for (const [, v] of this.views) if (!v.base) for (const m of [v.strip, v.target, v.bubble]) this.scene.remove(m);
   }
   /** Advance rings; returns ring hits via ctx. */
   public update(dt: number, ctx: BrainCtx, px: number, pz: number): void {
@@ -127,16 +176,16 @@ function charger(ctx: BrainCtx): NonNullable<Enemy3D['brain']> {
     } else if (st === 1) {
       e.phase = 'windup';
       e.vx = e.vz = 0;
-      fx.strip.visible = true;
-      fx.strip.position.set(e.x, e.baseY + 0.06, e.z);
-      fx.strip.rotation.y = e.facingAngle;
-      fx.strip.scale.set(e.radius * 1.6, 1, 14);
-      (fx.strip.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.3 * Math.abs(Math.sin(m.t * 18));
+      fx.of(e).strip.visible = true;
+      fx.of(e).strip.position.set(e.x, e.baseY + 0.06, e.z);
+      fx.of(e).strip.rotation.y = e.facingAngle;
+      fx.of(e).strip.scale.set(e.radius * 1.6, 1, 14);
+      (fx.of(e).strip.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.3 * Math.abs(Math.sin(m.t * 18));
       if (m.t <= 0) {
         m.st = 2;
         m.t = 1.3;
         m.hit = 0;
-        fx.strip.visible = false;
+        fx.of(e).strip.visible = false;
         ctx.log('charger:lunge');
       }
     } else if (st === 2) {
@@ -205,15 +254,15 @@ function ringer(ctx: BrainCtx): NonNullable<Enemy3D['brain']> {
       e.phase = 'windup';
       e.vx = e.vz = 0;
       const fx = ctx.fx;
-      fx.target.visible = true;
-      fx.target.position.set(e.x, e.baseY + 0.07, e.z);
-      fx.target.scale.setScalar(e.radius * (1.4 + (0.8 - m.t) * 2.5));
+      fx.of(e).target.visible = true;
+      fx.of(e).target.position.set(e.x, e.baseY + 0.07, e.z);
+      fx.of(e).target.scale.setScalar(e.radius * (1.4 + (0.8 - m.t) * 2.5));
       if (m.t <= 0) {
         const n = Math.min(40, 22 + 4 * (ctx.tempo > 1 ? 2 : 0) + (m.fired ?? 0) % 3 * 2);
         const gapA = Math.atan2(pz - e.z, px - e.x) + (Math.sin(t * 1.7) * 1.2);
         fx.rings.push({ e, x: e.x, z: e.z, y: e.baseY, r: e.radius, gapA, gapW: 0.9, n, speed: 5.2 * ctx.tempo, max: 15, done: false });
         m.fired = (m.fired ?? 0) + 1;
-        fx.target.visible = false;
+        fx.of(e).target.visible = false;
         m.st = 0;
         m.t = 2.4 / ctx.tempo;
         ctx.log('ringer:ring');
@@ -231,10 +280,10 @@ function summoner(ctx: BrainCtx): NonNullable<Enemy3D['brain']> {
     const fx = ctx.fx;
     const adds = ctx.addsAlive(e);
     e.untouchable = adds > 0;
-    fx.bubble.visible = e.untouchable;
+    fx.of(e).bubble.visible = e.untouchable;
     if (e.untouchable) {
-      fx.bubble.position.set(e.x, e.baseY + e.radius * 1.1, e.z);
-      fx.bubble.scale.setScalar(e.radius * 1.9);
+      fx.of(e).bubble.position.set(e.x, e.baseY + e.radius * 1.1, e.z);
+      fx.of(e).bubble.scale.setScalar(e.radius * 1.9);
     }
     const d = near(e, px, pz);
     e.facingAngle = Math.atan2(px - e.x, pz - e.z);
@@ -256,11 +305,11 @@ function summoner(ctx: BrainCtx): NonNullable<Enemy3D['brain']> {
     } else if (st === 1) {
       e.phase = 'windup';
       e.vx = e.vz = 0;
-      fx.target.visible = true;
-      fx.target.position.set(e.x, e.baseY + 0.07, e.z);
-      fx.target.scale.setScalar(e.radius * 2.2);
+      fx.of(e).target.visible = true;
+      fx.of(e).target.position.set(e.x, e.baseY + 0.07, e.z);
+      fx.of(e).target.scale.setScalar(e.radius * 2.2);
       if (m.t <= 0) {
-        fx.target.visible = false;
+        fx.of(e).target.visible = false;
         ctx.summon(e, 2 + Math.min(2, Math.floor(ctx.tempo - 1 + 0.5)));
         m.st = 0;
         m.t = 6.5 / ctx.tempo;
@@ -307,9 +356,9 @@ function flier(ctx: BrainCtx): NonNullable<Enemy3D['brain']> {
       e.phase = 'windup';
       e.vx = e.vz = 0;
       e.vy = (HOVER - e.y) * 2;
-      fx.target.visible = true;
-      fx.target.position.set(m.tx, e.baseY + 0.07, m.tz);
-      fx.target.scale.setScalar(1.9);
+      fx.of(e).target.visible = true;
+      fx.of(e).target.position.set(m.tx, e.baseY + 0.07, m.tz);
+      fx.of(e).target.scale.setScalar(1.9);
       if (m.t <= 0) {
         m.st = 2;
         m.t = 1.2;
@@ -328,7 +377,7 @@ function flier(ctx: BrainCtx): NonNullable<Enemy3D['brain']> {
       e.vy = (-e.y / Math.max(0.01, dd)) * sp;
       if (e.y < 1.6 && !m.hit && ctx.hit(e, e.x, e.z, 1.9)) m.hit = 1;
       if (e.y <= 0.7 || m.t <= 0) {
-        fx.target.visible = false;
+        fx.of(e).target.visible = false;
         m.st = 3;
         m.t = 2.2;
         e.y = 0.5;
