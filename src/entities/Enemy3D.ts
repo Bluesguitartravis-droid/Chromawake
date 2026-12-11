@@ -92,6 +92,21 @@ export class Enemy3D {
   /** v0.3.6 TURNCOAT PIGMENT: this foe fights for the player (teal tint). */
   public allyTint = false;
   public randomBoss = false;
+  /** v0.3.7: a boss / VARNISHER brain replaces the kind AI (it sets vx/vy/vz and phase itself). */
+  public brain: ((e: Enemy3D, dt: number, t: number, px: number, py: number, pz: number) => void) | null = null;
+  /** v0.3.7: damage-taken multiplier from a VARNISHER shield (1 = none). */
+  public shieldMult = 1;
+  /** v0.3.7: immune right now (summoner shield, flier aloft). */
+  public untouchable = false;
+  /** v0.3.7: extra damage taken while staggered (charger after a wall slam). */
+  public vulnMult = 1;
+  /** v0.3.7: boss type / VARNISHER role and free-form brain state. */
+  public role: string | null = null;
+  public mem: Record<string, number> = {};
+  /** v0.3.7: Tinted / boss recolour (lerped over the base colour), and the shield glow. */
+  public colorShift: THREE.Color | null = null;
+  public colorShiftAmt = 0;
+  public glow: number | null = null;
 
   private phaseTimer = 0;
   private attackCooldown = 0.75;
@@ -324,6 +339,8 @@ export class Enemy3D {
 
   public takeDamage(amount: number, knockX: number, knockZ: number): EnemyHitResult {
     if (!this.alive) return { killed: false, damage: 0 };
+    if (this.untouchable) return { killed: false, damage: 0 };
+    amount = Math.max(1, Math.round(amount * this.shieldMult * this.vulnMult));
     this.hp = Math.max(0, this.hp - amount);
     this.damaged = true;
     this.paintedLevel = Math.min(1, this.paintedLevel + 0.55);
@@ -333,11 +350,17 @@ export class Enemy3D {
     const kb = this.kind === 'dock_capstan' ? 2.8 : this.kind === 'ash_porter' ? 5.8 : 9.2;
     this.vx = (knockX / kLen) * kb;
     this.vz = (knockZ / kLen) * kb;
-    if (this.kind === 'gull_drone') {
+    if (this.kind === 'gull_drone' && !this.brain) {
       this.vy = 2.6;
     }
+    if (this.brain && this.isBoss) {
+      this.vx *= 0.2;
+      this.vz *= 0.2;
+    }
 
-    if (this.kind === 'rope_wight' && this.phase === 'windup') {
+    if (this.brain) {
+      // brains own their phases
+    } else if (this.kind === 'rope_wight' && this.phase === 'windup') {
       this.phase = 'hurt';
       this.phaseTimer = 0.24;
       this.telegraphGroup.visible = false;
@@ -363,6 +386,19 @@ export class Enemy3D {
     this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
     this.attackCooldown = Math.max(0, this.attackCooldown - dt * this.attackRate);
 
+    if (this.brain) {
+      this.brain(this, dt, timeSec, playerX, playerY, playerZ);
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      this.z += this.vz * dt;
+      if (this.kind !== 'gull_drone') this.y = 0;
+      else this.y = Math.max(0.4, this.y);
+      this.resolveObstacles(this.kind === 'gull_drone' ? this.radius * 0.6 : this.radius);
+      this.animateRig(timeSec);
+      this.updateTints(vivid, timeSec);
+      this.syncTransform();
+      return;
+    }
     const dx = playerX - this.x;
     const dz = playerZ - this.z;
     const distXZ = Math.hypot(dx, dz);
@@ -746,9 +782,12 @@ export class Enemy3D {
       } else if (this.allyTint) {
         mat.emissive.setHex(0x2ee6c8);
         mat.emissiveIntensity = 0.6;
-      } else if (windupPulse) {
+      } else if (windupPulse || (this.brain && this.phase === 'windup' && Math.floor(timeSec * 12) % 2 === 0)) {
         mat.emissive.setHex(PALETTE.VERMILION);
         mat.emissiveIntensity = 0.68;
+      } else if (this.glow !== null) {
+        mat.emissive.setHex(this.glow);
+        mat.emissiveIntensity = 0.55;
       } else if (!mat.name.includes('Eye') && !mat.name.includes('Glow') && !mat.name.includes('Core')) {
         mat.emissive.setHex(0x000000);
         mat.emissiveIntensity = 0;
@@ -762,6 +801,7 @@ export class Enemy3D {
         } else {
           mat.color.copy(base);
         }
+        if (this.colorShift && !this.allyTint) mat.color.lerp(this.colorShift, this.colorShiftAmt);
       }
     });
   }
