@@ -28,3 +28,6 @@
 - [x] pause B test passed in full3 and in the targeted probe: not a real bug, the old test sampled before a frame ran.
 - [x] evidence/ restored (git checkout); v0310_jack_chest_open_*.png kept as committed.
 - [ ] release v0.3.10 / 22
+- [x] RELEASED v0.3.10 / 22 at commit f53e6ab (22:10 PT): https://github.com/Bluesguitartravis-droid/Chromawake/releases/tag/v0.3.10
+      /releases/latest = v0.3.10, body has "versionCode: 22", chromawake.apk asset downloads (sha256 matches release/chromawake.apk).
+      Local copy /workspace/chromawake-v0.3.10.apk. master + tag v0.3.10 pushed.
