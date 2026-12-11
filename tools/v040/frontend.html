@@ -1,0 +1,78 @@
+    <div id="intro-overlay" class="overlay-backdrop intro-backdrop show">
+      <div class="intro-card">
+        <div class="intro-logo">CHROMAWAKE</div>
+        <div class="crimson-rule"></div>
+        <div class="intro-tag">The world has been bled grey. Paint it back.</div>
+        <button id="btn-intro" class="cta-btn intro-btn" data-start type="button">PRESS ANY BUTTON</button>
+        <div id="intro-ver" class="intro-ver"></div>
+      </div>
+    </div>
+
+    <div id="title-overlay" class="overlay-backdrop title-backdrop">
+      <div class="modal-card menu-card">
+        <div class="title-logo">CHROMAWAKE</div>
+        <div class="crimson-rule"></div>
+        <button id="btn-islands" class="cta-btn menu-btn" type="button">ISLANDS<span id="islands-sub" class="menu-sub">NEW RUN</span></button>
+        <button id="btn-islands-new" class="cta-btn secondary-btn menu-btn" type="button" style="display:none">NEW ISLANDS RUN<span class="menu-sub">ABANDON SAVED RUN</span></button>
+        <button id="btn-start" class="cta-btn secondary-btn menu-btn" type="button">ARENA<span class="menu-sub">ENDLESS WAVES</span></button>
+        <button id="btn-index" class="cta-btn secondary-btn menu-btn" type="button">INDEX<span class="menu-sub">DISCOVERIES</span></button>
+        <button id="btn-settings" class="cta-btn secondary-btn menu-btn" type="button">SETTINGS<span class="menu-sub">SOUND • QUALITY • SAVE</span></button>
+        <button id="btn-testroom" class="cta-btn secondary-btn menu-btn menu-small" type="button">TEST ROOM</button>
+        <div class="menu-hint">D-PAD / STICK MOVE &nbsp;•&nbsp; A SELECT &nbsp;•&nbsp; B BACK</div>
+      </div>
+    </div>
+
+    <div id="index-overlay" class="overlay-backdrop dim">
+      <div class="modal-card index-card">
+        <div class="title-logo" style="font-size:26px">INDEX</div>
+        <div class="crimson-rule"></div>
+        <div id="index-body" class="index-body"></div>
+        <div class="index-note">Coming in the next update — tracks discovered items, enemies, bosses, and unlocks.</div>
+        <button id="btn-index-back" class="cta-btn secondary-btn" data-back type="button">BACK</button>
+      </div>
+    </div>
+
+    <div id="settings-overlay" class="overlay-backdrop dim">
+      <div class="modal-card settings-card">
+        <div class="title-logo" style="font-size:26px">SETTINGS</div>
+        <div class="crimson-rule"></div>
+        <button id="btn-set-sound" class="cta-btn secondary-btn menu-btn" type="button">SOUND: ON</button>
+        <button id="btn-set-quality" class="cta-btn secondary-btn menu-btn" type="button">QUALITY: HIGH</button>
+        <button id="btn-set-painterly" class="cta-btn secondary-btn menu-btn" type="button">PAINTERLY: ON</button>
+        <button id="btn-set-wipe" class="cta-btn secondary-btn menu-btn" type="button">RESET ALL SAVE DATA</button>
+        <button id="btn-settings-back" class="cta-btn menu-btn" data-back type="button">BACK</button>
+      </div>
+    </div>
+
+    <div id="death-overlay" class="overlay-backdrop death-backdrop">
+      <div class="modal-card death-card">
+        <div class="death-title">YOU HAVE FADED</div>
+        <div id="death-cause" class="death-cause"></div>
+        <div class="crimson-rule"></div>
+        <div id="death-stats" class="death-stats"></div>
+        <div id="death-items" class="death-items"></div>
+        <div id="death-meta" class="death-meta"></div>
+        <button id="btn-death-exit" class="cta-btn" data-start type="button">EXIT</button>
+        <div class="menu-hint">A / START: EXIT TO CHARACTER SELECT</div>
+      </div>
+    </div>
+
+    <div id="hero-overlay" class="cs-root">
+      <div class="cs-top">
+        <div class="cs-head">CHOOSE YOUR PAINTER <span id="cs-mode" class="cs-mode">ISLANDS</span></div>
+        <div class="cs-tabs"><button id="btn-hero-swordsman" data-h="swordsman" class="cs-tab" type="button">THE HUEKEEPER</button><button id="btn-hero-gunslinger" data-h="gunslinger" class="cs-tab" type="button">SPLATTER JACK</button></div>
+      </div>
+      <div class="cs-panel">
+        <div id="cs-name" class="cs-name"></div>
+        <div id="cs-title" class="cs-title"></div>
+        <div id="cs-abil" class="cs-abil"></div>
+        <div id="cs-story" class="cs-story"></div>
+        <div id="cs-loadout" class="cs-loadout">
+          <div class="cs-row" data-row="0"><div class="cs-label">SKIN</div><div id="cs-skins" class="cs-chips"></div></div>
+          <div class="cs-row" data-row="1"><div class="cs-label">ALT ABILITY</div><div id="cs-alts" class="cs-chips"></div></div>
+          <div id="cs-lock" class="cs-lock"></div>
+        </div>
+        <div class="cs-actions"><button id="btn-cs-back" class="cs-btn secondary" type="button">B BACK</button><button id="btn-cs-confirm" class="cs-btn" type="button">A CHOOSE</button></div>
+      </div>
+      <div id="cs-hint" class="cs-hint"></div>
+    </div>

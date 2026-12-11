@@ -523,6 +523,10 @@ export class SoundManager {
     if (muted) this.stopRecallChannel();
   }
 
+  public isMutedNow(): boolean {
+    return this.muted;
+  }
+
   public toggleMute(): boolean {
     this.setMuted(!this.muted);
     return this.muted;

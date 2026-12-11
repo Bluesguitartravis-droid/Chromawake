@@ -1,4 +1,4 @@
-export type ScreenState = 'title' | 'playing' | 'boon' | 'gameover';
+export type ScreenState = 'title' | 'playing' | 'boon' | 'gameover' | 'dead';
 
 export type EnemyKind = 'ash_porter' | 'gull_drone' | 'rope_wight' | 'dock_capstan';
 

@@ -79,6 +79,9 @@ export class PadMenu {
       target.click();
     } else if (pad.consume('start') && overlay.id === 'pause-overlay') {
       document.getElementById('btn-resume')?.click();
+    } else if (overlay.querySelector('button[data-start]') && pad.consume('start')) {
+      // v0.4.0: Start presses the overlay's [data-start] button (intro "PRESS ANY BUTTON", death splash EXIT).
+      overlay.querySelector<HTMLButtonElement>('button[data-start]')?.click();
     } else if (pad.consume('b') || pad.consume('start')) {
       // B (or Start) backs out of overlays that have a [data-back] button (e.g. the Islands shrine menu).
       overlay.querySelector<HTMLButtonElement>('button[data-back]')?.click();

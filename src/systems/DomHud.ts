@@ -59,6 +59,8 @@ export class DomHud {
   private pauseBtn: HTMLButtonElement;
 
   private titleOverlay: HTMLElement;
+  /** v0.4.0: the main menu card shows only in the title's 'menu' view (not on the intro / character select). */
+  public menuVisible = true;
   private boonOverlay: HTMLElement;
   private boonGrid: HTMLElement;
   private pauseOverlay: HTMLElement;
@@ -428,8 +430,8 @@ export class DomHud {
 
   public sync(snap: GameStateSnapshot, shieldThreshold: number): void {
     const onTitle = snap.screen === 'title';
-    this.hudTop.style.display = onTitle ? 'none' : 'flex';
-    this.titleOverlay.classList.toggle('show', onTitle);
+    this.hudTop.style.display = onTitle || snap.screen === 'dead' ? 'none' : 'flex';
+    this.titleOverlay.classList.toggle('show', onTitle && this.menuVisible);
     this.pauseOverlay.classList.toggle('show', snap.paused && snap.screen === 'playing');
     this.gameoverOverlay.classList.toggle('show', snap.screen === 'gameover');
 

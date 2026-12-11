@@ -1,6 +1,6 @@
 {
   "name": "chromawake-3d",
-  "version": "0.3.11",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "CHROMAWAKE isometric 3D (Three.js), forked from Pillowfort output",

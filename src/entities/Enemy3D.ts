@@ -77,6 +77,8 @@ export class Enemy3D {
   /** Boss placeholder: uniform size multiplier (model, radius, shadow, area attack). */
   public sizeScale = 1;
   public isBoss = false;
+  /** v0.4.0 run stats: every point of HP removed from any enemy (death splash DAMAGE DEALT). */
+  public static damageSink: ((amount: number, e: Enemy3D) => void) | null = null;
   /** ISLANDS mode bookkeeping: which island spawned it, XP on kill, damage per hit. */
   public islandIndex = -1;
   public xpValue = 0;
@@ -341,7 +343,9 @@ export class Enemy3D {
     if (!this.alive) return { killed: false, damage: 0 };
     if (this.untouchable) return { killed: false, damage: 0 };
     amount = Math.max(1, Math.round(amount * this.shieldMult * this.vulnMult));
+    const hp0 = this.hp;
     this.hp = Math.max(0, this.hp - amount);
+    Enemy3D.damageSink?.(hp0 - this.hp, this);
     this.damaged = true;
     this.paintedLevel = Math.min(1, this.paintedLevel + 0.55);
     this.hitFlashTimer = 0.095;
