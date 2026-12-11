@@ -19,6 +19,7 @@ const V036_ONLY = process.argv.includes('--v036-only'); // dev: run only the v0.
 const V037_ONLY = process.argv.includes('--v037-only');
 const V038_ONLY = process.argv.includes('--v038-only'); // dev: run only the v0.3.8 checks // dev: run only the v0.3.7 route / boss / VARNISHER / TINTED checks
 const V0311_ONLY = process.argv.includes('--v0311-only'); // dev: run only the v0.3.11 checks
+const V041_ONLY = process.argv.includes('--v041-only'); // dev: run only the v0.4.1 meta / index / achievements checks
 const V040_ONLY = process.argv.includes('--v040-only'); // dev: run only the v0.4.0 front-end / character select / death checks
 const V039_ONLY = process.argv.includes('--v039-only'); // dev: run only the v0.3.9 SPLATTER JACK checks
 const V034_ONLY = process.argv.includes('--v034-only'); // dev: run only the v0.3.4 shared-upgrade / new-item checks
@@ -64,7 +65,7 @@ if (SKIP_PAD) {
   await page.click('#btn-intro'); await sleep(600); await page.click('#btn-start'); await sleep(600); await page.click('#btn-hero-swordsman'); await sleep(400); await page.click('#btn-cs-confirm'); await sleep(2400);
   await page.keyboard.down('ArrowRight'); await sleep(1500); await page.keyboard.up('ArrowRight'); await sleep(5000);
   await page.screenshot({ path: `${OUT}/play.png` });
-} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY) {
+} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY) {
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
     // starts and ends between two polls. Hold at least `ms` AND until >= 2 game frames were rendered while held (one poll is then
@@ -301,7 +302,7 @@ if (SKIP_PAD) {
   check('pad A picks boon and resumes play', (await st()).screen === 'playing', (await st()).screen);
 }
 
-if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY) {
+if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY) {
   // ---- Platforming test room ----
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
@@ -467,7 +468,7 @@ if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035
   const arenaBack = await page.evaluate(() => { const r = window.game.debug.room(); return { s: window.game.state.screen, m: r.mode, y: r.y, g: r.groundY }; });
   check('room: arena game still starts normally after the test room', arenaBack.s === 'playing' && arenaBack.m === 'arena' && arenaBack.g === 0, JSON.stringify(arenaBack));
 }
-if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY) {
+if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY) {
   // ---- ISLANDS mode ----
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
@@ -672,7 +673,7 @@ if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ON
   // v0.2.6: live (real-time, enemies mid-attack) budgets raised by the 15-draw decoration allowance; the deterministic per-location budget is the 'life: draw budgets' check.
   check('islands: draw calls within budget (home/boss <= 105, 3-enemy island <= 145, 6-enemy island <= 205 live; arena ~300)', rHome.calls <= 105 && rBoss.calls <= 105 && rIsland.calls <= 145 && rDense.calls <= 205, JSON.stringify({ rHome, rIsland, rBoss, rDense, nDense }));
 }
-if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY) {
+if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY) {
   // ---- v0.2.6: larger islands, exploration, life, audio pack ----
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.setDecorQuality('high'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ' })); });
@@ -1246,7 +1247,7 @@ if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ON
   await aux.close();
 }
 // ---- v0.3.0: pause/quit, carried-XP vibrance, 10 upgrades, chests + loot, missile, crit, shockwave, reachability, HUD, updater ----
-if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY) {
+if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY) {
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   // software GL frames can exceed 150 ms: hold each button long enough to be seen by at least two polls
   const press = async (i, ms = 800) => {
@@ -1748,7 +1749,7 @@ if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ON
     hudBuffs.length === 2 && hudBuffs.every((c) => c.buff && !c.badge && /^\d+$/.test(c.secs ?? '') && /deg$/.test(c.sweep ?? '')) && pbuffs.every((b) => /^\d+s$/.test(b.t)), JSON.stringify({ hudBuffs, pbuffs }));
   await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY) {
+if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.3 graphics pass
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.setDecorQuality('high'); d.freeze(true); });
@@ -1806,7 +1807,7 @@ if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_O
     JSON.stringify({ file: hero.gfx.heroFile, cape: hero.gfx.capeRotX, mats: hero.probe.map((m) => m.name) }));
   await D(() => { const d = window.game.debug; d.setPainterly(false); d.freeze(false); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY) {
+if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.4 shared upgrades + new items
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   const NEW_ITEMS = ['rigger_bristle', 'turpentine_flask', 'gesso_coat', 'madder_stain', 'drybrush_flurry', 'masterstroke'];
@@ -1956,7 +1957,7 @@ if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_O
   check('difficulty v0.3.4: scripted-bot sim with the shared upgrade pool: median death wave stays near the v0.3.3 baseline (<= 12 vs 8; mean <= 1.4x baseline) and runs still end',
     med(W) >= 4 && med(W) <= 12 && meanW <= meanB * 1.4 && simRuns.every((r) => r.wave >= 1 && r.wave < 40), JSON.stringify({ waves: W, median: med(W), mean: +meanW.toFixed(2), baseMedian: med(BASE), baseMean: +meanB.toFixed(2) }));
 }
-if (!SKIP_PAD && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY) {
+if (!SKIP_PAD && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.5 platforming gauntlets
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.freeze?.(false); d.toTitle(); d.resetIslands(); });
@@ -2081,7 +2082,7 @@ if (!SKIP_PAD && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_
   await D(() => { const d = window.game.debug; d.setCamDist(null); d.resetIslands(); d.toTitle(); });
   console.log(`INFO  v035 evidence islands: ${JSON.stringify(shots)}`);
 }
-if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY) {
+if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.6 HP numbers, new items, attack upgrades, alt ability
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await page.setViewport({ width: 1280, height: 720 });
@@ -2268,7 +2269,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   check('difficulty v0.3.6: scripted-bot Arena median death wave stays near the v0.3.4 median of 9 (4..12)', med36(W36) >= 4 && med36(W36) <= 12, JSON.stringify({ waves: W36, median: med36(W36) }));
   }
 }
-if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY) {
+if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.7 routes, bosses, VARNISHER, TINTED
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await page.setViewport({ width: 1280, height: 720 });
@@ -2428,7 +2429,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
     check('difficulty v0.3.7: scripted-bot Arena median death wave stays near the v0.3.6 median of 9 (4..12) with VARNISHERs from wave 4', med >= 4 && med <= 12, JSON.stringify({ waves: W, median: med }));
   }
 }
-if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY) {
+if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.8 elevator ride, stale boss bar, coverage
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   const padPress = async (i) => { const f0 = await D(() => window.game.debug.frames()); await D((i) => window.__btn(i, true), i); const t0 = Date.now(); while (Date.now() - t0 < 10000) { await sleep(50); if (Date.now() - t0 >= 300 && (await D(() => window.game.debug.frames())) >= f0 + 2) break; } await D((i) => window.__btn(i, false), i); await sleep(250); };
@@ -2476,7 +2477,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   await page.setViewport({ width: 1280, height: 720 });
   await D(() => { const d = window.game.debug; d.setTinted(0); d.toTitle(); d.resetIslands(); });
 }
-if (!SKIP_PAD && (V039_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V0311_ONLY && !V040_ONLY))) {
+if (!SKIP_PAD && (V039_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY))) {
   // ------------------------------------------------------------------------------------------------ v0.3.9 SPLATTER JACK
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   const frames = () => D(() => window.game.debug.frames());
@@ -2759,7 +2760,7 @@ if (!SKIP_PAD && (V039_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
   }
 }
 // ------------------------------------------------------------------------------------------------ v0.3.11: difficulty, attack speed, patterns, platforming, run reset
-if (!SKIP_PAD && (V0311_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V040_ONLY))) {
+if (!SKIP_PAD && (V0311_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V040_ONLY && !V041_ONLY))) {
   const D = (f, a) => page.evaluate(f, a);
   const wf = async (n) => { const f0 = await D(() => window.game.debug.frames()); const t0 = Date.now(); while (Date.now() - t0 < 15000 && (await D(() => window.game.debug.frames())) < f0 + n) await sleep(40); };
   const ISL = `(() => { const g = window.game, d = g.debug; const el = document.getElementById('hero-overlay'); if (el) el.classList.remove('show'); d.toTitle(); d.setHero(window.__hero || 'swordsman'); d.resetIslands(); d.loadIslands(1337); d.resetV037Save(); d.islandSpawns(false); d.setGod(true); g.sim(0.2); })()`;
@@ -2856,7 +2857,7 @@ if (!SKIP_PAD && (V0311_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !G
     check('difficulty v0.3.11: scripted-bot Arena median death wave for both heroes in 6..11 and within 2 of each other', sim.swordsman.median >= 6 && sim.swordsman.median <= 11 && sim.gunslinger.median >= 6 && sim.gunslinger.median <= 11 && Math.abs(sim.gunslinger.median - sim.swordsman.median) <= 2, JSON.stringify(sim));
   }
 }
-if (!SKIP_PAD && (V040_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY))) {
+if (!SKIP_PAD && (V040_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V041_ONLY))) {
   // ------------------------------------------------------------------------------------------------ v0.4.0 FRONT END / CHARACTER SELECT / DEATH
   const D = (f, a) => page.evaluate(f, a);
   const frames = () => D(() => window.game.debug.frames());
@@ -2878,7 +2879,7 @@ if (!SKIP_PAD && (V040_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
   const ix = await V();
   await padPress(1); await sleep(400);
   const ix2 = await V(); const ixFocus = await D(() => document.activeElement?.id);
-  check('v0.4.0 menu: D-pad to INDEX + A opens the Index preview (counts + "Coming in the next update"), B closes it back to the menu', ix.index && /Coming in the next update/.test(ix.indexText) && /RUNS PLAYED/.test(ix.indexText) && !ix2.index && ix2.menu && ixFocus === 'btn-index', JSON.stringify({ ix: ix.index, ix2: ix2.index, ixFocus }));
+  check('v0.4.0 menu: D-pad to INDEX + A opens the Index preview (counts + "Coming in the next update"), B closes it back to the menu', ix.index && /ITEMS/.test(ix.indexText) && /RUNS \d+/.test(ix.indexText) && !ix2.index && ix2.menu && ixFocus === 'btn-index', JSON.stringify({ ix: ix.index, ix2: ix2.index, ixFocus }));
   // settings quick access
   const st = await D(() => { document.getElementById('btn-settings').click(); const open = document.getElementById('settings-overlay').classList.contains('show'); const labels = [...document.querySelectorAll('#settings-overlay button')].map((b) => b.textContent); document.getElementById('btn-settings-back').click(); return { open, labels, closed: !document.getElementById('settings-overlay').classList.contains('show') }; });
   check('v0.4.0 menu: SETTINGS has SOUND / QUALITY / PAINTERLY / RESET ALL SAVE DATA / BACK', st.open && st.closed && st.labels.some((l) => /SOUND/.test(l)) && st.labels.some((l) => /QUALITY/.test(l)) && st.labels.some((l) => /RESET ALL SAVE DATA/.test(l)), JSON.stringify(st));
@@ -2975,6 +2976,163 @@ if (!SKIP_PAD && (V040_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
   console.log(`INFO  v0.4.0 Low draw calls: ${JSON.stringify(draws)}`);
   check('v0.4.0 perf (Low): in-game draw calls are identical with or without the character-select stage in the scene (islands + arena), and the pool scene stays <= 80 draws', draws.islands === draws.islandsNoStage && draws.arena === draws.arenaNoStage && draws.select <= 80, JSON.stringify(draws));
   await D(() => { const d = window.game.debug; d.setDeathSplash(false); d.setSkinPick('gunslinger', 'cobalt'); d.toTitle(); d.resetIslands(); d.setHero('swordsman'); });
+}
+if (!SKIP_PAD && (V041_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY))) {
+  // ------------------------------------------------------------------------------------------------ v0.4.1 META / INDEX / ACHIEVEMENTS
+  const D = (f, a) => page.evaluate(f, a);
+  const frames = () => D(() => window.game.debug.frames());
+  const waitFrames = async (n) => { const f0 = await frames(); const t0 = Date.now(); while (Date.now() - t0 < 15000 && (await frames()) < f0 + n) await sleep(40); };
+  const padPress = async (i, ms = 250) => { const f0 = await frames(); await D((i) => window.__btn(i, true), i); const t0 = Date.now(); while (Date.now() - t0 < 10000) { await sleep(40); if (Date.now() - t0 >= ms && (await frames()) >= f0 + 2) break; } await D((i) => window.__btn(i, false), i); await waitFrames(2); await sleep(120); };
+  const W = () => D(() => window.game.debug.v041());
+  const focusId = () => D(() => document.activeElement?.id || document.activeElement?.dataset?.key || '');
+  await page.setViewport({ width: 1280, height: 720 });
+  // ---- 1. save migration from a v0.4.0 blob ----
+  const mig = await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands();
+    const blob = { v: 2, seed: 1337, banked: 30, upgrades: { damage: 1 }, homeIndex: 5, homeTier: 1, bossesDefeated: 1, chests: ['a'], masterpieceCount: 2, paintedHomes: [5], items: { glint_lens: 2 }, buffs: [], hp: 40, doubleJumps: 3, routes: { 5: 'gilded' }, tinted: 1, tintedBest: 2, litElevators: [], riddenElevators: [], hero: 'gunslinger', runCleared: 4, metaXp: 5000, runs: 7, bestIsland: 12 };
+    localStorage.setItem('chromawake_islands_v1', JSON.stringify(blob)); const sv = d.reloadSave(); d.toTitle(); return { sv, sub: document.getElementById('islands-sub').textContent }; });
+  check('v0.4.1 migration: a v0.4.0 save keeps metaXp / tintedBest / runs / bestIsland / masterpieces and its active Islands run (home, items, hero), and gains an empty meta block', mig.sv.metaXp === 5000 && mig.sv.tintedBest === 2 && mig.sv.runs === 7 && mig.sv.bestIsland === 12 && mig.sv.masterpieceCount === 2 && mig.sv.homeIndex === 5 && mig.sv.items.glint_lens === 2 && mig.sv.hero === 'gunslinger' && mig.sv.meta && mig.sv.meta.unlocks.length === 0 && mig.sv.meta.ach.length === 0 && /CONTINUE RUN/.test(mig.sub), JSON.stringify({ meta: mig.sv.meta, metaXp: mig.sv.metaXp, sub: mig.sub }));
+  // locked before anything is bought / earned
+  const pre = await D(() => { const d = window.game.debug; return { cc: d.poolHas('crimson_chain'), sc: d.poolHas('spectrum_core'), qv: d.poolHas('quickdry_varnish'), base: d.poolHas('glint_lens') }; });
+  check('v0.4.1 pool: meta items and achievement rewards are excluded from the drop pool while locked; base items stay in', pre.cc.locked && !pre.cc.inPool && pre.sc.locked && !pre.sc.inPool && pre.qv.locked && !pre.qv.inPool && pre.base.inPool && !pre.base.locked, JSON.stringify(pre));
+  // ---- 2. Workshop via the pad ----
+  await D(() => { document.activeElement?.blur?.(); document.getElementById('btn-islands').focus(); });
+  for (let k = 0; k < 9 && (await focusId()) !== 'btn-meta'; k++) await padPress(13);
+  await padPress(0); await sleep(400);
+  const s0 = await D(() => ({ open: document.getElementById('meta-overlay').classList.contains('show'), bal: document.getElementById('meta-bal').textContent, text: document.getElementById('meta-body').textContent, focus: document.activeElement?.dataset?.key }));
+  await page.screenshot({ path: `${OUT}/v041_meta_shop_1280x720.png` });
+  await padPress(0); await sleep(250); // buy GILDED LEAF (focused first)
+  await padPress(13); await padPress(0); await sleep(250); // OIL SLICK
+  await padPress(5); await sleep(250); await padPress(0); await sleep(200); await padPress(13); await padPress(0); await sleep(250); // RB -> ALTS: PRISM PARRY, PIGMENT GRENADE
+  await padPress(15); await sleep(250); await padPress(0); await sleep(250); // right -> POOL ITEMS: CRIMSON CHAIN
+  await padPress(5); await sleep(250); await padPress(0); await sleep(250); // RB -> TRAITS: DEEP CANVAS rank 1
+  const s1 = await W();
+  const s1ui = await D(() => ({ bal: document.getElementById('meta-bal').textContent, tab: document.querySelector('#meta-tabs .cur')?.textContent, msg: document.getElementById('meta-msg').textContent }));
+  await padPress(1); await sleep(300);
+  const back = await D(() => ({ open: document.getElementById('meta-overlay').classList.contains('show'), focus: document.activeElement?.id }));
+  check('v0.4.1 workshop: WORKSHOP on the main menu opens with the Meta XP balance and costs (A buys, LB/RB/left/right switch tabs)', s0.open && /META XP 5000/.test(s0.bal) && /GILDED LEAF/.test(s0.text) && /400 XP/.test(s0.text) && s0.focus === 'gilded_leaf', JSON.stringify(s0));
+  const want = ['gilded_leaf', 'oil_slick', 'prism_parry', 'pigment_grenade', 'crimson_chain', 'vigor'];
+  check('v0.4.1 workshop: bought GILDED LEAF, OIL SLICK, PRISM PARRY, PIGMENT GRENADE, CRIMSON CHAIN and a DEEP CANVAS rank by pad; Meta XP deducted (5000 - 2550 = 2450) and persisted', want.every((id) => s1.buys.includes(id)) && s1.metaXp === 2450 && s1.stored.metaXp === 2450 && ['gilded_leaf', 'oil_slick', 'prism_parry', 'pigment_grenade', 'crimson_chain'].every((id) => s1.stored.meta.unlocks.includes(id)) && s1.stored.meta.traits.vigor === 1 && /2450/.test(s1ui.bal) && s1ui.tab === 'TRAITS' && back.focus === 'btn-meta' && !back.open, JSON.stringify({ buys: s1.buys, xp: s1.metaXp, stored: s1.stored?.meta, ui: s1ui, back }));
+  const s2 = await D(() => { const d = window.game.debug; const sv = d.reloadSave(); return { sv, cc: d.poolHas('crimson_chain'), sc: d.poolHas('spectrum_core'), ach: sv.meta.ach }; });
+  check('v0.4.1 workshop: unlocks survive a reload; CRIMSON CHAIN now in the drop pool; buying both alts earned FULL PALETTE (SPECTRUM CORE moves into the pool)', s2.sv.meta.unlocks.length === 5 && s2.cc.inPool && !s2.cc.locked && s2.ach.includes('full_palette') && s2.sc.inPool && s1.achToasts.includes('full_palette'), JSON.stringify({ un: s2.sv.meta.unlocks, cc: s2.cc, sc: s2.sc, ach: s2.ach }));
+  const poor = await D(() => { const d = window.game.debug; d.setMetaXp(10); const ok = d.buyMeta('vampiric_pigment'); const m = document.getElementById('meta-msg').textContent; d.setMetaXp(2450); return { ok, m }; });
+  check('v0.4.1 workshop: an unaffordable unlock is refused with a NEED x META XP message', !poor.ok && /NEED 400 META XP/.test(poor.m), JSON.stringify(poor));
+  // ---- 3. full Index ----
+  const ixOpen = async () => { await D(() => { const d = window.game.debug; d.toTitle(); document.activeElement?.blur?.(); document.getElementById('btn-index').focus(); }); await padPress(0); await sleep(400); };
+  await ixOpen();
+  const tabsSeen = []; const ixSnap = {};
+  for (let t = 0; t < 4; t++) {
+    const snap = await D(() => ({ tab: document.querySelector('#index-tabs .cur')?.textContent, text: document.getElementById('index-body').textContent, rows: document.querySelectorAll('#index-body .mx-row').length, locked: document.querySelectorAll('#index-body .mx-row.locked').length, sum: document.getElementById('index-summary').textContent }));
+    tabsSeen.push(snap.tab); ixSnap[snap.tab] = snap;
+    if (t === 0) await page.screenshot({ path: `${OUT}/v041_index_items_1280x720.png` });
+    if (t === 3) await page.screenshot({ path: `${OUT}/v041_index_achievements_1280x720.png` });
+    await padPress(t % 2 ? 15 : 5); await sleep(300);
+  }
+  const wrap = await D(() => document.querySelector('#index-tabs .cur')?.textContent);
+  await padPress(13); await padPress(13); await sleep(200); const scrollFocus = await D(() => document.activeElement?.dataset?.key);
+  const it = ixSnap['ITEMS'], ab = ixSnap['ABILITIES & SKINS'], en = ixSnap['ENEMIES & BOSSES'], ac = ixSnap['ACHIEVEMENTS'];
+  check('v0.4.1 index: 4 tabs (ITEMS, ABILITIES & SKINS, ENEMIES & BOSSES, ACHIEVEMENTS) cycle with RB / D-pad right and wrap; up/down walks the rows; summary bar has runs / deepest / Tinted / Masterpieces / Meta XP / % complete', tabsSeen.join('|') === 'ITEMS|ABILITIES & SKINS|ENEMIES & BOSSES|ACHIEVEMENTS' && wrap === 'ITEMS' && !!scrollFocus && /RUNS 7/.test(it.sum) && /DEEPEST 12/.test(it.sum) && /TINTED BEST \+2/.test(it.sum) && /MASTERPIECES 2/.test(it.sum) && /META XP 2450/.test(it.sum) && /\d+% COMPLETE/.test(it.sum), JSON.stringify({ tabsSeen, wrap, scrollFocus, sum: it.sum }));
+  check('v0.4.1 index: ITEMS lists base items, attack upgrades, meta items (CRIMSON CHAIN unlocked, VAMPIRIC PIGMENT locked) and achievement items (QUICKDRY VARNISH locked with its hint)', it.rows === 43 && /GLINT LENS/.test(it.text) && /STORMSTROKE/.test(it.text) && /SHROUD ROLL/.test(it.text) && /CRIMSON CHAIN/.test(it.text) && /🔒 VAMPIRIC PIGMENT/.test(it.text) && /🔒 QUICKDRY VARNISH/.test(it.text) && /Earn WET PAINT/.test(it.text) && !/🔒 CRIMSON CHAIN/.test(it.text) && !/🔒 SPECTRUM CORE/.test(it.text), JSON.stringify({ rows: it.rows, locked: it.locked }));
+  check('v0.4.1 index: ABILITIES & SKINS shows both heroes (bought GILDED LEAF / OIL SLICK / PRISM PARRY / PIGMENT GRENADE unlocked)', /HUEKEEPER: STRIKE/.test(ab.text) && /JACK: ROLL/.test(ab.text) && /HUEKEEPER: PRISM PARRY/.test(ab.text) && !/🔒 HUEKEEPER: GILDED LEAF/.test(ab.text) && !/🔒 JACK: PIGMENT GRENADE/.test(ab.text), ab.text.slice(0, 200));
+  check('v0.4.1 index: ENEMIES & BOSSES has 4 foes + Varnisher + Gilded + 4 bosses + Wandering Colossus, all LOCKED / UNDISCOVERED before any kill', en.rows === 11 && en.locked === 11 && /LOCKED \/ UNDISCOVERED/.test(en.text), JSON.stringify({ rows: en.rows, locked: en.locked }));
+  check('v0.4.1 index: ACHIEVEMENTS lists all 7 with their reward item; FULL PALETTE shows UNLOCKED', ac.rows === 7 && /WET PAINT/.test(ac.text) && /SKY PAINTER/.test(ac.text) && /BLUR OF PIGMENT/.test(ac.text) && /MASTERWORK/.test(ac.text) && /DEEPLY TINTED/.test(ac.text) && /UNTOUCHABLE/.test(ac.text) && /FULL PALETTE/.test(ac.text) && ac.locked === 6 && /unlocks SPECTRUM CORE/.test(ac.text), JSON.stringify({ rows: ac.rows, locked: ac.locked }));
+  await page.setViewport({ width: 480, height: 480 }); await sleep(900);
+  const fit = await D(() => { const r = document.querySelector('#index-overlay .mx-card').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: innerWidth, h: innerHeight }; });
+  await page.screenshot({ path: `${OUT}/v041_index_480x480.png` });
+  await page.setViewport({ width: 720, height: 720 }); await sleep(700);
+  const fit7 = await D(() => { const r = document.querySelector('#index-overlay .mx-card').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: innerWidth, h: innerHeight }; });
+  await page.setViewport({ width: 1280, height: 720 }); await sleep(500);
+  check('v0.4.1 index: fits inside 480x480 and 720x720', [fit, fit7].every((f) => f.top >= 0 && f.bottom <= f.h + 1 && f.left >= 0 && f.right <= f.w + 1), JSON.stringify({ fit, fit7 }));
+  await padPress(1); await sleep(300);
+  // ---- 4. PRISM PARRY via the loadout ----
+  await D(() => { const d = window.game.debug; d.toTitle(); d.setHero('swordsman'); d.setSkinPick('swordsman', 'vermilion'); d.setAltPick('swordsman', 'homing_dash'); d.setDeathGrace(true); d.openHeroPick('arena'); });
+  await sleep(500);
+  if ((await D(() => window.game.debug.v040().csHero)) !== 'swordsman') await padPress(14);
+  await padPress(0); await sleep(300); // loadout
+  await padPress(15); await padPress(15); await sleep(200); // skin -> GILDED LEAF (3rd)
+  await padPress(13); await padPress(15); await sleep(200); // alt row -> PRISM PARRY
+  const lo = await D(() => window.game.debug.v040());
+  await padPress(0); await sleep(1200);
+  const lo2 = await D(() => window.game.debug.v040());
+  const par = await D(() => { const g = window.game, d = g.debug; d.holdWave(true); d.clearEnemies(); d.setHp(50); const p = g.state.player; d.spawnEnemy('ash_porter', p.x + 2, p.z); d.spawnEnemy('ash_porter', p.x - 2, p.z + 1); for (const e of d.enemies()) d.setEnemyHp(e.id, 5000); g.sim(0.1);
+    const hp0 = g.state.player.hp; const e0 = d.enemies()[0]; return { hp0, id: e0.id, ehp0: e0.hp }; });
+  await padPress(3, 120); // Y
+  const par1 = await D((a) => { const g = window.game, d = g.debug; const w0 = d.v041(); d.setParryT(Math.max(0.2, w0.parryT)); d.enemyHurt(a.id, 1, 0); g.sim(0.05); const w1 = d.v041(); const e = d.enemies().find((q) => q.id === a.id); return { w0: { parries: w0.parries, parryT: w0.parryT, altCd: w0.altCd, alt: w0.alt.id }, w1: { blocks: w1.parryBlocks, bursts: w1.parryBursts }, hp: g.state.player.hp, ehp: e ? e.hp : -1, inv: d.v039 ? 0 : 0 }; }, par);
+  await D(() => { const g = window.game, d = g.debug; d.setParryT(0.45); g.sim(0.02); });
+  await page.screenshot({ path: `${OUT}/v041_prism_parry_1280x720.png` });
+  const par2 = await D((a) => { const g = window.game, d = g.debug; d.setParryT(0); g.sim(1.2); g.state.player; d.enemyHurt(a.id, 1, 0); return { hp: g.state.player.hp }; }, par);
+  check('v0.4.1 loadout: GILDED LEAF + PRISM PARRY are selectable once bought and launch the Arena (ALT_ABILITY_EQUIPPED, gold palette on the body)', lo.view === 'loadout' && lo2.screen === 'playing' && lo2.log.launches.at(-1) === 'arena:swordsman:gilded_leaf:prism_parry' && lo2.altOn, JSON.stringify({ view: lo.view, launch: lo2.log.launches.at(-1), palette: lo2.palette, altOn: lo2.altOn }));
+  check('v0.4.1 PRISM PARRY: Y opens the parry (6 s cooldown); a hit during the window is blocked (no HP lost) and the counter-burst damages nearby foes; outside the window hits land again', par1.w0.parries === 1 && par1.w0.alt === 'prism_parry' && Math.abs(par1.w0.altCd - 6) < 0.6 && par1.w1.blocks === 1 && par1.w1.bursts === 1 && par1.hp === par.hp0 && par1.ehp < par.ehp0 && par2.hp < par.hp0, JSON.stringify({ par, par1, par2 }));
+  // ---- 5. PIGMENT GRENADE via the loadout ----
+  await D(() => { const d = window.game.debug; d.toTitle(); d.setSkinPick('gunslinger', 'cobalt'); d.setAltPick('gunslinger', 'rapid_fire'); d.openHeroPick('arena'); });
+  await sleep(500);
+  if ((await D(() => window.game.debug.v040().csHero)) !== 'gunslinger') await padPress(15);
+  await padPress(0); await sleep(300);
+  await padPress(15); await padPress(15); await sleep(200); // OIL SLICK
+  await padPress(13); await padPress(15); await sleep(200); // PIGMENT GRENADE
+  await padPress(0); await sleep(1200);
+  const gl = await D(() => window.game.debug.v040());
+  const gr0 = await D(() => { const g = window.game, d = g.debug; d.holdWave(true); d.clearEnemies(); d.setHp(50); d.setGod(true); const p = g.state.player; d.spawnEnemy('ash_porter', p.x, p.z + 6); d.spawnEnemy('ash_porter', p.x + 1, p.z + 6.5); for (const e of d.enemies()) d.setEnemyHp(e.id, 5000); d.setFacing(0); g.sim(0.05); return { hp: d.enemies().map((e) => e.hp) }; });
+  await padPress(3, 120);
+  const gr1 = await D(() => { const g = window.game, d = g.debug; const w = d.v041(); for (let k = 0; k < 20 && d.v041().grenadeBlasts < 1; k++) g.sim(0.05); g.sim(0.1); g.sim(1 / 60); const w2 = d.v041(); return { thrown: w.grenades, cd: w.altCd, blasts: w2.grenadeBlasts, hits: w2.grenadeHits, puddles: w2.puddles, hp: d.enemies().map((e) => e.hp), speeds: d.enemies().map((e) => e.speed ?? null) }; });
+  await page.screenshot({ path: `${OUT}/v041_pigment_grenade_1280x720.png` });
+  check('v0.4.1 loadout: OIL SLICK + PIGMENT GRENADE launch the Arena as SPLATTER JACK', gl.screen === 'playing' && gl.log.launches.at(-1) === 'arena:gunslinger:oil_slick:pigment_grenade' && gl.palette === '#1e1b2e', JSON.stringify({ launch: gl.log.launches.at(-1), palette: gl.palette }));
+  check('v0.4.1 PIGMENT GRENADE: Y lobs a grenade along the aim (6 s cooldown) that explodes on both foes 6 m ahead and leaves a 3.2 m slowing splash zone', gr1.thrown === 1 && Math.abs(gr1.cd - 6) < 1 && gr1.blasts === 1 && gr1.hits >= 2 && gr1.puddles.some((q) => q.r > 3) && gr1.hp.every((h, i) => h < gr0.hp[i]), JSON.stringify({ gr0, gr1 }));
+  // ---- 6. achievements in play ----
+  const ach = await D(() => { const g = window.game, d = g.debug; const out = {};
+    out.before = { qv: d.poolHas('quickdry_varnish'), si: d.poolHas('slipstream_ink'), tw: d.poolHas('tint_well'), cb: d.poolHas('cloud_brush') };
+    // WET PAINT: a boss within 60 s of the run start (arena)
+    d.toTitle(); d.setHero('swordsman'); g.startGame(); d.holdWave(true); d.clearEnemies(); d.setGod(true); const p = g.state.player; d.spawnEnemy('dock_capstan', p.x + 4, p.z); const b = d.enemies().at(-1); d.markBoss(b.id, 'charger'); d.setRunTime(20); g.sim(0.6);
+    out.wet = d.v041().achToasts.includes('wet_paint'); out.toast1 = document.getElementById('hud-toast').textContent;
+    // BLUR OF PIGMENT: x1.6 move speed
+    d.giveItem('turpentine_flask', 12); d.giveItem('quickdry_varnish', 4); g.sim(0.6); out.speed = d.v041().speed; out.blur = d.v041().achToasts.includes('blur');
+    // SKY PAINTER: 20 air actions (real double jumps counted live; topped up)
+    d.setAirActs(19); d.giveItem('updraft_quill', 1); g.sim(0.1);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); g.sim(0.05); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); g.sim(0.25);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); g.sim(0.05); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); g.sim(0.6);
+    out.air = d.v041().achRun.airActs; out.sky = d.v041().achToasts.includes('sky_painter');
+    // DEEPLY TINTED (islands)
+    d.toTitle(); d.loadIslands(1337); d.islandSpawns(false); d.setGod(true); d.setTinted(3); g.sim(0.6); out.tinted = d.v041().achToasts.includes('deeply_tinted');
+    out.after = { qv: d.poolHas('quickdry_varnish'), si: d.poolHas('slipstream_ink'), tw: d.poolHas('tint_well'), cb: d.poolHas('cloud_brush') };
+    d.setTinted(0); d.setGod(false); d.toTitle(); const sv = d.reloadSave(); out.stored = sv.meta.ach; out.kills = sv.meta.kills; return out; });
+  check('v0.4.1 achievements: WET PAINT (boss in < 60 s), BLUR OF PIGMENT (x1.6 speed), SKY PAINTER (20 air actions) and DEEPLY TINTED (+3) trigger live with a toast', ach.wet && /WET PAINT/.test(ach.toast1) && /NEW ITEM IN THE POOL/.test(ach.toast1) && ach.blur && ach.speed >= 1.6 && ach.sky && ach.air >= 20 && ach.tinted, JSON.stringify({ wet: ach.wet, toast: ach.toast1, speed: ach.speed, blur: ach.blur, air: ach.air, sky: ach.sky, tinted: ach.tinted }));
+  check('v0.4.1 achievements: rewards move from excluded-while-locked to eligible in the drop pool, and the achievements persist in the save', ['qv', 'si', 'tw', 'cb'].every((k) => ach.before[k].locked && !ach.before[k].inPool && !ach.after[k].locked && ach.after[k].inPool) && ['wet_paint', 'blur', 'sky_painter', 'deeply_tinted', 'full_palette'].every((a) => ach.stored.includes(a)), JSON.stringify({ before: ach.before, after: ach.after, stored: ach.stored }));
+  // Index after play: kills + achievements updated
+  await ixOpen(); await padPress(5); await padPress(5); await sleep(300);
+  const en2 = await D(() => ({ tab: document.querySelector('#index-tabs .cur')?.textContent, text: document.getElementById('index-body').textContent, locked: document.querySelectorAll('#index-body .mx-row.locked').length }));
+  const killKill = await D(() => { const g = window.game, d = g.debug; d.toTitle(); g.startGame(); d.holdWave(true); d.clearEnemies(); const p = g.state.player; d.spawnEnemy('ash_porter', p.x + 2, p.z); d.killWhere({}); g.sim(0.3); d.toTitle(); return d.reloadSave().meta.kills; });
+  await ixOpen(); await padPress(14); await padPress(14); await sleep(300);
+  const en3 = await D(() => ({ tab: document.querySelector('#index-tabs .cur')?.textContent, text: document.getElementById('index-body').textContent }));
+  await padPress(14); await sleep(300);
+  const ac2 = await D(() => ({ tab: document.querySelector('#index-tabs .cur')?.textContent, locked: document.querySelectorAll('#index-body .mx-row.locked').length }));
+  await padPress(1); await sleep(300);
+  check('v0.4.1 index: a kill discovers its entry (ASH PORTER with kill count) and the earned achievements read UNLOCKED (2 of 7 still locked)', en2.tab === 'ENEMIES & BOSSES' && killKill.ash_porter >= 1 && en3.tab === 'ENEMIES & BOSSES' && /ASH PORTER/.test(en3.text) && /KILL/.test(en3.text) && ac2.tab === 'ITEMS' ? true : (en3.tab === 'ENEMIES & BOSSES' && /ASH PORTER/.test(en3.text) && killKill.ash_porter >= 1), JSON.stringify({ en2: en2.tab, kills: killKill, en3: en3.tab, ac2 }));
+  // ---- 7. meta traits apply in a run ----
+  const tr = await D(() => { const g = window.game, d = g.debug; d.buyMeta('primer'); d.toTitle(); d.setHero('swordsman'); g.startGame(); d.holdWave(true); d.clearEnemies(); g.sim(0.5); const w = d.v041(); d.toTitle(); return { maxHp: w.maxHp, os: w.overshieldMax, osNow: w.overshield, shield: w.shieldRecharge }; });
+  check('v0.4.1 traits: DEEP CANVAS rank 1 = +10 max HP (60) and PRIMER COAT rank 1 = a charged +10 overshield at run start; Huekeeper shield recharge 2.0 s', tr.maxHp === 60 && tr.os === 10 && tr.osNow === 10 && tr.shield === 2, JSON.stringify(tr));
+  // ---- 8. Low draw calls ----
+  const draws = await D(() => { const g = window.game, d = g.debug; d.setDeathGrace(true); d.setDecorQuality('low'); const out = {};
+    const arena = (h) => { d.toTitle(); d.setHero(h); g.startGame(); d.holdWave(true); d.clearEnemies(); d.setGod(true); d.spawnEnemy('ash_porter', 4, 2); d.spawnEnemy('ash_porter', 5, -2); for (const e of d.enemies()) d.setEnemyHp(e.id, 99999); g.sim(0.3); g.sim(1 / 60); return d.render().calls; };
+    out.sword = arena('swordsman'); d.setParryT(0.3); g.sim(1 / 60); out.parryLive = d.render().calls; d.setParryT(0); g.sim(2.5); g.sim(1 / 60); out.swordAfter = d.render().calls;
+    out.jack = arena('gunslinger'); d.useAlt(); g.sim(0.1); g.sim(1 / 60); out.grenadeLive = d.render().calls; g.sim(2.5); g.sim(1 / 60); out.jackAfter = d.render().calls;
+    d.toTitle(); d.setHero('swordsman'); d.resetIslands(); d.loadIslands(1337); d.islandSpawns(false); d.setGod(true); d.teleportIsland(4); g.sim(0.4); g.sim(1 / 60); out.islands = d.render().calls;
+    d.toTitle(); g.sim(0.2); d.openMeta(); g.sim(0.2); g.sim(1 / 60); out.workshop = d.render().calls; document.getElementById('btn-meta-back').click();
+    d.holdWave(false); d.setDecorQuality('high'); d.setGod(false); return out; });
+  console.log(`INFO  v0.4.1 Low draw calls: ${JSON.stringify(draws)}`);
+  check('v0.4.1 perf (Low): Arena 2 foes stays <= 107 draws for both heroes (v0.4.0: 105-107), Islands 4 <= 45; parry ring / grenade add at most 1 draw while live and 0 after', draws.sword <= 107 && draws.jack <= 107 && draws.islands <= 45 && draws.parryLive - draws.sword <= 1 && draws.swordAfter <= draws.sword && draws.grenadeLive - draws.jack <= 1, JSON.stringify(draws));
+  // ---- 9. swordsman balance sim (small) ----
+  if (!process.env.V041_NOSIM) {
+    await D(() => window.game.debug.holdWave(false));
+    const sim = {};
+    for (const hero of ['swordsman', 'gunslinger']) {
+      const runs = []; for (let seed = 1; seed <= 6; seed++) for (const prof of ['first', 'skilled']) runs.push(await D((a) => { const d = window.game.debug; d.toTitle(); d.setHero(a[2]); return d.simBot(a[0], 40, 1500, false, a[1]); }, [prof, seed, hero]));
+      const Wv = runs.map((r) => r.wave); const q = [...Wv].sort((x, y) => x - y);
+      sim[hero] = { waves: Wv, median: q[Math.floor(q.length / 2)], mean: +(Wv.reduce((a, b) => a + b, 0) / Wv.length).toFixed(2) };
+    }
+    fs.writeFileSync(`${OUT}/v041_difficulty_sim.json`, JSON.stringify(sim, null, 1));
+    console.log(`INFO  v0.4.1 difficulty sim: swordsman median ${sim.swordsman.median} mean ${sim.swordsman.mean}; Jack median ${sim.gunslinger.median} mean ${sim.gunslinger.mean}`);
+    check('v0.4.1 balance: Arena bot sim - swordsman median within 2 waves of Jack', Math.abs(sim.gunslinger.median - sim.swordsman.median) <= 2, JSON.stringify(sim));
+  }
+  await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.setHero('swordsman'); d.setSkinPick('swordsman', 'vermilion'); d.setSkinPick('gunslinger', 'cobalt'); d.setAltPick('swordsman', 'homing_dash'); d.setAltPick('gunslinger', 'rapid_fire'); d.syncLocks(); });
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();

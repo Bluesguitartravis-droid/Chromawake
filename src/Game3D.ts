@@ -618,6 +618,7 @@ export class Game3D {
    * arena and the button was hidden there, so a paused arena run had no way out but RESUME.
    */
   public leaveMode(): void {
+    this.flushMeta();
     soundManager.play('ui_click', 0.85);
     if (this.recallHeld > 0) this.cancelRecallAudio(false);
     if (this.mode === 'testroom') this.unloadTestRoom();
@@ -1807,8 +1808,8 @@ export class Game3D {
     soundManager.unlock();
     soundManager.play('ui_click', 0.7);
     this.ixTab = 0;
-    this.renderIndex(true);
     this.frontEl('index-overlay')?.classList.add('show');
+    this.renderIndex(true);
     this.v040.indexOpens++;
   }
 
@@ -1849,8 +1850,8 @@ export class Game3D {
     this.shopTab = 0;
     const msg = this.frontEl('meta-msg');
     if (msg) msg.textContent = '';
-    this.renderMeta(true);
     this.frontEl('meta-overlay')?.classList.add('show');
+    this.renderMeta(true);
   }
 
   private renderMeta(focusFirst: boolean, focusKey?: string): void {
@@ -5426,6 +5427,8 @@ export class Game3D {
         setAirActs: (n: number) => { self.achRun.airActs = n; },
         setRunTime: (t: number) => { self.runStats.time = t; },
         achCheck: () => self.checkAchievements(),
+        setParryT: (t: number) => { self.parryT = t; self.ensureAltMeshes(); },
+        setFacing: (a: number) => { self.player.facingAngle = a; self.player.aimFacing = null; },
         heal: (n: number, src = 'debug') => self.healPlayer(n, src),
         hitPlayer: (amount: number) => { self.player.invulnTimer = 0; return self.player.takeHit(1, 0, amount); },
         playerDash: (dx: number, dz: number, frac = 0) => { self.player.resetDashCooldown(); return self.player.tryDash(dx, dz, frac); },
@@ -5481,6 +5484,7 @@ export class Game3D {
         loadTestRoom: () => self.loadTestRoom(),
         loadIslands: (seed?: number) => self.loadIslands(seed),
         toTitle: () => {
+          self.flushMeta();
           if (self.mode === 'testroom') self.unloadTestRoom();
           else if (self.mode === 'islands') self.unloadIslands();
           self.clearEntities();
