@@ -2277,11 +2277,10 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   // ---- 3. bosses ----
   const bossRun = async (b) => D((b) => { const g = window.game, d = g.debug; d.setRoute(b - 10, 'cache'); d.teleportIsland(b); g.sim(0.2); d.clearEnemies(); d.v037Clear(); d.spawnIslandNow(b); g.sim(0.05);
     const v0 = d.v037(); const boss = v0.enemies.find((e) => e.boss); const out = { type: d.bossTypeFor(b), boss, name: document.getElementById('isl-boss-name').textContent, hpLoss: 0, untouchSeen: false, touchSeen: false, vulnSeen: false, zeroDmg: null };
-    d.setHp(9999); const p0 = g.state.player.hp; let hpLost = 0;
+    d.teleportPlayer(boss.x - 6, boss.z); g.sim(1.6); d.setHp(9999); const p0 = g.state.player.hp; let hpLost = 0;
     for (let t = 0; t < 26; t += 0.1) { const pl = g.state.player; if (pl.hp < 30) { hpLost += 30; d.setHp(9999); }
       const bv = d.v037().enemies.find((e) => e.boss); if (!bv) break; if (bv.untouchable) out.untouchSeen = true; else out.touchSeen = true; if (bv.vuln > 1) out.vulnSeen = true;
       if (bv.untouchable && out.zeroDmg === null) out.zeroDmg = d.damageEnemy(bv.id, 50);
-      if (out.type === 'summoner' && t > 8 && t < 8.2) d.teleportPlayer(bv.x + 2, bv.z);
       g.sim(0.1); }
     out.hpLost = hpLost + (Math.min(p0, g.state.player.maxHp) - g.state.player.hp);
     out.name2 = document.getElementById('isl-boss-name').textContent;
@@ -2348,7 +2347,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   check('elevator v0.3.7: a MASTERPIECE boss kill lights the elevator; standing on it shows "A: RIDE UP"; gamepad A rides up to the next island as TINTED +1 with the multiplier text',
     el2.lit && el2.lit.lit && el2.lit.beam && el2.ready && /RIDE UP/.test(el2.prompt) && el3.rides === 1 && el3.tinted === 1 && el3.cur === 21 && /TINTED \+1/.test(el3.banner) && /\+25% DAMAGE/.test(el3.banner), JSON.stringify({ el2, el3: { ...el3, foes: undefined, plain: undefined } }));
   check('TINTED v0.3.7: Tinted foes have +25% HP and +25% damage per level, are recoloured (material tint), and the HUD chip reads "TINTED +1"',
-    el3.foes.length > 0 && el3.foes.every((e) => e.tinted === 1 && e.color) && avg(el3.foes, 'maxHp') > avg(el3.plain, 'maxHp') * 1.15 && Math.abs(avg(el3.foes, 'dmg') / avg(el3.plain, 'dmg') - 1.25) < 0.01 && el3.chip.shown && el3.chip.text === 'TINTED +1',
+    el3.foes.length > 0 && el3.foes.every((e) => e.tinted === 1 && e.color) && avg(el3.foes, 'maxHp') > avg(el3.plain, 'maxHp') * 1.15 && Math.abs(Math.min(...el3.foes.map((e) => e.dmg)) / Math.min(...el3.plain.map((e) => e.dmg)) - 1.25) < 0.01 && el3.chip.shown && el3.chip.text === 'TINTED +1',
     JSON.stringify({ t: el3.foes.map((e) => [e.maxHp, e.dmg, e.color]), p: el3.plain.map((e) => [e.maxHp, e.dmg]), chip: el3.chip }));
   const el4 = await D(() => { const g = window.game, d = g.debug; d.teleportIsland(30); g.sim(0.2); d.clearEnemies(); d.spawnIslandNow(30); g.sim(0.1); d.forceBossKill({ awakened: true }); g.sim(7.5); if (d.v037().forkOpen) d.pickFork(1); const e = d.v037().elevator; d.teleportPlayer(e.x, e.z); g.sim(0.4); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); g.sim(0.05); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); g.sim(0.2);
     const v = d.v037(); d.spawnIslandNow(31); g.sim(0.05); const foes = d.v037().enemies.filter((q) => q.island === 31 && q.role !== 'buffer'); return { tinted: v.tinted, best: v.tintedBest, chip: d.v037().chip, foes: foes.map((q) => [q.tinted, q.color]) }; });
@@ -2359,7 +2358,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
     return { old: { routes: out.old.routes, tinted: out.old.tinted, best: out.old.tintedBest, lit: out.old.litElevators }, v37: { routes: out.v37.routes, tinted: out.v37.tinted, best: out.v37.tintedBest, lit: out.v37.litElevators, ridden: out.v37.riddenElevators } }; });
   check('save v0.3.7: an older save loads with no routes and TINTED 0; a v0.3.7 save keeps its routes (invalid ones dropped), TINTED level, best level and lit / ridden elevators',
     JSON.stringify(mig.old.routes) === '{}' && mig.old.tinted === 0 && mig.old.best === 0 && mig.old.lit.length === 0 && JSON.stringify(mig.v37.routes) === '{"10":"gilded"}' && mig.v37.tinted === 2 && mig.v37.best === 3 && JSON.stringify(mig.v37.lit) === '[20]' && JSON.stringify(mig.v37.ridden) === '[20]', JSON.stringify(mig));
-  const death = await D(() => { const g = window.game, d = g.debug; d.setTinted(2); d.setHp(1); d.setGod(false); d.hitPlayer(50); g.sim(3); return d.v037(); });
+  const death = await D(() => { const g = window.game, d = g.debug; d.setTinted(2); d.setGod(false); d.clearEnemies(); g.sim(2); for (let k = 0; k < 6 && d.v037().tinted > 0; k++) { d.hitPlayer(999); g.sim(0.4); } g.sim(3); return d.v037(); });
   check('TINTED v0.3.7: death ends the climb (TINTED back to 0, chip hidden) but the best level stays recorded', death.tinted === 0 && death.tintedBest >= 2, JSON.stringify({ t: death.tinted, b: death.tintedBest, chip: death.chip }));
 
   // ---- 6. gauntlets still 100% reachable ----

@@ -3721,7 +3721,7 @@ export class Game3D {
         playerDash: (dx: number, dz: number, frac = 0) => { self.player.resetDashCooldown(); return self.player.tryDash(dx, dz, frac); },
         strike: (ax?: number, az?: number) => { const was = self.player.isAttacking; const ok = self.player.tryStrike(ax, az); if (ok && !was) self.onStrikeV036(); return ok; },
         jumpNow: () => self.player.queueJump(),
-        loadSaveRaw: (raw: string) => { window.localStorage.setItem('chromawake_islands_v1', raw); const s = loadIslandSave(); return { v: s.v, hp: s.hp, upgrades: s.upgrades, banked: s.banked, doubleJumps: s.doubleJumps }; },
+        loadSaveRaw: (raw: string) => { window.localStorage.setItem('chromawake_islands_v1', raw); const s = loadIslandSave(); return { v: s.v, hp: s.hp, upgrades: s.upgrades, banked: s.banked, doubleJumps: s.doubleJumps, routes: s.routes, tinted: s.tinted, tintedBest: s.tintedBest, litElevators: s.litElevators, riddenElevators: s.riddenElevators }; },
         setGod: (on: boolean) => { self.godMode = on; },
         /** v0.3.6: draw calls of one direct render with the v0.3.6 meshes as they are vs hidden (deterministic delta). */
         drawProbe: () => {
