@@ -92,7 +92,7 @@ export class Bolts {
           break;
         }
         for (const t of targets) {
-          if (!t.alive || t.id === b.skipId) continue;
+          if (!t.alive || (b.skipId >= 0 && t.id === b.skipId)) continue; // v0.3.10: skipId -1 = none (negative ids are chests / crates)
           if (Math.abs(t.y - b.y) > 2.2) continue;
           if (Math.hypot(t.x - b.x, t.z - b.z) <= t.radius + GUN_CONFIG.bulletRadius) {
             b.alive = false;
