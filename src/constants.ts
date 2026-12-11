@@ -86,6 +86,46 @@ export const DASH_CONFIG = {
   minCooldownMult: 0.4, // floor for the dash cooldown multiplier after all boons
 };
 
+/**
+ * v0.3.9 SPLATTER JACK (twin-stick gunslinger). His ROLL replaces the charged dash: fixed distance, full i-frames for
+ * its whole duration, not chargeable; it also works in mid-air as a fixed air-dash (vy held at 0 like the swordsman's dash).
+ */
+export const ROLL_CONFIG = {
+  distance: 4,
+  duration: 0.35,
+  cooldown: 1.2,
+  /** i-frames = the whole roll + this pad. */
+  iframePad: 0.05,
+  /** SHROUD ROLL: roll cooldown while owned; enemies lose track for shroudSecs, invulnerable for shroudInvuln. */
+  shroudCooldown: 5,
+  shroudSecs: 3,
+  shroudInvuln: 1.5,
+};
+export const ROLL_SPEED = ROLL_CONFIG.distance / ROLL_CONFIG.duration;
+
+/** v0.3.9 SPLATTER JACK's brush-pistols (two, firing alternately). Interval is per shot (both pistols combined). */
+export const GUN_CONFIG = {
+  shotInterval: 0.15,
+  damage: 10,
+  bulletSpeed: 26,
+  range: 15,
+  /** Bullet hit radius added to the enemy radius. */
+  bulletRadius: 0.22,
+  /** Proc coefficient per bolt (on-hit chances scale by it: he lands ~2x the hits of a strike chain). */
+  procCoef: 0.6,
+  /** Right-stick magnitude past which holding the stick alone fires. */
+  fireDeadzone: 0.35,
+  /** Auto-aim cone (stick idle): nearest enemy within this half-angle of facing and range. */
+  autoAimCone: (50 * Math.PI) / 180,
+  autoAimRange: 14,
+  /** Pool size (one InstancedMesh: a single draw call for every bolt in flight). */
+  pool: 48,
+  /** RAPID FIRE alt ability. */
+  rapidMult: 1.6,
+  rapidSecs: 5,
+  rapidCooldown: 7,
+};
+
 /** Absolute hard cap on dash distance (units). No boon, charge or multiplier can exceed it. */
 export const DASH_MAX_DISTANCE = 11;
 

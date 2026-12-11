@@ -1,7 +1,7 @@
 // v0.3.5 platforming gauntlets: a chain of floating platforms from an island edge out to the side island that holds
 // its chest. Generation is pure + deterministic (own RNG stream); every gauntlet is validated with a kinematic replay
 // of the hero's real jump / dash physics (same constants and per-frame integration as Player3D) before it is kept.
-import { PLAYER_CONFIG, DASH_CONFIG } from '../constants';
+import { PLAYER_CONFIG, DASH_CONFIG, ROLL_CONFIG, ROLL_SPEED } from '../constants';
 import type { Block } from './World';
 
 export const GT_LEVEL = 1.2;
@@ -72,6 +72,14 @@ function rectAt(p: GtPlat | R, t: number, period: number): R {
 
 /** The stick is digital-direction (Player3D normalises it), so the only air control is letting go: `release` s after take-off. */
 export interface HopOpt { release: number | null; dashAt: number | null; stand?: boolean }
+/** v0.3.9: the mid-air move each hero has: the swordsman's tap dash, SPLATTER JACK's fixed roll (also an air-dash). */
+export type HopHero = 'swordsman' | 'gunslinger';
+export const HOP_DASH: Record<HopHero, { dist: number; speed: number }> = {
+  swordsman: { dist: DASH_CONFIG.baseDistance, speed: DASH_CONFIG.baseSpeed },
+  gunslinger: { dist: ROLL_CONFIG.distance, speed: ROLL_SPEED },
+};
+/** Heroes every kept gauntlet must be clearable by (base and top move speed). */
+export const GT_HEROES: HopHero[] = ['swordsman', 'gunslinger'];
 const OPTS: HopOpt[] = [
   { release: null, dashAt: null }, { release: 0.5, dashAt: null }, { release: 0.38, dashAt: null }, { release: 0.28, dashAt: null },
   { release: 0.2, dashAt: null }, { release: 0.12, dashAt: null }, { release: 0.05, dashAt: null }, { release: 0, dashAt: null },
@@ -84,12 +92,13 @@ const OPTS: HopOpt[] = [
  * straight at the target, optionally tap-dash at `dashAt` s after take-off. Success = centre lands inside the target
  * (0.25 m margin) without clipping its side, then stops on it.
  */
-export function simHop(src: GtPlat | R, dst: GtPlat | R, t0: number, period: number, speedMult: number, o: HopOpt): boolean {
+export function simHop(src: GtPlat | R, dst: GtPlat | R, t0: number, period: number, speedMult: number, o: HopOpt, hero: HopHero = 'swordsman'): boolean {
+  const DASH = HOP_DASH[hero];
   const DT = 1 / 60;
   const g = PLAYER_CONFIG.gravity;
   const vmax = PLAYER_CONFIG.moveSpeed * speedMult;
   const S = rectAt(src, t0, period);
-  const air = o.dashAt === null ? 0.75 : 0.95;
+  const air = o.dashAt === null ? 0.75 : hero === 'swordsman' ? 0.95 : 0.75 + DASH.dist / DASH.speed;
   const D0 = rectAt(dst, t0 + air, period);
   const scx = (S.minX + S.maxX) / 2;
   const scz = (S.minZ + S.maxZ) / 2;
@@ -126,10 +135,10 @@ export function simHop(src: GtPlat | R, dst: GtPlat | R, t0: number, period: num
     const D = rectAt(dst, t0 + t, period);
     if (o.dashAt !== null && !dashed && t >= o.dashAt) {
       dashed = true;
-      dashLeft = DASH_CONFIG.baseDistance;
+      dashLeft = DASH.dist;
     }
     if (dashLeft > 0) {
-      const step = Math.min(DASH_CONFIG.baseSpeed * DT, dashLeft);
+      const step = Math.min(DASH.speed * DT, dashLeft);
       vx = (dx * step) / DT;
       vz = (dz * step) / DT;
       vy = 0;
@@ -184,7 +193,7 @@ export function simHop(src: GtPlat | R, dst: GtPlat | R, t0: number, period: num
 
 export interface HopReport { to: number; kind: GtKind; ok: boolean; window: number; jumpOnly: boolean; dash: boolean }
 /** Longest contiguous take-off window (s) for one hop; static pairs give Infinity when any option works. */
-export function hopWindow(src: GtPlat | R, dst: GtPlat | R, period: number, speedMult: number): { window: number; jumpOnly: boolean; dash: boolean } {
+export function hopWindow(src: GtPlat | R, dst: GtPlat | R, period: number, speedMult: number, hero: HopHero = 'swordsman'): { window: number; jumpOnly: boolean; dash: boolean } {
   const mov = ('kind' in src && moving(src)) || ('kind' in dst && moving(dst));
   const ts: number[] = [];
   if (mov) for (let t = 0; t < period - 1e-6; t += 0.05) ts.push(t);
@@ -193,7 +202,7 @@ export function hopWindow(src: GtPlat | R, dst: GtPlat | R, period: number, spee
   let dash = false;
   const okAt = ts.map((t0) => {
     for (const o of OPTS) {
-      if (simHop(src, dst, t0, period, speedMult, o)) {
+      if (simHop(src, dst, t0, period, speedMult, o, hero)) {
         if (o.dashAt === null) jumpOnly = true;
         else dash = true;
         return true;
@@ -214,17 +223,22 @@ export function hopWindow(src: GtPlat | R, dst: GtPlat | R, period: number, spee
 
 export const MIN_WINDOW = 0.3;
 export interface GauntletReport { ok: boolean; hops: HopReport[] }
-export function gauntletReach(def: GauntletDef, speedMult = 1): GauntletReport {
+export function gauntletReach(def: GauntletDef, speedMult = 1, hero: HopHero = 'swordsman'): GauntletReport {
   const hops: HopReport[] = [];
   let prev: GtPlat | R = def.launch;
   def.plats.forEach((p, k) => {
-    const w = hopWindow(prev, p, def.period, speedMult);
+    const w = hopWindow(prev, p, def.period, speedMult, hero);
     // Leaving a crumbler you cannot wait: the next hop must work at once (static target).
     const okW = w.window >= MIN_WINDOW;
     hops.push({ to: k, kind: p.kind, ok: okW, window: Number.isFinite(w.window) ? Number(w.window.toFixed(2)) : -1, jumpOnly: w.jumpOnly, dash: w.dash && !w.jumpOnly });
     prev = p;
   });
   return { ok: hops.every((h) => h.ok), hops };
+}
+
+/** v0.3.9: a gauntlet is kept only if EVERY hero clears it at base and top (x1.8) move speed (swordsman tap dash, Jack's roll). */
+export function clearableByAll(def: GauntletDef): boolean {
+  return GT_HEROES.every((h) => gauntletReach(def, 1, h).ok && gauntletReach(def, 1.8, h).ok);
 }
 
 function mulberry(a: number): () => number {
@@ -264,13 +278,13 @@ export function generateGauntlet(sp: GauntletSpec): GauntletDef {
     const r = mulberry((Math.imul(sp.seed | 0, 0x2c1b3c6d) ^ Math.imul(sp.island + 11, 0x297a2d39) ^ Math.imul(attempt, 0x1b873593)) >>> 0);
     const t = attempt <= 5 ? tier : Math.max(0, tier - (attempt - 5)); // later attempts ease off
     const def = layout(sp, r, t, launch, start, attempt);
-    if (def && gauntletReach(def).ok && gauntletReach(def, 1.8).ok) return def;
+    if (def && clearableByAll(def)) return def;
     if (def) rej('reach:' + gauntletReach(def).hops.filter((h) => !h.ok).map((h) => h.kind + (def.plats[h.to].dashGap ? 'D' : '')).join('+'));
   }
   // Guaranteed fallback: four flat stepping stones with 2 m gaps.
   for (let k = 0; ; k++) {
     const def = layout(sp, mulberry((sp.seed ^ Math.imul(sp.island, 977)) + k), -1, launch, start, 9 + k);
-    if (def && (k > 50 || (gauntletReach(def).ok && gauntletReach(def, 1.8).ok))) {
+    if (def && (k > 50 || clearableByAll(def))) {
       def.fallback = true;
       return def;
     }
