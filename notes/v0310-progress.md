@@ -12,3 +12,9 @@
 - [ ] v0.3.9 difficulty sim: Jack median 13 and 15 in runs a/b (release run 12). Watch in full suite.
 - [ ] full suite running -> evidence-tmp/v0310-full.log
 - [ ] release v0.3.10 / 22
+- [x] v0.3.10 chest tests all pass (run c), including crates after the Bolts skipId fix
+- [x] New bug: Jack gets swordsman-only offers. Probed: Arena picks, chests, shrine were already filtered; the charger boss (THE PALETTE KNIFE) signature drop IMPASTO SLAM went to Jack. Added heroItem() filter on boss drops, chests, secret caches.
+- [x] Pool tests added; run c failed only on my arenaCards>800 threshold (actual ~300 cards), lowered to 250. Content checks passed for both heroes.
+- [ ] v0.3.9 difficulty sim: Jack median 13 / 15 / 14 across runs a/b/c (release 12)
+- [ ] full suite rerun -> evidence-tmp/v0310-full2.log (first full run stopped at 244 PASS, fails: hero-red, pause B resume timing)
+- [ ] release

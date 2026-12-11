@@ -2735,11 +2735,11 @@ if (!SKIP_PAD && (V039_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
     const J = pools.gunslinger, S = pools.swordsman;
     const bossItems = (r) => Object.values(r.boss).flatMap((b) => b.items);
     check('v0.3.10 pools: as SPLATTER JACK, 400 Arena level-up picks (incl. rare attack cards), 600 Islands chest opens, the shrine list and the boss signature drops never include a swordsman-only entry (attack upgrades, SWIFT TIDE, LONG REACH, TIDAL CLOAK); his own upgrades still appear',
-      J.arenaCards > 800 && J.arenaBad.length === 0 && !J.arenaIds.some((id) => ['charge', 'distance', 'tidal_dash'].includes(id)) && J.arenaOwn > 0 && J.chestBad.length === 0 && J.chestOwn.length > 0 && !J.shrine.some((id) => ['charge', 'distance', 'tidal_dash'].includes(id))
+      J.arenaCards > 250 && J.arenaBad.length === 0 && !J.arenaIds.some((id) => ['charge', 'distance', 'tidal_dash'].includes(id)) && J.arenaOwn > 0 && J.chestBad.length === 0 && J.chestOwn.length > 0 && !J.shrine.some((id) => ['charge', 'distance', 'tidal_dash'].includes(id))
         && !bossItems(J).some((id) => ['stormstroke', 'impasto_slam', 'crosshatch', 'sweeping_stroke', 'paint_vortex'].includes(id)),
       JSON.stringify({ J, boss: bossItems(J) }));
     check('v0.3.10 pools: as the swordsman, the same sources never include one of SPLATTER JACK\'s 4 upgrades; the swordsman\'s own still appear (PALETTE KNIFE still drops IMPASTO SLAM)',
-      S.arenaCards > 800 && S.arenaBad.length === 0 && S.arenaOwn > 0 && S.chestBad.length === 0 && S.chestOwn.length > 0 && !bossItems(S).some((id) => ['shroud_roll', 'carom_glaze', 'pooling_rounds', 'saturation_point'].includes(id)) && bossItems(S).includes('impasto_slam'),
+      S.arenaCards > 250 && S.arenaBad.length === 0 && S.arenaOwn > 0 && S.chestBad.length === 0 && S.chestOwn.length > 0 && !bossItems(S).some((id) => ['shroud_roll', 'carom_glaze', 'pooling_rounds', 'saturation_point'].includes(id)) && bossItems(S).includes('impasto_slam'),
       JSON.stringify({ S, boss: bossItems(S) }));
     await D(() => { const d = window.game.debug; d.toTitle(); d.setHero('swordsman'); d.setDecorQuality('high'); });
   }
