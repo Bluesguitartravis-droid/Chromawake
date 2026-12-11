@@ -5101,6 +5101,9 @@ export class Game3D {
         startNewRun: () => self.startNewRun('debug'),
         wipeAllSaveData: () => self.wipeAllSaveData(),
         setRunCleared: (n: number) => { self.islandSave.runCleared = n; },
+        breakShield: () => { self.player.shieldActive = false; },
+        setPlayerAir: (x: number, y: number, z: number) => { const p = self.player; p.x = x; p.z = z; p.y = y; p.vy = 0; p.grounded = false; if (self.mode === 'islands') self.updateIslandWindow(x); },
+        islandGeo: (i: number) => { const isl = self.islands!.get(i); return { cx: isl.center.x, cz: isl.center.z, top: isl.top, minX: isl.main.minX, maxX: isl.main.maxX, minZ: isl.main.minZ, maxZ: isl.main.maxZ }; },
         heroPowerAt: (lvl: number, tinted: number) => heroPower(lvl) * tintedHeroDmg(tinted),
         /** One base hit (no crit, no combo) on a foe: damage dealt as the game computes it. */
         probeHit: (id: number) => {
