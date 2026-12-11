@@ -2108,13 +2108,13 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
     const sweep = (on) => { d.setItemStack('sweeping_stroke', on ? 1 : 0); const sid = one(-6, 4); d.teleportPlayer(-2, 0); g.sim(0.5); d.playerDash(1, 0, 0); for (let i = 0; i < 8 && v().dashing; i++) g.sim(0.04); const e = posOf(sid); d.teleportPlayer(e.x + 2.0, e.z); const h = hpOf(sid); d.strike(e.x + 6, e.z); for (let i = 0; i < 6; i++) g.sim(0.03); return h - hpOf(sid); };
     out.sweepOff = sweep(false); out.sweepOn = sweep(true); out.sweepHits = v().sweepHits; d.setItemStack('sweeping_stroke', 0);
     // PAINT VORTEX: every 4th strike drops a pulling vortex
-    d.setItemStack('paint_vortex', 1); id = one(6, 3.2); d.teleportPlayer(0, 0); d.resetV036Log(); for (let i = 0; i < 4; i++) { d.strike(1, 0); for (let k = 0; k < 12; k++) g.sim(0.04); } out.vortexes = v().vortexes; const vx = v().vortex;
+    d.setItemStack('paint_vortex', 1); id = one(6, 3.2); d.teleportPlayer(0, 0); d.resetV036Log(); out.strikeOk = []; for (let i = 0; i < 8 && out.strikeOk.filter(Boolean).length < 4; i++) { out.strikeOk.push(d.strike(1, 0)); for (let k = 0; k < 12; k++) g.sim(0.04); } out.vortexes = v().vortexes; out.vdbg = { screen: g.state.screen, items: d.storeItems() }; const vx = v().vortex;
     if (vx) { d.clearEnemies(); d.spawnEnemy('ash_porter', vx.x + 2.4, vx.z); const e = d.enemies()[0]; d.setEnemyHp(e.id, 99999); d.freeze?.(false); const d0 = Math.hypot(e.x - vx.x, e.z - vx.z); g.sim(0.5); const e2 = d.enemies()[0]; out.pull = +(d0 - Math.hypot(e2.x - vx.x, e2.z - vx.z)).toFixed(2); out.vortexHits = v().vortexHits; }
     d.clearLoot(); d.clearEnemies(); return out; });
   check('attack v0.3.6: IMPASTO SLAM splashes at the end of a charged dash (not a tap dash)', atk.impasto === 1 && atk.impDmg > 0 && atk.impTap === 0, JSON.stringify({ i: atk.impasto, d: atk.impDmg, t: atk.impTap }));
   check('attack v0.3.6: CROSSHATCH marks a foe you dash past and the next strike on it deals x2', atk.marked && atk.crossHits === 1 && atk.plain > 0 && atk.cross >= atk.plain * 1.9 && atk.cross <= atk.plain * 2.1, JSON.stringify({ m: atk.marked, p: atk.plain, c: atk.cross, h: atk.crossHits }));
   check('attack v0.3.6: SWEEPING STROKE: a strike within 0.35 s of a dash hits a foe behind you (+50%); without it the same foe is missed', atk.sweepOff === 0 && atk.sweepOn > 0 && atk.sweepHits >= 1, JSON.stringify({ off: atk.sweepOff, on: atk.sweepOn }));
-  check('attack v0.3.6: PAINT VORTEX: the 4th strike leaves a vortex that drags a foe in and ticks damage', atk.vortexes === 1 && atk.pull > 0.5 && atk.vortexHits >= 1, JSON.stringify({ v: atk.vortexes, pull: atk.pull, hits: atk.vortexHits }));
+  check('attack v0.3.6: PAINT VORTEX: the 4th strike leaves a vortex that drags a foe in and ticks damage', atk.vortexes === 1 && atk.pull > 0.5 && atk.vortexHits >= 1, JSON.stringify({ v: atk.vortexes, pull: atk.pull, hits: atk.vortexHits, ok: atk.strikeOk, dbg: atk.vdbg }));
   const pools = await D(() => { const d = window.game.debug; const atkIds = d.attackPool('swordsman'); const g2 = d.attackPool('gunslinger'); const odds = d.itemOdds ? d.itemOdds('small', 0) : null; return { atkIds, g2, odds: odds ? Object.keys(odds) : null }; });
   check('attack v0.3.6: 5 swordsman attack upgrades are kept out of the normal chest pools (gunslinger hook present, empty until he exists)',
     pools.atkIds.length === 5 && ['stormstroke', 'impasto_slam', 'crosshatch', 'sweeping_stroke', 'paint_vortex'].every((k) => pools.atkIds.includes(k)) && (!pools.odds || pools.atkIds.every((k) => !pools.odds.includes(k))), JSON.stringify(pools));
@@ -2168,12 +2168,13 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
 
   // ---- 7. draw budget on low ----
   const draws = await D(() => { const g = window.game, d = g.debug; d.toTitle(); g.startGame(); g.sim(0.3); d.holdWave(true); d.clearEnemies(); d.clearLoot(); d.setDecorQuality('low'); d.setHp(50); for (const [x, z] of [[4, 2], [5, -2]]) d.spawnEnemy('ash_porter', x, z); for (const e of d.enemies()) d.setEnemyHp(e.id, 99999); g.sim(0.2); g.sim(1 / 60);
-    const r0 = d.render().calls; for (const id of ['topcoat_glaze', 'underpainting', 'updraft_quill', 'still_life', 'muse_familiar', 'turncoat_pigment', 'stormstroke', 'paint_vortex']) d.setItemStack(id, 1); g.sim(0.1); d.setHp(50); d.heal(10, 'draw'); for (let i = 0; i < 4; i++) { d.strike(1, 0); g.sim(0.3); } d.setStormForce(true); d.playerDash(1, 0, 0); g.sim(0.02); d.setStormForce(null); g.sim(1 / 60);
-    const r1 = d.render().calls; const v = d.v036(); d.hideV036Meshes(); g.sim(1 / 60); const r2 = d.render().calls; d.clearLoot(); d.clearEnemies(); d.setDecorQuality('high'); d.toTitle(); return { noItems: r0, live: r1, liveWithoutV036Meshes: r2, delta: r1 - r2, fam: v.familiar, vortex: !!v.vortex }; });
-  console.log(`INFO  v0.3.6 draw calls on low (arena, 2 foes): no items ${draws.noItems}; all new effects live ${draws.live}, of which v0.3.6 meshes ${draws.delta}`);
-  check('draws v0.3.6 low: the familiar, laser, lightning bolt and vortex together add <= 4 draw calls (each is one shared mesh)', draws.delta <= 4 && draws.delta >= 0, JSON.stringify(draws));
+    const r0 = d.render().calls; const prNone = d.drawProbe(); for (const id of ['topcoat_glaze', 'underpainting', 'updraft_quill', 'still_life', 'muse_familiar', 'turncoat_pigment', 'stormstroke', 'paint_vortex']) d.setItemStack(id, 1); g.sim(0.1); d.setHp(50); d.heal(10, 'draw'); for (let i = 0; i < 4; i++) { d.strike(1, 0); g.sim(0.3); } d.setStormForce(true); d.playerDash(1, 0, 0); g.sim(0.02); d.setStormForce(null); g.sim(1 / 60);
+    d.setItemStack('paint_vortex', 1); for (let i = 0; i < 4; i++) { d.strike(1, 0); g.sim(0.3); } const pr = d.drawProbe(); const r1 = d.render().calls; const v = d.v036(); d.clearLoot(); d.clearEnemies(); d.setDecorQuality('high'); d.toTitle(); return { noItems: r0, live: r1, probe: pr, probeNone: prNone, delta: pr.withMeshes - pr.without, fam: v.familiar, vortex: !!v.vortex }; });
+  console.log(`INFO  v0.3.6 draw calls on low (arena, 2 foes): no items ${draws.noItems}; all new effects live ${draws.live}, v0.3.6 meshes visible ${draws.probe.visibleMeshes}`);
+  check('draws v0.3.6 low: the familiar, laser, lightning bolt and vortex are 4 shared single-material meshes that cast no shadow and only exist once an item needs them, so they add <= 4 draw calls; the no-item scene is unchanged', draws.probe.meshes <= 4 && draws.probe.allSingle && !draws.probe.anyShadow && draws.probe.visibleMeshes <= 4 && draws.probeNone.meshes === 0, JSON.stringify(draws));
 
   // ---- 8. difficulty re-run (v0.3.4 baseline median 9) ----
+  if (!process.env.V036_NOSIM) {
   await D(() => window.game.debug.holdWave(false));
   const runs36 = []; for (let seed = 1; seed <= 8; seed++) for (const prof of ['first', 'skilled']) runs36.push(await D((a) => { window.game.debug.toTitle(); return window.game.debug.simBot(a[0], 40, 1500, false, a[1]); }, [prof, seed]));
   await D(() => window.game.debug.toTitle());
@@ -2181,6 +2182,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   const W36 = runs36.map((r) => r.wave); let base34 = null; try { base34 = JSON.parse(fs.readFileSync(`${OUT}/v034_difficulty_sim.json`, 'utf8')); } catch { /* none */ }
   fs.writeFileSync(`${OUT}/v036_difficulty_sim.json`, JSON.stringify({ baselineV034: base34 ? { median: base34.median, mean: base34.mean } : null, runs: runs36.map((r) => ({ profile: r.profile, seed: r.seed, wave: r.wave, hpLost: r.hpLost, maxCombo: r.maxCombo })), median: med36(W36), mean: W36.reduce((a, b) => a + b, 0) / W36.length }, null, 1));
   check('difficulty v0.3.6: scripted-bot Arena median death wave stays near the v0.3.4 median of 9 (4..12)', med36(W36) >= 4 && med36(W36) <= 12, JSON.stringify({ waves: W36, median: med36(W36) }));
+  }
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();

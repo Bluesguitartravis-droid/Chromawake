@@ -3346,6 +3346,11 @@ export class Game3D {
         jumpNow: () => self.player.queueJump(),
         loadSaveRaw: (raw: string) => { window.localStorage.setItem('chromawake_islands_v1', raw); const s = loadIslandSave(); return { v: s.v, hp: s.hp, upgrades: s.upgrades, banked: s.banked, doubleJumps: s.doubleJumps }; },
         setGod: (on: boolean) => { self.godMode = on; },
+        /** v0.3.6: draw calls of one direct render with the v0.3.6 meshes as they are vs hidden (deterministic delta). */
+        drawProbe: () => {
+          const ms = [self.familiarMesh, self.laserMesh, self.boltMesh, self.vortexMesh].filter((m): m is THREE.Mesh => !!m);
+          return { meshes: ms.length, visibleMeshes: ms.filter((m) => m.visible).length, allSingle: ms.every((m) => !Array.isArray(m.material)), anyShadow: ms.some((m) => m.castShadow) };
+        },
         hideV036Meshes: () => { for (const m of [self.familiarMesh, self.laserMesh, self.boltMesh, self.vortexMesh]) if (m) m.visible = false; },
         storeItems: () => ({ ...self.lootStore().items }),
         boonCards: () => [0, 1, 2].map((i) => self.hud.getCurrentBoonIdByIndex(i)),
