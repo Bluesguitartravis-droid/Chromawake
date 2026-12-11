@@ -2268,6 +2268,7 @@ export class Game3D {
     // Update enemies and check player slash / dash collisions
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
+      if (!e) continue; // v0.3.7: a boss brain hit can end the run (respawn clears the list) mid-loop
       const tt = this.mode === 'testroom' ? 0 : this.threatTier();
       e.speedMult = e.baseSpeedMult * TIER_THREAT.speed[tt];
       e.attackRate = e.baseAttackRate * TIER_THREAT.attackRate[tt];
@@ -4267,6 +4268,7 @@ export class Game3D {
           enemies: self.enemies.filter((e) => e.alive).map((e) => ({ id: e.id, kind: e.kind, role: e.role, x: +e.x.toFixed(2), y: +e.y.toFixed(2), z: +e.z.toFixed(2), hp: e.hp, maxHp: e.maxHp, dmg: e.damage, boss: e.isBoss, elite: e.isElite, shield: e.shieldMult, untouchable: e.untouchable, vuln: e.vulnMult, phase: e.phase, st: e.mem.st ?? null, owner: e.mem.owner ?? null, tinted: e.mem.tinted ?? 0, color: e.colorShift ? e.colorShift.getHexString() : null, island: e.islandIndex })),
         }),
         v037Clear: () => { self.v037.log = []; },
+        islandDeathNow: () => { if (self.mode === 'islands') self.islandDeath(); },
         spawnBuffer: (x: number, z: number) => { self.debugSpawn('rope_wight', x, z); const e = self.enemies[self.enemies.length - 1]; self.makeBuffer(e, 1); return e.id; },
         damageEnemy: (id: number, amt: number) => { const e = self.enemies.find((q) => q.id === id); return e ? e.takeDamage(amt, 0.01, 0).damage : -1; },
         arenaBufferRate: (wave: number, n: number) => { let k = 0; for (let i = 0; i < n; i++) if (arenaHasBuffer(wave, Math.random)) k++; return k / n; },
