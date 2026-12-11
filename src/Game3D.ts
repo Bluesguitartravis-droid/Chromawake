@@ -3854,12 +3854,14 @@ export class Game3D {
         },
         killBoss: () => {
           const b = self.enemies.find((e) => e.isBoss && e.alive);
+          if (b) { b.untouchable = false; b.shieldMult = 1; b.vulnMult = 1; }
           if (b) self.onHitEnemy(b, b.hp + 1, 1, 0);
           return !!b;
         },
         /** v0.2.8: finish the live boss. awakened=true holds combo 40 (AWAKENED) first; false drops the combo to 0 first. */
         forceBossKill: (opts?: { awakened?: boolean }) => {
           const b = self.enemies.find((e) => e.isBoss && e.alive);
+          if (b) { b.untouchable = false; b.shieldMult = 1; b.vulnMult = 1; }
           if (!b) return { found: false, awakened: false, tier: self.vib.tier, combo: self.combo };
           if (opts && typeof opts.awakened === 'boolean') {
             const c = opts.awakened ? 40 : 0;
@@ -4239,6 +4241,48 @@ export class Game3D {
         },
         leaveTestRoom: () => self.leaveTestRoom(),
 
+        /** v0.3.7 state + controls. */
+        v037: () => ({
+          log: [...self.v037.log],
+          forkOpen: self.v037.forkOpen,
+          forkFor: self.v037.forkFor,
+          forkOpts: [...self.v037.forkOpts],
+          forkSel: self.v037.forkSel,
+          forkAt: self.v037.forkAt,
+          elevatorReady: self.v037.elevatorReady,
+          elevator: self.elevator ? { island: self.elevator.island, x: self.elevator.x, z: self.elevator.z, y: self.elevator.y, visible: self.elevator.group.visible, lit: self.elevatorLit(), beam: self.elevator.beam.visible } : null,
+          rides: self.v037.rides,
+          routes: { ...self.islandSave.routes },
+          tinted: self.islandSave.tinted,
+          tintedBest: self.islandSave.tintedBest,
+          lit: [...self.islandSave.litElevators],
+          shieldPairs: self.v037.shieldPairs,
+          chip: self.tintChip ? { shown: self.tintChip.style.display !== 'none', text: self.tintChip.textContent } : null,
+          rings: self.bossFx ? self.bossFx.rings.length : 0,
+          ringInstances: self.bossFx ? self.bossFx.ringMesh.count : 0,
+          fxVisible: self.bossFx ? self.bossFx.meshes().filter((m) => m.visible).length : 0,
+          route: self.routeFor(self.curIsland),
+          cur: self.curIsland,
+          wayShrine: !!self.wayShrine?.visible,
+          enemies: self.enemies.filter((e) => e.alive).map((e) => ({ id: e.id, kind: e.kind, role: e.role, x: +e.x.toFixed(2), y: +e.y.toFixed(2), z: +e.z.toFixed(2), hp: e.hp, maxHp: e.maxHp, dmg: e.damage, boss: e.isBoss, elite: e.isElite, shield: e.shieldMult, untouchable: e.untouchable, vuln: e.vulnMult, phase: e.phase, st: e.mem.st ?? null, owner: e.mem.owner ?? null, tinted: e.mem.tinted ?? 0, color: e.colorShift ? e.colorShift.getHexString() : null, island: e.islandIndex })),
+        }),
+        v037Clear: () => { self.v037.log = []; },
+        spawnBuffer: (x: number, z: number) => { self.debugSpawn('rope_wight', x, z); const e = self.enemies[self.enemies.length - 1]; self.makeBuffer(e, 1); return e.id; },
+        damageEnemy: (id: number, amt: number) => { const e = self.enemies.find((q) => q.id === id); return e ? e.takeDamage(amt, 0.01, 0).damage : -1; },
+        arenaBufferRate: (wave: number, n: number) => { let k = 0; for (let i = 0; i < n; i++) if (arenaHasBuffer(wave, Math.random)) k++; return k / n; },
+        setForceBuffer: (v: boolean | null) => { self.debugForceBuffer = v; },
+        openFork: (b: number) => self.openFork(b),
+        pickFork: (k: number) => self.pickFork(k),
+        setRoute: (b: number, r: RouteKind | null) => { if (r) self.islandSave.routes[String(b)] = r; else delete self.islandSave.routes[String(b)]; saveIslandSave(self.islandSave); },
+        setTinted: (l: number) => { self.islandSave.tinted = l; self.islandSave.tintedBest = Math.max(self.islandSave.tintedBest, l); },
+        resetV037Save: () => { const sv = self.islandSave; sv.routes = {}; sv.tinted = 0; sv.tintedBest = 0; sv.litElevators = []; sv.riddenElevators = []; saveIslandSave(sv); self.v037.forkAt = -1; self.v037.forkOpen = false; if (self.forkEl) self.forkEl.style.display = 'none'; },
+        spawnIslandNow: (i: number) => { self.clearEntities(); self.spawnedIslands.delete(i); self.clearedIslands.delete(i); self.spawnIsland(i); },
+        routeMods: (i: number) => self.routeModsFor(i),
+        forkOptionsFor: (seed: number, b: number) => forkOptions(seed, b),
+        bossTypeFor: (b: number) => bossTypeFor(b, BOSS_EVERY),
+        islandHasBuffer: (seed: number, i: number) => islandHasBuffer(seed, i, BOSS_EVERY),
+        bossDefs: () => BOSSES,
+        setPlayerY: (y: number) => { self.player.y = y; },
         /** v0.3.0 threat: force the combo tier used for threat rolls (null = live), force elite / boss rolls. */
         threatSet: (o: { tier?: number | null; boss?: boolean; elite?: boolean; lastBossWave?: number; lastRandomBossIsland?: number }) => {
           if (o.tier !== undefined) self.debugTier = o.tier;
