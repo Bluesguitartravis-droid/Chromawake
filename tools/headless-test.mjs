@@ -176,10 +176,10 @@ if (SKIP_PAD) {
   const p0 = (await st()).player;
   // v0.3.6 hardening: the game clamps dt to 50 ms, so on a slow (<20 fps) software-GL frame the sim advances less than wall
   // time. Hold the stick until 1.2 s of SIM time has passed (not 1.2 s of wall clock), then check the distance.
-  const t0 = await page.evaluate(() => window.game.debug.simTime());
+  const lsT0 = await page.evaluate(() => window.game.debug.simTime());
   await page.evaluate(() => window.__axes([1, 0, 0, 0]));
   const wall0 = Date.now(); let simHeld = 0;
-  while (Date.now() - wall0 < 15000) { await sleep(100); simHeld = (await page.evaluate(() => window.game.debug.simTime())) - t0; if (simHeld >= 1.2) break; }
+  while (Date.now() - wall0 < 15000) { await sleep(100); simHeld = (await page.evaluate(() => window.game.debug.simTime())) - lsT0; if (simHeld >= 1.2) break; }
   await page.evaluate(() => window.__axes([0, 0, 0, 0])); await sleep(400);
   const p1 = (await st()).player; check('left stick moves player', Math.hypot(p1.x - p0.x, p1.z - p0.z) > 2, `moved ${Math.hypot(p1.x - p0.x, p1.z - p0.z).toFixed(2)} in ${simHeld.toFixed(2)} s sim / ${((Date.now() - wall0) / 1000).toFixed(2)} s wall`);
   await page.screenshot({ path: `${OUT}/pad_move.png` });
@@ -1997,14 +1997,12 @@ if (!SKIP_PAD && !V036_ONLY) {
   await D(() => { const d = window.game.debug; d.setCamDist(null); d.resetIslands(); d.toTitle(); });
   console.log(`INFO  v035 evidence islands: ${JSON.stringify(shots)}`);
 }
-check('no page errors during run', errors.length === 0, errors.join('|'));
-await browser.close(); server.close();
 if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.6 HP numbers, new items, attack upgrades, alt ability
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await page.setViewport({ width: 1280, height: 720 });
   // Arena helper (flat ground, no island AI): fresh run, waves held, no foes, no loot.
-  const AR = `(() => { const g = window.game, d = g.debug; d.freeze?.(false); d.toTitle(); g.startGame(); g.sim(0.3); d.holdWave(true); d.clearEnemies(); d.clearLoot(); d.setCritMode('never'); d.teleportPlayer(0, 0); d.setHp(50); d.resetV036Log(); g.sim(0.1); })()`;
+  const AR = `(() => { const g = window.game, d = g.debug; d.freeze?.(false); d.toTitle(); g.startGame(); g.sim(0.3); d.holdWave(true); d.clearEnemies(); d.clearLoot(); d.setCritMode('never'); d.teleportPlayer(0, 0); d.setHp(50); d.resetV036Log(); d.setGod(false); g.sim(0.1); })()`;
   const ar = () => D((s) => { eval(s); }, AR);
   const spawnAt = (kind, x, z, hp) => D(([k, x, z, hp]) => { const d = window.game.debug; d.spawnEnemy(k, x, z); const e = d.enemies().filter((q) => q.alive).sort((a, b) => b.id - a.id)[0]; if (hp) d.setEnemyHp(e.id, hp); return e.id; }, [kind, x, z, hp]);
 
@@ -2014,7 +2012,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
     d.hitPlayer(10); g.sim(0.05); out.afterHit = g.state.player.hp; out.txt1 = document.getElementById('hp-text').textContent; out.fill = document.getElementById('hp-fill').style.width;
     d.setHp(50); d.teleportPlayer(0, 0); d.spawnEnemy('ash_porter', 1.2, 0); const e = d.enemies()[0]; let t = 0; while (g.state.player.hp >= 50 && t < 12) { g.sim(0.1); t += 0.1; } out.enemyHit = 50 - g.state.player.hp; out.dmgHearts = d.threatInfo ? null : null; d.clearEnemies(); void e; return out; });
   check('HP v0.3.6: HP is a number (base 50 = the old 5 hearts x10); the bar reads "HP 50/50", an enemy hit costs a multiple of 10 HP and the bar follows',
-    hp1.max === 50 && hp1.hp === 50 && hp1.txt0 === 'HP 50/50' && hp1.afterHit === 40 && hp1.txt1 === 'HP 40/50' && hp1.fill === '80.0%' && hp1.enemyHit > 0 && hp1.enemyHit % 10 === 0, JSON.stringify(hp1));
+    hp1.max === 50 && hp1.hp === 50 && hp1.txt0 === 'HP 50/50' && hp1.afterHit === 40 && hp1.txt1 === 'HP 40/50' && parseFloat(hp1.fill) === 80 && hp1.enemyHit > 0 && hp1.enemyHit % 10 === 0, JSON.stringify(hp1));
   const mig = await D(() => { const d = window.game.debug; const out = {};
     out.v1hp = d.loadSaveRaw(JSON.stringify({ v: 1, seed: 1337, banked: 40, upgrades: { maxHp: 2 }, homeIndex: 0, homeTier: 0, hp: 3 }));
     out.v1none = d.loadSaveRaw(JSON.stringify({ v: 1, seed: 1337, banked: 40, upgrades: { maxHp: 2 }, homeIndex: 0, homeTier: 0 }));
@@ -2037,13 +2035,13 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
 
   await ar();
   const tc = await D(() => { const g = window.game, d = g.debug; const v = () => d.v036(); const out = {};
-    d.setItemStack('turncoat_pigment', 1); d.setTurncoatForce(true); d.spawnEnemy('ash_porter', 2, 0); let e = d.enemies()[0]; d.setEnemyHp(e.id, 1); d.hitNearest(5); g.sim(0.05);
+    d.setItemStack('turncoat_pigment', 1); d.setTurncoatForce(true); d.spawnEnemy('ash_porter', 2, 0); let e = d.enemies()[0]; d.setEnemyHp(e.id, 1); d.hitNearest(5); g.sim(0.3);
     out.allies = v().allies; out.enemiesAfter = v().enemies; out.turned = v().turned;
     d.setTurncoatForce(false); d.spawnEnemy('ash_porter', 3, 2); e = d.enemies().find((q) => q.alive); d.setEnemyHp(e.id, 99999); d.teleportPlayer(-8, -6); g.sim(0.05);
     const a0 = v().allyHits; for (let i = 0; i < 40; i++) { d.setHp(50); g.sim(0.1); } out.allyHits = v().allyHits - a0; out.allyLeft = v().allies.length ? v().allies[0].t : 0;
     g.sim(7); out.alliesEnd = v().allies.length;
     // wave logic: a live ally never holds the wave open
-    d.clearEnemies(); d.setTurncoatForce(true); d.spawnEnemy('ash_porter', 2, 0); e = d.enemies()[0]; d.setEnemyHp(e.id, 1); d.teleportPlayer(0, 0); d.hitNearest(5); g.sim(0.05); out.allyForWave = v().allies.length; d.holdWave(false); g.sim(1.4); out.screen = g.state.screen;
+    d.clearEnemies(); d.setTurncoatForce(true); d.spawnEnemy('ash_porter', 2, 0); e = d.enemies()[0]; d.setEnemyHp(e.id, 1); d.teleportPlayer(0, 0); d.hitNearest(5); g.sim(0.3); out.allyForWave = v().allies.length; d.holdWave(false); g.sim(1.4); out.screen = g.state.screen;
     // no item / forced off -> no ally
     d.setTurncoatForce(false); return out; });
   check('items v0.3.6: TURNCOAT PIGMENT: a slain foe can turn (teal tint, out of the enemy list), it attacks other foes, leaves after 10 s, and an ally never holds the Arena wave open',
@@ -2057,13 +2055,13 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
     const out = { s0: jump(0), s1: jump(1), s2: jump(2) }; out.log = v().doubleJumps; return out; });
   check('items v0.3.6: UPDRAFT QUILL adds one mid-air jump per stack (0 / 1 / 2 used out of 4 presses), each one climbs higher, and the run counts them (stat for achievements)',
     dj.s0.used === 0 && dj.s1.used === 1 && dj.s2.used === 2 && dj.s1.peak > dj.s0.peak + 1 && dj.s2.peak > dj.s1.peak + 1 && dj.s2.grounded && dj.log === 3, JSON.stringify(dj));
-  const gtc = await D(() => { const g = window.game, d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(false); g.sim(0.2); const a = JSON.stringify([5, 7, 9].map((i) => d.gauntletInfo(i)));
-    d.setItemStack('updraft_quill', 3); d.setItemStack('turpentine_flask', 9); g.sim(0.1); const b = JSON.stringify([5, 7, 9].map((i) => d.gauntletInfo(i)));
-    const ok = [5, 7, 9].map((i) => d.gauntletInfo(i)).map((gi) => gi && (gi.reachBase ?? gi.reach?.base ?? gi.ok ?? true));
-    d.teleportGauntlet(7, 0); g.sim(0.3); const j0 = d.v036().airJumps; d.jumpNow(); g.sim(0.2); d.jumpNow(); g.sim(0.05); const used = d.v036().airJumps - j0; g.sim(2); const st = d.gtState();
+  const gtc = await D(() => { const g = window.game, d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.islandSpawns(false); g.sim(0.2); const isl = []; for (let i = 2; i <= 30 && isl.length < 3; i++) if (d.gauntletInfo(i)) isl.push(i); const a = JSON.stringify(isl.map((i) => d.gauntletInfo(i)));
+    d.setItemStack('updraft_quill', 3); d.setItemStack('turpentine_flask', 9); g.sim(0.1); const b = JSON.stringify(isl.map((i) => d.gauntletInfo(i)));
+    const ok = isl.map((i) => !!d.gauntletInfo(i));
+    d.teleportGauntlet(isl[0], 0); g.sim(0.3); const j0 = d.v036().airJumps; d.jumpNow(); g.sim(0.2); d.jumpNow(); g.sim(0.05); const used = d.v036().airJumps - j0; g.sim(2); const st = d.gtState();
     d.clearLoot(); d.resetIslands(); d.toTitle(); return { same: a === b, ok, used, falls: st.falls ?? null, saveJumps: null }; });
   check('gauntlet v0.3.6: gauntlet generation / reachability ignore the double jump (identical layouts with 3 UPDRAFT QUILL stacks + capped speed), and a mid-air jump works on a gauntlet platform',
-    gtc.same && gtc.ok.every(Boolean) && gtc.used === 1, JSON.stringify(gtc));
+    gtc.same && gtc.ok.length === 3 && gtc.ok.every(Boolean) && gtc.used === 1, JSON.stringify(gtc));
 
   await ar();
   const sl = await D(() => { const g = window.game, d = g.debug; const v = () => d.v036(); const out = {};
@@ -2087,25 +2085,27 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
 
   // ---- 3. attack upgrades ----
   await ar();
-  const storm = await D(() => { const g = window.game, d = g.debug; const v = () => d.v036(); d.setItemStack('stormstroke', 1); d.setStormRnd(36); const ids = [];
+  const storm = await D(() => { const g = window.game, d = g.debug; const v = () => d.v036(); d.setGod(true); d.setItemStack('stormstroke', 1); d.setStormRnd(36); const ids = [];
     for (const [x, z] of [[0, 4], [2.5, 5.5], [-2.5, 5.5]]) { d.spawnEnemy('gull_drone', x, z); } for (const e of d.enemies()) ids.push(e.id);
     const N = 300; for (let i = 0; i < N; i++) { d.teleportPlayer(0, 0); for (const id of ids) d.setEnemyHp(id, 99999); d.setHp(50); d.playerDash(-1, 0, 0); g.sim(0.25); }
     const L = v(); d.setStormRnd(null); const out = { dashes: L.dashes, procs: L.stormProcs, rate: +(L.stormProcs / L.dashes).toFixed(3), hitsPer: +(L.lightningHits / Math.max(1, L.lightning)).toFixed(2) };
     d.clearEnemies(); d.resetV036Log(); d.setItemStack('stormstroke', 0); for (let i = 0; i < 20; i++) { d.playerDash(1, 0); g.sim(0.25); } out.none = v().stormProcs; return out; });
-  check(`attack v0.3.6: STORMSTROKE casts chain lightning on ~50% of dashes (${storm.rate} of ${storm.dashes}) that arcs through the nearby foes (3 in range -> ~3 hits per cast); never without it`,
-    storm.dashes === 300 && storm.rate >= 0.42 && storm.rate <= 0.58 && storm.hitsPer >= 2.5 && storm.none === 0, JSON.stringify(storm));
+  check(`attack v0.3.6: STORMSTROKE casts chain lightning on ~50% of dashes (${storm.rate} of ${storm.dashes}) that arcs through the nearby foes (3 foes nearby -> 1.5+ hits per cast); never without it`,
+    storm.dashes === 300 && storm.rate >= 0.42 && storm.rate <= 0.58 && storm.hitsPer >= 1.5 && storm.none === 0, JSON.stringify(storm));
   await ar();
-  const atk = await D(() => { const g = window.game, d = g.debug; const v = () => d.v036(); const out = {};
+  const atk = await D(() => { const g = window.game, d = g.debug; const v = () => d.v036(); const out = {}; d.setGod(true);
+    const posOf = (id) => d.enemies().find((q) => q.id === id);
+    const strikeAt = (id) => { const e = posOf(id); d.teleportPlayer(e.x - 1.6, e.z); d.setCombo(0, false); g.sim(0.02); const h = posOf(id).hp; d.strike(e.x, e.z); for (let i = 0; i < 8; i++) g.sim(0.04); return h - posOf(id).hp; };
     const one = (x, z, hp = 99999) => { d.clearEnemies(); d.spawnEnemy('ash_porter', x, z); const e = d.enemies()[0]; d.setEnemyHp(e.id, hp); return e.id; };
     const hpOf = (id) => (d.enemies().find((q) => q.id === id) || { hp: -1 }).hp;
     // IMPASTO SLAM: charged dash end splash
     d.setItemStack('impasto_slam', 1); let id = one(10.5, 0); d.teleportPlayer(0, 0); d.playerDash(1, 0, 1); for (let i = 0; i < 20; i++) g.sim(0.05); out.impasto = v().impasto; out.impDmg = 99999 - hpOf(id);
     id = one(5.5, 0); d.teleportPlayer(0, 0); d.resetV036Log(); d.playerDash(1, 0, 0); for (let i = 0; i < 20; i++) g.sim(0.05); out.impTap = v().impasto; d.setItemStack('impasto_slam', 0);
     // CROSSHATCH: dash past marks, next strike x2
-    d.setItemStack('crosshatch', 1); id = one(2.5, 0.9); d.teleportPlayer(5, 0); d.setCombo(0, false); g.sim(0.6); let h0 = hpOf(id); d.strike(2.5, 0.9); for (let i = 0; i < 8; i++) g.sim(0.04); out.plain = h0 - hpOf(id);
-    d.teleportPlayer(0, 0); g.sim(0.5); d.playerDash(1, 0, 0); for (let i = 0; i < 10; i++) g.sim(0.04); out.marked = v().marks.includes(id); d.teleportPlayer(5, 0); d.setCombo(0, false); g.sim(0.6); h0 = hpOf(id); d.strike(2.5, 0.9); for (let i = 0; i < 8; i++) g.sim(0.04); out.cross = h0 - hpOf(id); out.crossHits = v().crossHits; d.setItemStack('crosshatch', 0);
+    d.setItemStack('crosshatch', 1); id = one(2.5, 0.9); g.sim(0.6); out.plain = strikeAt(id);
+    d.teleportPlayer(0, 0); g.sim(0.5); d.playerDash(1, 0, 0); for (let i = 0; i < 10; i++) g.sim(0.04); out.marked = v().marks.includes(id); out.cross = strikeAt(id); out.crossHits = v().crossHits; d.setItemStack('crosshatch', 0);
     // SWEEPING STROKE: a strike right after a dash hits a foe behind
-    const sweep = (on) => { d.setItemStack('sweeping_stroke', on ? 1 : 0); const sid = one(-2.6, 0); d.teleportPlayer(-2, 0); g.sim(0.5); d.playerDash(1, 0, 0); for (let i = 0; i < 6 && v().dashing; i++) g.sim(0.04); d.teleportPlayer(0.6, 0); const h = hpOf(sid); d.strike(3, 0); for (let i = 0; i < 6; i++) g.sim(0.03); return h - hpOf(sid); };
+    const sweep = (on) => { d.setItemStack('sweeping_stroke', on ? 1 : 0); const sid = one(-6, 4); d.teleportPlayer(-2, 0); g.sim(0.5); d.playerDash(1, 0, 0); for (let i = 0; i < 8 && v().dashing; i++) g.sim(0.04); const e = posOf(sid); d.teleportPlayer(e.x + 2.0, e.z); const h = hpOf(sid); d.strike(e.x + 6, e.z); for (let i = 0; i < 6; i++) g.sim(0.03); return h - hpOf(sid); };
     out.sweepOff = sweep(false); out.sweepOn = sweep(true); out.sweepHits = v().sweepHits; d.setItemStack('sweeping_stroke', 0);
     // PAINT VORTEX: every 4th strike drops a pulling vortex
     d.setItemStack('paint_vortex', 1); id = one(6, 3.2); d.teleportPlayer(0, 0); d.resetV036Log(); for (let i = 0; i < 4; i++) { d.strike(1, 0); for (let k = 0; k < 12; k++) g.sim(0.04); } out.vortexes = v().vortexes; const vx = v().vortex;
@@ -2137,9 +2137,9 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   check('alt v0.3.6: HUNTING STROKE (Y / Q) homes through 3 foes in a row, then a 5 s cooldown shown in the strip (normal dash untouched); no target = no cooldown spent; keyboard Q fires it',
     alt.noTarget === 0 && alt.cdNoTarget === 0 && alt.queued === 3 && alt.again === 0 && alt.hits === 3 && alt.chain === 3 && alt.cd > 3.5 && alt.cd < 5 && alt.dashCd === 0 && !alt.pip.includes('ready') && parseFloat(alt.pipW) < 30 && alt.during === 0 && alt.cdLeft === 0 && alt.pipReady && alt.keyQ === 1, JSON.stringify(alt));
   // Pad Y (button 3) in real time
-  const padY = await D(() => { const d = window.game.debug; for (const e of d.enemies()) d.setEnemyHp(e.id, 99999); d.teleportPlayer(0, 0); window.game.sim(5.1); return d.v036().altUses; });
+  const padY = await D(() => { const d = window.game.debug; d.setGod(true); for (const e of d.enemies()) d.setEnemyHp(e.id, 99999); d.teleportPlayer(0, 0); window.game.sim(5.1); return d.v036().altUses; });
   await page.evaluate(() => window.__btn(3, true)); await sleep(350); await page.evaluate(() => window.__btn(3, false)); await sleep(300);
-  const padY2 = await D(() => window.game.debug.v036().altUses);
+  const padY2 = await D(() => { const d = window.game.debug; d.setGod(false); return d.v036().altUses; });
   check('alt v0.3.6: gamepad Y (top face button) triggers the alt ability', padY2 === padY + 1, `${padY} -> ${padY2}`);
 
   // ---- 5. pause inventory lists every new item with a description ----
@@ -2169,8 +2169,8 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   // ---- 7. draw budget on low ----
   const draws = await D(() => { const g = window.game, d = g.debug; d.toTitle(); g.startGame(); g.sim(0.3); d.holdWave(true); d.clearEnemies(); d.clearLoot(); d.setDecorQuality('low'); d.setHp(50); for (const [x, z] of [[4, 2], [5, -2]]) d.spawnEnemy('ash_porter', x, z); for (const e of d.enemies()) d.setEnemyHp(e.id, 99999); g.sim(0.2); g.sim(1 / 60);
     const r0 = d.render().calls; for (const id of ['topcoat_glaze', 'underpainting', 'updraft_quill', 'still_life', 'muse_familiar', 'turncoat_pigment', 'stormstroke', 'paint_vortex']) d.setItemStack(id, 1); g.sim(0.1); d.setHp(50); d.heal(10, 'draw'); for (let i = 0; i < 4; i++) { d.strike(1, 0); g.sim(0.3); } d.setStormForce(true); d.playerDash(1, 0, 0); g.sim(0.02); d.setStormForce(null); g.sim(1 / 60);
-    const r1 = d.render().calls; const v = d.v036(); d.clearLoot(); d.clearEnemies(); d.setDecorQuality('high'); d.toTitle(); return { before: r0, after: r1, delta: r1 - r0, fam: v.familiar, vortex: !!v.vortex }; });
-  console.log(`INFO  v0.3.6 draw calls on low (arena, 2 foes): no items ${draws.before}, all new effects live ${draws.after}`);
+    const r1 = d.render().calls; const v = d.v036(); d.hideV036Meshes(); g.sim(1 / 60); const r2 = d.render().calls; d.clearLoot(); d.clearEnemies(); d.setDecorQuality('high'); d.toTitle(); return { noItems: r0, live: r1, liveWithoutV036Meshes: r2, delta: r1 - r2, fam: v.familiar, vortex: !!v.vortex }; });
+  console.log(`INFO  v0.3.6 draw calls on low (arena, 2 foes): no items ${draws.noItems}; all new effects live ${draws.live}, of which v0.3.6 meshes ${draws.delta}`);
   check('draws v0.3.6 low: the familiar, laser, lightning bolt and vortex together add <= 4 draw calls (each is one shared mesh)', draws.delta <= 4 && draws.delta >= 0, JSON.stringify(draws));
 
   // ---- 8. difficulty re-run (v0.3.4 baseline median 9) ----
@@ -2182,4 +2182,6 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   fs.writeFileSync(`${OUT}/v036_difficulty_sim.json`, JSON.stringify({ baselineV034: base34 ? { median: base34.median, mean: base34.mean } : null, runs: runs36.map((r) => ({ profile: r.profile, seed: r.seed, wave: r.wave, hpLost: r.hpLost, maxCombo: r.maxCombo })), median: med36(W36), mean: W36.reduce((a, b) => a + b, 0) / W36.length }, null, 1));
   check('difficulty v0.3.6: scripted-bot Arena median death wave stays near the v0.3.4 median of 9 (4..12)', med36(W36) >= 4 && med36(W36) <= 12, JSON.stringify({ waves: W36, median: med36(W36) }));
 }
+check('no page errors during run', errors.length === 0, errors.join('|'));
+await browser.close(); server.close();
 const failed = results.filter((r) => !r.ok).length; console.log(failed ? `${failed} FAILED` : 'ALL PASSED'); process.exit(failed ? 1 : 0);

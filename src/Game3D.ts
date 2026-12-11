@@ -159,6 +159,7 @@ export class Game3D {
   private crossMarks = new Map<number, number>();
   private altCd = 0;
   private forceAttackDrop = false;
+  private godMode = false;
   private forceArenaAttack: boolean | null = null;
   private homing: { ids: number[]; idx: number; leg: boolean; hits: number } | null = null;
   private stormForce: boolean | null = null;
@@ -1551,6 +1552,7 @@ export class Game3D {
   }
 
   private enemyHitsPlayer(enemy: Enemy3D, dirX: number, dirZ: number): void {
+    if (this.godMode) return; // test hook
     const outcome = this.player.takeHit(dirX, dirZ, Math.max(1, enemy.damage) * HP_PER_HEART);
     if (outcome !== 'invuln') this.interruptRecall();
     if (outcome === 'shield_blocked') {
@@ -2341,6 +2343,7 @@ export class Game3D {
 
   /** STORMSTROKE chain lightning from (x, z): nearest foe within STORM_RANGE, then hops of STORM_JUMP. */
   private castChainLightning(x: number, y: number, z: number, n: number): number {
+    this.ensureV036Meshes();
     const hit = new Set<number>();
     let cx = x;
     let cz = z;
@@ -3342,6 +3345,8 @@ export class Game3D {
         strike: (ax?: number, az?: number) => { const was = self.player.isAttacking; const ok = self.player.tryStrike(ax, az); if (ok && !was) self.onStrikeV036(); return ok; },
         jumpNow: () => self.player.queueJump(),
         loadSaveRaw: (raw: string) => { window.localStorage.setItem('chromawake_islands_v1', raw); const s = loadIslandSave(); return { v: s.v, hp: s.hp, upgrades: s.upgrades, banked: s.banked, doubleJumps: s.doubleJumps }; },
+        setGod: (on: boolean) => { self.godMode = on; },
+        hideV036Meshes: () => { for (const m of [self.familiarMesh, self.laserMesh, self.boltMesh, self.vortexMesh]) if (m) m.visible = false; },
         storeItems: () => ({ ...self.lootStore().items }),
         boonCards: () => [0, 1, 2].map((i) => self.hud.getCurrentBoonIdByIndex(i)),
         attackPool: (hero = 'swordsman') => attackItems(hero as 'swordsman').map((d) => d.id),
