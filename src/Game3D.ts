@@ -78,6 +78,8 @@ import {
 } from './systems/Threat';
 import { Missiles } from './systems/Missiles';
 import { arenaHasBuffer, bandStart, BOSSES, bossHpScale, bossTempo, bossTypeFor, BUFFER, forkOptions, islandHasBuffer, ROUTES, routeMods, TINT, tintedCadence, tintedDmgMult, tintedHeroDmg, tintedHpMult, tintedHue, tintedXpMult, type RouteKind } from './systems/Routes';
+import { HeroMarks } from './systems/HeroMarks';
+import { Patterns, patternPlanFor } from './systems/Patterns';
 import { heroPower, RUN_TEMPO_PER, SHIELD_BOLT_CHARGE, SHIELD_RECHARGE } from './systems/Threat';
 import { BossFx, bossBrain, bufferBrain, type BrainCtx } from './systems/BossBrains';
 import { fitSunShadow, gfxTierFor, HEMI_INTENSITY, loadPainterly, PainterlyPost, savePainterly, setCaster, SHADOW_MAP_HIGH, type GfxTier, type ShadowRole } from './systems/Graphics';
@@ -1410,6 +1412,50 @@ export class Game3D {
   }
 
   /** Islands death: carried XP is lost, you wake at home with full HP. */
+  private patterns: Patterns | null = null;
+  public patternsOff = false;
+  /** v0.3.11 telegraphed patterns: plan per foe, cooldowns, projectiles. */
+  private patternPlan(e: Enemy3D) {
+    const lvl = this.mode === 'islands' && e.islandIndex >= 0 ? e.islandIndex + this.routeModsFor(e.islandIndex).levelShift : 0;
+    return patternPlanFor({ boss: e.isBoss, elite: e.isElite, kind: e.kind, role: e.role, level: lvl, tinted: this.mode === 'islands' ? this.islandSave.tinted : 0, arenaWave: this.wave, mode: this.mode });
+  }
+
+  private updatePatterns(dt: number): void {
+    if (this.mode === 'testroom' && !this.patterns) return;
+    if (!this.patterns) this.patterns = new Patterns(this.scene);
+    const P = this.patterns;
+    const p = this.player;
+    if (!this.patternsOff) {
+      for (const e of this.enemies) {
+        if (!e.alive || this.isAlly(e)) continue;
+        const plan = this.patternPlan(e);
+        if (plan) P.think(e, plan, dt * (e.attackRate || 1) / Math.max(0.01, e.baseAttackRate || 1), p.x, p.z);
+      }
+    }
+    P.update(dt, {
+      hit: (e, x, z) => {
+        if (p.invulnTimer > 0 || this.godMode) return false;
+        const k = Math.max(0.01, Math.hypot(p.x - x, p.z - z));
+        const hp0 = p.hp;
+        this.enemyHitsPlayer(e, (p.x - x) / k, (p.z - z) / k);
+        return p.hp !== hp0 || true;
+      },
+      shake: (a, t) => this.triggerShake(t, a),
+    }, p.x, p.y, p.z, this.simTime);
+  }
+
+  private heroMarks: HeroMarks | null = null;
+  /** v0.3.11: blob shadow + landing reticle (Islands, test room, Arena). */
+  private updateHeroMarks(): void {
+    if (!this.heroMarks) this.heroMarks = new HeroMarks(this.scene);
+    const p = this.player;
+    if (this.screenState !== 'playing' || p.y < -30) {
+      this.heroMarks.hide();
+      return;
+    }
+    this.heroMarks.update(p.world, p.x, p.y, p.z, p.grounded, p.lastSafe.y, this.simTime);
+  }
+
   private confirmArm: { id: string; at: number; label: string } | null = null;
   /** v0.3.11: first press arms the button (red, asks to confirm), a second press within 3 s runs it; anything else disarms. */
   private confirmThen(id: string, ask: string, run: () => void): void {
@@ -2004,6 +2050,7 @@ export class Game3D {
 
   private clearEntities(): void {
     this.bossFx?.reset();
+    this.patterns?.reset();
     this.missiles.clear();
     this.bolts.clear();
     this.puddles = [];
@@ -2506,6 +2553,8 @@ export class Game3D {
 
     this.updateLoot(dt);
     this.updateV037(dt);
+    this.updateHeroMarks();
+    this.updatePatterns(dt);
 
     if (this.combo > 0) {
       this.comboTimer -= dt;
@@ -2552,7 +2601,14 @@ export class Game3D {
       e.attackRate = e.baseAttackRate * TIER_THREAT.attackRate[tt];
       if (this.puddles.length && this.puddles.some((q) => Math.hypot(q.x - e.x, q.z - e.z) < POOL_R + e.radius * 0.5)) e.speedMult *= 1 - POOL_SLOW;
       const tgt = this.enemyTarget(e);
+      const hx = e.x, hz = e.z;
       e.update(dt, this.simTime, tgt.x, tgt.y, tgt.z, this.arena.getVibrancy());
+      if (e.mem.patHold) {
+        // v0.3.11: a foe winding up / casting a pattern stands its ground (the pattern moves it itself for beams)
+        e.x = hx;
+        e.z = hz;
+        e.vx = e.vz = 0;
+      }
 
       const knockX = e.x - this.player.x;
       const knockZ = e.z - this.player.z;
@@ -5018,6 +5074,49 @@ export class Game3D {
         v037Clear: () => { self.v037.log = []; },
         rideState: () => ({ riding: !!self.ride, t: self.ride ? +self.ride.t.toFixed(2) : null, py: +self.player.y.toFixed(2), camY: +self.camTarget.y.toFixed(2), fade: self.fadeEl ? Number(self.fadeEl.style.opacity) : 0, lift: self.elevator ? +(self.elevator.group.position.y - self.elevator.y).toFixed(2) : null, cur: self.curIsland, tinted: self.islandSave.tinted, barShown: document.getElementById('isl-boss')!.classList.contains('show') }),
         islandDeathNow: () => { if (self.mode === 'islands') self.islandDeath(); },
+        // ---- v0.3.11 hooks ----
+        v0311: () => {
+          const sv = self.islandSave;
+          const P = self.patterns;
+          return {
+            marks: self.heroMarks ? { ...self.heroMarks.state, shadowVisible: self.heroMarks.shadow.visible, reticleVisible: self.heroMarks.reticle.visible } : null,
+            patterns: P ? { alive: P.alive, casting: P.casting, draws: P.draws(), log: { ...P.log, casts: { ...P.log.casts } }, circles: P.circles.count, lines: P.lines.count, shots: P.shots.count } : null,
+            plans: self.enemies.filter((e) => e.alive).map((e) => ({ id: e.id, kind: e.kind, boss: e.isBoss, elite: e.isElite, role: e.role, hold: e.mem.patHold ?? 0, plan: self.patternPlan(e) })),
+            shieldReadyAt: self.shieldReadyAt, simTime: self.simTime, shieldActive: self.player.shieldActive, shieldCharge: self.shieldChargeCounter,
+            atkSpeed: self.player.attackSpeed, strikeOverflow: self.player.strikeOverflow(), gunOverflow: self.gunOverflow, boltPool: self.bolts.pool.length, boltsAlive: self.bolts.alive, runTempo: self.runTempo(),
+            runsStarted: self.runsStarted, saveWipes: self.saveWipes, paused: self.paused, mode: self.mode, screen: self.screenState,
+            save: { upgrades: { ...sv.upgrades }, banked: sv.banked, metaXp: sv.metaXp ?? 0, runs: sv.runs ?? 0, bestIsland: sv.bestIsland ?? 0, tinted: sv.tinted, tintedBest: sv.tintedBest, homeIndex: sv.homeIndex, homeTier: sv.homeTier, items: Object.values(sv.items).reduce((a, b) => a + b, 0), runCleared: sv.runCleared ?? 0, routes: Object.keys(sv.routes).length, masterpieceCount: sv.masterpieceCount },
+            stored: (() => { try { return window.localStorage.getItem('chromawake_islands_v1'); } catch { return null; } })(),
+          };
+        },
+        castPattern: (id: number, kind: 'slam' | 'shock' | 'spiral' | 'burst' | 'beam') => {
+          const e = self.enemies.find((q) => q.id === id);
+          if (!e) return false;
+          if (!self.patterns) self.patterns = new Patterns(self.scene);
+          const plan = self.patternPlan(e) ?? { kinds: [kind], every: 6, shots: 0, speed: 6.2, tinted: 0 };
+          self.patterns.cast(e, kind, plan, self.player.x, self.player.z);
+          return true;
+        },
+        setPatternsOff: (v: boolean) => { self.patternsOff = v; if (v) self.patterns?.reset(); },
+        startNewRun: () => self.startNewRun('debug'),
+        wipeAllSaveData: () => self.wipeAllSaveData(),
+        setRunCleared: (n: number) => { self.islandSave.runCleared = n; },
+        heroPowerAt: (lvl: number, tinted: number) => heroPower(lvl) * tintedHeroDmg(tinted),
+        /** One base hit (no crit, no combo) on a foe: damage dealt as the game computes it. */
+        probeHit: (id: number) => {
+          const e = self.enemies.find((q) => q.id === id);
+          if (!e) return null;
+          const c0 = self.combo;
+          self.combo = 0;
+          const prev = self.critMode;
+          self.critMode = 'never';
+          const hp0 = e.hp;
+          const dmg = Math.round(PLAYER_CONFIG.baseDamage * self.player.boons.damageMult);
+          self.onHitEnemy(e, dmg, 0, 0);
+          self.critMode = prev;
+          self.combo = c0;
+          return { dealt: hp0 - e.hp, maxHp: e.maxHp, dmg: e.damage, attackRate: e.baseAttackRate };
+        },
         spawnBuffer: (x: number, z: number) => { self.debugSpawn('rope_wight', x, z); const e = self.enemies[self.enemies.length - 1]; self.makeBuffer(e, 1); return e.id; },
         damageEnemy: (id: number, amt: number) => { const e = self.enemies.find((q) => q.id === id); return e ? e.takeDamage(amt, 0.01, 0).damage : -1; },
         arenaBufferRate: (wave: number, n: number) => { let k = 0; for (let i = 0; i < n; i++) if (arenaHasBuffer(wave, Math.random)) k++; return k / n; },

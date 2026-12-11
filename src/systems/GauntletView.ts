@@ -20,7 +20,14 @@ function slabGeometry(): THREE.BufferGeometry {
   const rock = new THREE.ConeGeometry(0.42, 1.3, 5, 1).toNonIndexed();
   rock.rotateX(Math.PI);
   rock.translate(0, -0.55 - 0.65, 0);
-  const parts = [slab, rock];
+  // v0.3.11 ledge cue: a bright lip frame just above the top face (same mesh, so still one draw).
+  const rims: THREE.BufferGeometry[] = [];
+  for (const [w, d, x, z] of [[1.0, 0.07, 0, 0.465], [1.0, 0.07, 0, -0.465], [0.07, 1.0, 0.465, 0], [0.07, 1.0, -0.465, 0]] as const) {
+    const r = new THREE.BoxGeometry(w, 0.05, d).toNonIndexed();
+    r.translate(x, 0.02, z);
+    rims.push(r);
+  }
+  const parts = [slab, rock, ...rims];
   let n = 0;
   for (const g of parts) n += g.getAttribute('position').count;
   const pos = new Float32Array(n * 3);
@@ -34,7 +41,7 @@ function slabGeometry(): THREE.BufferGeometry {
       pos.set([P.getX(k), P.getY(k), P.getZ(k)], (o + k) * 3);
       nor.set([N.getX(k), N.getY(k), N.getZ(k)], (o + k) * 3);
       const top = g === slab && N.getY(k) > 0.9;
-      const shade = top ? 1.0 : g === slab ? 0.62 : 0.45;
+      const shade = rims.includes(g) ? 1.6 : top ? 1.0 : g === slab ? 0.5 : 0.38;
       col.set([shade, shade, shade], (o + k) * 3);
     }
     o += P.count;
