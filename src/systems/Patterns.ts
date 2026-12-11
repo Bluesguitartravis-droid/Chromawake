@@ -161,7 +161,7 @@ export class Patterns {
         if (c.t < tele) {
           ring(e.x, c.y, e.z, R * (0.35 + 0.65 * (c.t / tele)));
           ring(e.x, c.y, e.z, R); // the full edge stays visible: this is where it lands
-        }
+        } else if (c.kind === 'shock' && c.fired < slams) ring(e.x, c.y, e.z, R * (0.8 + 0.2 * Math.sin(t * 30))); // more rings coming
         while (c.fired < slams && c.t >= tele + c.fired * gap) {
           const n = (c.kind === 'slam' ? 14 : 12) + p.shots;
           this.emit(c, n, c.ang + c.fired * (Math.PI / n), p.speed * (c.kind === 'slam' ? 1 : 0.85));
