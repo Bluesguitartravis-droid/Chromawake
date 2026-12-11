@@ -377,6 +377,21 @@ export function bufferBrain(): NonNullable<Enemy3D['brain']> {
           m.tz = cz;
         }
       }
+      // Cornered: also consider spots across the whole bounds (it runs past you rather than pinning itself in a corner).
+      if (Math.hypot(e.x - px, e.z - pz) < 6) {
+        for (let gx = 0; gx <= 4; gx++)
+          for (let gz = 0; gz <= 4; gz++) {
+            const cx = clampX(b.minX + ((b.maxX - b.minX) * gx) / 4);
+            const cz = clampZ(b.minZ + ((b.maxZ - b.minZ) * gz) / 4);
+            const d = Math.hypot(cx - px, cz - pz);
+            const score = Math.min(d, BUFFER.kiteLeash) - Math.max(0, d - BUFFER.kiteLeash) * 2 - 0.15 * Math.hypot(cx - e.x, cz - e.z);
+            if (score > best) {
+              best = score;
+              m.tx = cx;
+              m.tz = cz;
+            }
+          }
+      }
       m.stuck = 0;
       m.re = 0.5;
     }
