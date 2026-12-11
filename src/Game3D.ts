@@ -4188,6 +4188,26 @@ export class Game3D {
         setForcePool: (on: boolean) => { self.forcePool = on; },
         enemyTarget: (id: number) => { const e = self.enemies.find((q) => q.id === id); return e ? self.enemyTarget(e) : null; },
         islandSaveHero: () => self.islandSave?.hero ?? null,
+        proc: () => ({ ...self.procLog }),
+        hurtNow: (amount: number) => self.player.takeHit(1, 0, amount),
+        enemyHurt: (id: number, kx = 1, kz = 0) => { const e = self.enemies.find((q) => q.id === id); if (e) self.enemyHitsPlayer(e, kx, kz); return self.player.hp; },
+        gauntletSweepHero: (seeds: number[], maxIsland = 40) => {
+          const o = { gauntlets: 0, sword: 0, swordFast: 0, jack: 0, jackFast: 0, jackDashGaps: 0 };
+          for (const seed of seeds) {
+            const ch = new IslandChain(seed);
+            for (let i = 0; i <= maxIsland; i++) {
+              const g = ch.get(i).branch?.gauntlet;
+              if (!g) continue;
+              o.gauntlets++;
+              if (gauntletReach(g, 1).ok) o.sword++;
+              if (gauntletReach(g, 1.8).ok) o.swordFast++;
+              if (gauntletReach(g, 1, 'gunslinger').ok) o.jack++;
+              if (gauntletReach(g, 1.8, 'gunslinger').ok) o.jackFast++;
+              o.jackDashGaps += g.plats.filter((q) => q.dashGap).length;
+            }
+          }
+          return o;
+        },
         diag: () => ({ visible: self.diag.isVisible, text: self.diag.text }),
         audio: () => soundManager.getDebugInfo(),
         enemies: () => self.enemies.map((e) => ({ id: e.id, kind: e.kind, x: e.x, z: e.z, hp: e.hp, alive: e.alive, phase: e.phase })),
@@ -4212,7 +4232,7 @@ export class Game3D {
           boons: { ...self.player.boons },
           registry: UPGRADES.map((u) => ({ id: u.id, name: u.name, max: u.costs.length, weight: u.weight, only: u.only ?? null, arena: upgradeInMode(u, 'arena'), islands: upgradeInMode(u, 'islands') })),
         }),
-        offerUpgrades: (mode: 'arena' | 'islands', n = 3, levels?: Partial<UpgradeLevels>) => offerUpgrades({ ...zeroLevels(), ...(levels ?? {}) }, mode, Math.random, n).map((u) => u.id),
+        offerUpgrades: (mode: 'arena' | 'islands' = 'arena', n = 3, levels?: Partial<UpgradeLevels>) => offerUpgrades({ ...zeroLevels(), ...(levels ?? {}) }, mode, Math.random, n, self.player.hero).map((u) => u.id),
         takeUpgrade: (id: string) => self.takeUpgrade(id),
         /** Open the shrine menu, collect the upgrade ids on every page, close it. */
         shrineList: () => {
@@ -4255,7 +4275,7 @@ export class Game3D {
         playerDash: (dx: number, dz: number, frac = 0) => { self.player.resetDashCooldown(); return self.player.tryDash(dx, dz, frac); },
         strike: (ax?: number, az?: number) => { const was = self.player.isAttacking; const ok = self.player.tryStrike(ax, az); if (ok && !was) self.onStrikeV036(); return ok; },
         jumpNow: () => self.player.queueJump(),
-        loadSaveRaw: (raw: string) => { window.localStorage.setItem('chromawake_islands_v1', raw); const s = loadIslandSave(); return { v: s.v, hp: s.hp, upgrades: s.upgrades, banked: s.banked, doubleJumps: s.doubleJumps, routes: s.routes, tinted: s.tinted, tintedBest: s.tintedBest, litElevators: s.litElevators, riddenElevators: s.riddenElevators }; },
+        loadSaveRaw: (raw: string) => { window.localStorage.setItem('chromawake_islands_v1', raw); const s = loadIslandSave(); return { hero: s.hero, v: s.v, hp: s.hp, upgrades: s.upgrades, banked: s.banked, doubleJumps: s.doubleJumps, routes: s.routes, tinted: s.tinted, tintedBest: s.tintedBest, litElevators: s.litElevators, riddenElevators: s.riddenElevators }; },
         setGod: (on: boolean) => { self.godMode = on; },
         /** v0.3.6: draw calls of one direct render with the v0.3.6 meshes as they are vs hidden (deterministic delta). */
         drawProbe: () => {
@@ -4943,6 +4963,11 @@ export class Game3D {
             };
           }
           const P = profile === 'skilled' ? { react: 0.18, dodge: 0.85, hop: 0.85, strikeGap: 0.22, reach: 1.9 } : { react: 0.4, dodge: 0.45, hop: 0.4, strikeGap: 0.34, reach: 1.7 };
+          // v0.3.9 SPLATTER JACK: the same bot keeps a gun distance and holds fire while a foe is in range (same reactions / dodges).
+          if (self.player.hero === 'gunslinger') {
+            P.reach = profile === 'skilled' ? 6.5 : 5.5;
+            P.strikeGap = 0;
+          }
           self.leaveMode();
           self.screenState = 'title';
           self.startGame();
@@ -5025,7 +5050,7 @@ export class Game3D {
           try {
             for (; i < steps; i++) {
               if (scr() === 'boon') {
-                const pool = offerUpgrades(self.upgradeLevels(), 'arena', Math.random, 3);
+                const pool = offerUpgrades(self.upgradeLevels(), 'arena', Math.random, 3, self.player.hero);
                 self.selectBoon(pool[Math.floor(Math.random() * pool.length)].id);
               }
               if (scr() === 'gameover' || self.wave > maxWave) break;

@@ -18,6 +18,7 @@ const V035_ONLY = process.argv.includes('--v035-only'); // dev: run only the v0.
 const V036_ONLY = process.argv.includes('--v036-only'); // dev: run only the v0.3.6 checks
 const V037_ONLY = process.argv.includes('--v037-only');
 const V038_ONLY = process.argv.includes('--v038-only'); // dev: run only the v0.3.8 checks // dev: run only the v0.3.7 route / boss / VARNISHER / TINTED checks
+const V039_ONLY = process.argv.includes('--v039-only'); // dev: run only the v0.3.9 SPLATTER JACK checks
 const V034_ONLY = process.argv.includes('--v034-only'); // dev: run only the v0.3.4 shared-upgrade / new-item checks
 const ISLANDS_ONLY = process.argv.includes('--islands-only') || LIFE_ONLY; // dev: run only the ISLANDS checks // dev: skip the arena section, run only the test-room checks
 fs.mkdirSync(OUT, { recursive: true });
@@ -49,16 +50,17 @@ if (!SKIP_PAD) await page.evaluateOnNewDocument(() => {
   window.__btn = (i, on) => { pad.buttons[i] = { pressed: on, touched: on, value: on ? 1 : 0 }; };
   window.__axes = (a) => { pad.axes = a; };
 });
+await page.evaluateOnNewDocument(() => { try { localStorage.removeItem('chromawake.hero'); } catch { /* ignore */ } });
 await page.goto(base + '/index.html'); await sleep(6000);
 await page.screenshot({ path: `${OUT}/title.png` });
 check('boots without page errors', errors.length === 0, errors.join('|'));
 check('fully offline (only local origin requested)', origins.size === 1 && origins.has(base), [...origins].join(','));
 
 if (SKIP_PAD) {
-  await page.click('#btn-start'); await sleep(3000);
+  await page.click('#btn-start'); await sleep(600); await page.click('#btn-hero-swordsman'); await sleep(2400);
   await page.keyboard.down('ArrowRight'); await sleep(1500); await page.keyboard.up('ArrowRight'); await sleep(5000);
   await page.screenshot({ path: `${OUT}/play.png` });
-} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
+} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY) {
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
     // starts and ends between two polls. Hold at least `ms` AND until >= 2 game frames were rendered while held (one poll is then
@@ -81,6 +83,8 @@ if (SKIP_PAD) {
   // ISLANDS is now the first/default title option, so walk the D-pad to ARENA (#btn-start) before pressing A.
   for (let i = 0; i < 4 && (await page.evaluate(() => document.activeElement?.id)) !== 'btn-start'; i++) { await press(13, 200); await sleep(250); }
   await press(0, 250); await sleep(500);
+  // v0.3.9: a mode pick opens the hero chooser (last pick focused, swordsman by default); A again starts.
+  if (await page.evaluate(() => window.game.debug.heroPick().open)) { await sleep(300); await press(0, 250); await sleep(500); }
   check('pad A starts game from title', (await st()).screen === 'playing' && (await page.evaluate(() => window.game.debug.room().mode)) === 'arena');
   // ---- Charged dash ----
   await page.evaluate(() => { window.game.debug.holdWave(true); window.game.debug.clearEnemies(); window.game.debug.setHp(50); window.game.debug.teleportPlayer(-4, 0); });
@@ -291,7 +295,7 @@ if (SKIP_PAD) {
   check('pad A picks boon and resumes play', (await st()).screen === 'playing', (await st()).screen);
 }
 
-if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
+if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY) {
   // ---- Platforming test room ----
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
@@ -457,7 +461,7 @@ if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035
   const arenaBack = await page.evaluate(() => { const r = window.game.debug.room(); return { s: window.game.state.screen, m: r.mode, y: r.y, g: r.groundY }; });
   check('room: arena game still starts normally after the test room', arenaBack.s === 'playing' && arenaBack.m === 'arena' && arenaBack.g === 0, JSON.stringify(arenaBack));
 }
-if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
+if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY) {
   // ---- ISLANDS mode ----
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
@@ -479,8 +483,11 @@ if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ON
   await press(13, 450); await sleep(250);
   const focusIsl = await page.evaluate(() => document.activeElement?.id);
   await page.evaluate(() => window.__btn(0, true));
+  for (let i = 0; i < 30 && (await page.evaluate(() => window.game.debug.getIslandState().mode)) !== 'islands' && !(await page.evaluate(() => window.game.debug.heroPick().open)); i++) await sleep(100);
+  await page.evaluate(() => window.__btn(0, false)); await sleep(500);
+  if (await page.evaluate(() => window.game.debug.heroPick().open)) { await sleep(300); await press(0, 300); }
   for (let i = 0; i < 30 && (await page.evaluate(() => window.game.debug.getIslandState().mode)) !== 'islands'; i++) await sleep(100);
-  await page.evaluate(() => window.__btn(0, false)); await sleep(1500);
+  await sleep(1500);
   let s0 = await IS();
   check('islands: ISLANDS is the first title option and loads with the pad', firstBtn === 'btn-islands' && focusIsl === 'btn-islands' && s0.mode === 'islands' && s0.cur === 0 && s0.home === 0, JSON.stringify({ firstBtn, focusIsl, mode: s0.mode, cur: s0.cur }));
   await page.evaluate(() => window.game.sim(3)); s0 = await IS();
@@ -658,7 +665,7 @@ if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ON
   // v0.2.6: live (real-time, enemies mid-attack) budgets raised by the 15-draw decoration allowance; the deterministic per-location budget is the 'life: draw budgets' check.
   check('islands: draw calls within budget (home/boss <= 105, 3-enemy island <= 145, 6-enemy island <= 205 live; arena ~300)', rHome.calls <= 105 && rBoss.calls <= 105 && rIsland.calls <= 145 && rDense.calls <= 205, JSON.stringify({ rHome, rIsland, rBoss, rDense, nDense }));
 }
-if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
+if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY) {
   // ---- v0.2.6: larger islands, exploration, life, audio pack ----
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.setDecorQuality('high'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ' })); });
@@ -1232,7 +1239,7 @@ if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ON
   await aux.close();
 }
 // ---- v0.3.0: pause/quit, carried-XP vibrance, 10 upgrades, chests + loot, missile, crit, shockwave, reachability, HUD, updater ----
-if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
+if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY) {
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   // software GL frames can exceed 150 ms: hold each button long enough to be seen by at least two polls
   const press = async (i, ms = 800) => {
@@ -1719,7 +1726,7 @@ if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ON
     hudBuffs.length === 2 && hudBuffs.every((c) => c.buff && !c.badge && /^\d+$/.test(c.secs ?? '') && /deg$/.test(c.sweep ?? '')) && pbuffs.every((b) => /^\d+s$/.test(b.t)), JSON.stringify({ hudBuffs, pbuffs }));
   await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
+if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.3 graphics pass
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.setDecorQuality('high'); d.freeze(true); });
@@ -1777,7 +1784,7 @@ if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_O
     JSON.stringify({ file: hero.gfx.heroFile, cape: hero.gfx.capeRotX, mats: hero.probe.map((m) => m.name) }));
   await D(() => { const d = window.game.debug; d.setPainterly(false); d.freeze(false); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
+if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.4 shared upgrades + new items
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   const NEW_ITEMS = ['rigger_bristle', 'turpentine_flask', 'gesso_coat', 'madder_stain', 'drybrush_flurry', 'masterstroke'];
@@ -1926,7 +1933,7 @@ if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
   check('difficulty v0.3.4: scripted-bot sim with the shared upgrade pool: median death wave stays near the v0.3.3 baseline (<= 12 vs 8; mean <= 1.4x baseline) and runs still end',
     med(W) >= 4 && med(W) <= 12 && meanW <= meanB * 1.4 && simRuns.every((r) => r.wave >= 1 && r.wave < 40), JSON.stringify({ waves: W, median: med(W), mean: +meanW.toFixed(2), baseMedian: med(BASE), baseMean: +meanB.toFixed(2) }));
 }
-if (!SKIP_PAD && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
+if (!SKIP_PAD && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.5 platforming gauntlets
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.freeze?.(false); d.toTitle(); d.resetIslands(); });
@@ -2047,7 +2054,7 @@ if (!SKIP_PAD && !V036_ONLY && !V037_ONLY && !V038_ONLY) {
   await D(() => { const d = window.game.debug; d.setCamDist(null); d.resetIslands(); d.toTitle(); });
   console.log(`INFO  v035 evidence islands: ${JSON.stringify(shots)}`);
 }
-if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V037_ONLY && !V038_ONLY) {
+if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.6 HP numbers, new items, attack upgrades, alt ability
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await page.setViewport({ width: 1280, height: 720 });
@@ -2394,7 +2401,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
     check('difficulty v0.3.7: scripted-bot Arena median death wave stays near the v0.3.6 median of 9 (4..12) with VARNISHERs from wave 4', med >= 4 && med <= 12, JSON.stringify({ waves: W, median: med }));
   }
 }
-if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
+if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V039_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.8 elevator ride, stale boss bar, coverage
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   const padPress = async (i) => { const f0 = await D(() => window.game.debug.frames()); await D((i) => window.__btn(i, true), i); const t0 = Date.now(); while (Date.now() - t0 < 10000) { await sleep(50); if (Date.now() - t0 >= 300 && (await D(() => window.game.debug.frames())) >= f0 + 2) break; } await D((i) => window.__btn(i, false), i); await sleep(250); };
@@ -2441,6 +2448,127 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
     cov.chipShown && cov.chipText === 'TINTED +2' && cov.hudPanels < 10 && cov.chip < 1.5 && cov.card < 30 && cov.cardInside, JSON.stringify(cov));
   await page.setViewport({ width: 1280, height: 720 });
   await D(() => { const d = window.game.debug; d.setTinted(0); d.toTitle(); d.resetIslands(); });
+}
+if (!SKIP_PAD && (V039_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY))) {
+  // ------------------------------------------------------------------------------------------------ v0.3.9 SPLATTER JACK
+  const D = (fn, ...a) => page.evaluate(fn, ...a);
+  const frames = () => D(() => window.game.debug.frames());
+  const waitFrames = async (n) => { const f0 = await frames(); const t0 = Date.now(); while (Date.now() - t0 < 15000 && (await frames()) < f0 + n) await sleep(50); };
+  const padPress = async (i, ms = 300) => { const f0 = await frames(); await D((i) => window.__btn(i, true), i); const t0 = Date.now(); while (Date.now() - t0 < 10000) { await sleep(50); if (Date.now() - t0 >= ms && (await frames()) >= f0 + 2) break; } await D((i) => window.__btn(i, false), i); await waitFrames(2); await sleep(150); };
+  await page.setViewport({ width: 1280, height: 720 });
+  // ---- 1. chooser ----
+  await D(() => { const d = window.game.debug; d.toTitle(); d.setHero('swordsman'); document.activeElement?.blur?.(); }); await sleep(600);
+  await D(() => document.getElementById('btn-start').click()); await sleep(700);
+  const pk0 = await D(() => window.game.debug.heroPick());
+  for (const [w, h] of [[1280, 720], [720, 720]]) { await page.setViewport({ width: w, height: h }); await sleep(600); await page.screenshot({ path: `${OUT}/v039_chooser_${w}x${h}.png` }); }
+  await page.setViewport({ width: 1280, height: 720 }); await sleep(400);
+  await padPress(15); const pk1 = await D(() => window.game.debug.heroPick());
+  await padPress(0); await sleep(600);
+  const picked = await D(() => ({ hero: window.game.debug.hero(), screen: window.game.state.screen, mode: window.game.debug.room().mode, stored: localStorage.getItem('chromawake.hero'), model: window.game.debug.heroModel() }));
+  await D(() => { const d = window.game.debug; d.toTitle(); d.openHeroPick('islands'); }); await sleep(300);
+  const pk2 = await D(() => window.game.debug.heroPick());
+  await D(() => { document.getElementById('hero-overlay').classList.remove('show'); });
+  check('v0.3.9 chooser: ARENA opens the hero chooser (swordsman focused), D-pad right + A picks SPLATTER JACK, the Arena starts with his body, and the pick is remembered (focused next time)',
+    pk0.open && pk0.focus === 'btn-hero-swordsman' && pk1.focus === 'btn-hero-gunslinger' && picked.hero === 'gunslinger' && picked.screen === 'playing' && picked.mode === 'arena' && picked.stored === 'gunslinger' && picked.model.includes('splatter_jack') && pk2.open && pk2.focus === 'btn-hero-gunslinger',
+    JSON.stringify({ pk0, pk1, picked, pk2 }));
+  const AR = `(() => { const g = window.game, d = g.debug; const el = document.getElementById('hero-overlay'); if (el) el.classList.remove('show'); d.toTitle(); d.setHero('gunslinger'); g.startGame(); g.sim(0.3); d.holdWave(true); d.clearEnemies(); d.clearLoot(); d.setCritMode('never'); d.teleportPlayer(0, 0); d.setHp(50); d.setGod(false); d.setGunAim(null); d.setFire(false); d.setForcePool(false); window.__axes([0, 0, 0, 0]); g.sim(0.1); d.resetGunLog(); })()`;
+  // ---- 2. right stick ----
+  await D((s) => eval(s), AR);
+  const aimAt = async (ax, ay) => { await D((a) => window.__axes([0, 0, a[0], a[1]]), [ax, ay]); await waitFrames(3); await sleep(200); return D(() => { window.game.sim(0.2); return window.game.debug.gun(); }); };
+  const gR = await aimAt(1, 0); const gD = await aimAt(0, 1);
+  await D(() => window.__axes([0, 0, 0, 0])); await waitFrames(2);
+  const near = (a, x, z) => Math.abs(a.x - x) < 0.05 && Math.abs(a.z - z) < 0.05;
+  check('v0.3.9 twin-stick: the right stick past the deadzone fires on its own and sets the bolt direction (screen right -> world (+0.71,-0.71); screen down -> (+0.71,+0.71))',
+    gR.shots > 0 && near(gR.lastAim, 0.7071, -0.7071) && near(gD.lastAim, 0.7071, 0.7071) && gD.shots > gR.shots, JSON.stringify({ r: gR.lastAim, d: gD.lastAim, shots: [gR.shots, gD.shots] }));
+  // ---- 3. auto-aim ----
+  const auto = await D((s) => { eval(s); const g = window.game, d = g.debug; d.spawnEnemy('ash_porter', 1.5, 6); for (const e of d.enemies()) d.setEnemyHp(e.id, 99999); g.sim(0.05); d.teleportPlayer(0, 0); d.setFire(true); g.sim(0.4); d.setFire(false); const r = d.gun(); const e = d.enemies()[0]; return { r, e, hp: e.hp }; }, AR);
+  const ex = auto.e.x, ez = auto.e.z; const el = Math.hypot(ex, ez);
+  check('v0.3.9 auto-aim: with the right stick idle, holding fire aims at the nearest foe in the forward cone', auto.r.autoAimed > 0 && auto.r.lastAuto && Math.abs(auto.r.lastAim.x - ex / el) < 0.25 && Math.abs(auto.r.lastAim.z - ez / el) < 0.25 && auto.hp < 99999, JSON.stringify({ aim: auto.r.lastAim, e: [ex, ez], hp: auto.hp, n: auto.r.autoAimed }));
+  // ---- 4. damage ----
+  const dmg = await D((s) => { eval(s); const g = window.game, d = g.debug; d.spawnEnemy('ash_porter', 6, 0); const e0 = d.enemies()[0]; d.setEnemyHp(e0.id, 500); d.setGunAim(1, 0); d.setFire(true); g.sim(0.6); d.setFire(false); g.sim(0.5); const e1 = d.enemies().find((q) => q.id === e0.id); const r = d.gun(); return { lost: 500 - (e1 ? e1.hp : 0), hits: r.hits, shots: r.shots, bolts: r.bolts }; }, AR);
+  check('v0.3.9 bolts: paint bolts travel, hit the first foe and deal their damage (10 per bolt before items, + combo bonus)', dmg.hits >= 3 && dmg.lost >= dmg.hits * 10 && dmg.lost <= dmg.hits * 10 * 1.7, JSON.stringify(dmg));
+  const boss = await D(() => { const g = window.game, d = g.debug; d.toTitle(); d.setHero('gunslinger'); d.resetIslands(); d.loadIslands(1337); d.resetV037Save(); d.islandSpawns(true); d.setGod(true); g.sim(0.2); d.teleportIsland(10); g.sim(0.3); d.clearEnemies(); d.spawnIslandNow(10); g.sim(0.1);
+    const b = d.v037().enemies.find((q) => q.boss); if (!b) return { none: true }; const hp0 = d.enemies().find((q) => q.id === b.id).hp; d.setGunAim(1, 0); d.setFire(true); let hp1 = hp0; for (let k = 0; k < 12; k++) { const bb = d.enemies().find((q) => q.id === b.id); if (bb) { d.teleportPlayer(bb.x - 6, bb.z); hp1 = bb.hp; } g.sim(0.1); } d.setFire(false); d.setGunAim(null); d.setGod(false); return { hp0, hp1, hero: d.islandSaveHero() }; });
+  check('v0.3.9 bolts hurt bosses too (Islands boss on island 10); the Islands save records SPLATTER JACK', !boss.none && boss.hp1 < boss.hp0 && boss.hero === 'gunslinger', JSON.stringify(boss));
+  // ---- 5. fire rate ----
+  const rate = await D((s) => { eval(s); const g = window.game, d = g.debug; d.setGunAim(1, 0); d.setFire(true); g.sim(2); const a = d.gun().shots; d.setItemStack('linseed_oil', 5); g.sim(0.05); d.resetGunLog(); g.sim(2); const b = d.gun(); d.setFire(false); d.setItemStack('linseed_oil', 0); return { base: a, fast: b.shots, atk: b.atkSpeed }; }, AR);
+  check('v0.3.9 fire rate: 0.15 s per bolt (~13 in 2 s) and attack speed scales it (5 LINSEED OIL = x1.6 -> ~21)', rate.base >= 12 && rate.base <= 15 && Math.abs(rate.fast / rate.base - rate.atk) < 0.15 && rate.atk > 1.5, JSON.stringify(rate));
+  // ---- 6. procs ----
+  const procs = await D((s) => { eval(s); const g = window.game, d = g.debug; d.spawnEnemy('ash_porter', 6, 0); const e = d.enemies()[0]; d.setEnemyHp(e.id, 99999); d.setGunAim(1, 0);
+    const run = (secs) => { const p0 = d.proc(); const h0 = d.gun().hits; d.setFire(true); g.sim(secs); d.setFire(false); g.sim(0.6); const p1 = d.proc(); return { hits: d.gun().hits - h0, crits: p1.crits - p0.crits, ms: p1.masterstrokes - p0.masterstrokes, stains: p1.stains - p0.stains }; };
+    d.setCritMode('always'); const hpA = d.enemies()[0].hp; const c = run(0.5); const lostA = hpA - d.enemies()[0].hp; d.setCritMode('never');
+    d.setItemStack('masterstroke', 1); const m = run(2); d.setItemStack('masterstroke', 0);
+    d.setItemStack('madder_stain', 5); const st = run(3); d.setItemStack('madder_stain', 0); return { c, lostA, m, st }; }, AR);
+  check('v0.3.9 items on bolts: crits apply per bolt (x1.75), MASTERSTROKE crits every 5th bolt hit, MADDER STAIN procs per bolt at the 0.6 bolt coefficient (5 stacks = ~60%)',
+    procs.c.hits > 0 && procs.c.crits >= procs.c.hits && procs.lostA >= procs.c.hits * 17 && procs.m.ms === Math.floor(procs.m.hits / 5) && procs.m.ms >= 2 && procs.st.stains >= procs.st.hits * 0.35 && procs.st.stains <= procs.st.hits * 0.85, JSON.stringify(procs));
+  // ---- 7. roll ----
+  const roll = await D((s) => { eval(s); const g = window.game, d = g.debug; d.setGunAim(1, 0); g.sim(0.1); d.setGunAim(null);
+    const kd = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c })); const p = () => window.game.state.player;
+    const sx = p().x, sz = p().z; kd('ShiftLeft', 'keydown'); g.sim(1 / 60); const trace = []; let hurtDuring = 0; for (let k = 0; k < 24; k++) { const r = d.gun(); trace.push(r.rolling); if (r.rolling) { const o = d.hurtNow(10); if (o !== 'invuln') hurtDuring++; } g.sim(1 / 60); } kd('ShiftLeft', 'keyup'); g.sim(0.05);
+    const dist = Math.hypot(p().x - sx, p().z - sz); const cdMax = d.gun().rollCdMax; const hp = p().hp;
+    kd('ShiftLeft', 'keydown'); g.sim(1 / 60); kd('ShiftLeft', 'keyup'); const again = d.gun().rolls; g.sim(1.0); kd('ShiftLeft', 'keydown'); g.sim(1 / 60); kd('ShiftLeft', 'keyup'); const later = d.gun().rolls; g.sim(1.4);
+    const rollFrames = trace.filter(Boolean).length + 1;
+    d.teleportPlayer(0, 0); g.sim(0.3); kd('Space', 'keydown'); g.sim(1 / 60); kd('Space', 'keyup'); g.sim(0.3); const y0 = p().y; kd('ShiftLeft', 'keydown'); g.sim(1 / 60); kd('ShiftLeft', 'keyup'); g.sim(0.2); const y1 = p().y; const air = d.gun().rolling;
+    return { dist, rollFrames, hurtDuring, hp, cdMax, again, later, y0, y1, air }; }, AR);
+  check('v0.3.9 ROLL: a fixed ~4 m roll over ~0.35 s with no damage taken at any frame of it, a 1.2 s cooldown (a press right after does nothing, after it a roll works), and it works in mid-air as a fixed air-dash',
+    roll.dist > 3.7 && roll.dist < 4.4 && roll.rollFrames >= 19 && roll.rollFrames <= 23 && roll.hurtDuring === 0 && roll.hp === 50 && Math.abs(roll.cdMax - 1.2) < 0.01 && roll.again === 1 && roll.later === 2 && roll.air && roll.y0 > 0.5 && Math.abs(roll.y1 - roll.y0) < 0.05, JSON.stringify(roll));
+  // ---- 8. gauntlets ----
+  const gt = await D(() => window.game.debug.gauntletSweepHero([1, 2654435761, 1013904226, 3, 77, 4242], 40));
+  check('v0.3.9 gauntlets: every generated gauntlet is clearable by BOTH heroes at base and top move speed (physics replay with Jack\'s roll; the generator keeps a layout only if both clear it); dash gaps still appear',
+    gt.gauntlets > 50 && gt.sword === gt.gauntlets && gt.swordFast === gt.gauntlets && gt.jack === gt.gauntlets && gt.jackFast === gt.gauntlets && gt.jackDashGaps > 0, JSON.stringify(gt));
+  // ---- 9. RAPID FIRE ----
+  const alt = await D((s) => { eval(s); const g = window.game, d = g.debug; d.setGunAim(1, 0); d.setFire(true); g.sim(1); const base = d.gun().shots; d.resetGunLog(); const used = d.useAlt(); const r0 = d.gun(); g.sim(1); const fast = d.gun().shots; g.sim(3.95); const r1 = d.gun().rapidT; g.sim(0.2); const r2 = d.gun().rapidT; const again = d.useAlt(); g.sim(1.95); const ok7 = d.useAlt(); d.setFire(false); return { base, fast, used, rapid0: r0.rapidT, cd0: r0.altCd, r1, r2, again, ok7 }; }, AR);
+  check('v0.3.9 RAPID FIRE: Y gives x1.6 fire rate for exactly 5 s, then a 7 s cooldown from activation', alt.used === 1 && alt.rapid0 === 5 && alt.cd0 === 7 && alt.fast / alt.base > 1.4 && alt.fast / alt.base < 1.8 && alt.r1 > 0 && alt.r2 === 0 && alt.again === 0 && alt.ok7 === 1, JSON.stringify(alt));
+  // ---- 10. SHROUD ROLL ----
+  const sh = await D((s) => { eval(s); const g = window.game, d = g.debug; const kd = (c, t) => window.dispatchEvent(new KeyboardEvent(t, { code: c })); const p = () => window.game.state.player;
+    d.setItemStack('shroud_roll', 1); d.spawnEnemy('ash_porter', 2.5, 0); const e = d.enemies()[0]; d.setEnemyHp(e.id, 99999); g.sim(0.1); d.setGunAim(-1, 0); g.sim(0.05); d.setGunAim(null);
+    kd('ShiftLeft', 'keydown'); g.sim(1 / 60); kd('ShiftLeft', 'keyup'); const r0 = d.gun(); const t0 = d.enemyTarget(e.id); const pp = p(); const far = Math.hypot(t0.x - pp.x, t0.z - pp.z);
+    g.sim(1.6); const inv16 = d.gun().invuln; const hp0 = p().hp; const blocked0 = d.gun().shroudBlocked; const hpAfter = d.enemyHurt(e.id); const blocked1 = d.gun().shroudBlocked;
+    g.sim(1.6); const r1 = d.gun(); const t1 = d.enemyTarget(e.id); const pp1 = p(); const back = Math.hypot(t1.x - pp1.x, t1.z - pp1.z);
+    d.setGod(true); g.sim(2.5); kd('ShiftLeft', 'keydown'); g.sim(1 / 60); kd('ShiftLeft', 'keyup'); const cdBefore = d.gun().rollCd; d.setEnemyHp(e.id, 1); const ee = d.enemies()[0]; d.setGunAim(ee.x - p().x, ee.z - p().z); d.setFire(true); g.sim(0.4); d.setFire(false); d.setGunAim(null); const after = d.gun();
+    d.setItemStack('shroud_roll', 0); d.setGod(false); return { shroud0: r0.shroudT, inv0: r0.invuln, cdMax: r0.rollCdMax, far, inv16, hp0, hpAfter, blocked: blocked1 - blocked0, shroudEnd: r1.shroudT, back, cdBefore, cdAfter: after.rollCd, resets: after.shroudResets }; }, AR);
+  check('v0.3.9 SHROUD ROLL: rolling shrouds him for 3 s (invulnerable for the first 1.5 s), foes chase a phantom spot away from him and nothing they do lands on him, roll cooldown is 5 s, and a kill while shrouded resets it',
+    Math.abs(sh.shroud0 - 3) < 0.05 && sh.inv0 >= 1.49 && Math.abs(sh.cdMax - 5) < 0.01 && sh.far > 3 && sh.inv16 === 0 && sh.hpAfter === sh.hp0 && sh.blocked === 1 && sh.shroudEnd === 0 && sh.back < 0.01 && sh.cdBefore > 4.5 && sh.cdAfter === 0 && sh.resets >= 1, JSON.stringify(sh));
+  // ---- 11. other upgrades ----
+  const up = await D((s) => { eval(s); const g = window.game, d = g.debug; d.spawnEnemy('ash_porter', 6, 0); d.spawnEnemy('ash_porter', 6, 4); const [a, b] = d.enemies(); d.setEnemyHp(a.id, 99999); d.setEnemyHp(b.id, 99999); d.teleportPlayer(0, 0); d.setGod(true);
+    d.setItemStack('carom_glaze', 1); d.setGunAim(a.x, a.z); d.setFire(true); g.sim(0.15); d.setFire(false); g.sim(0.6); const bHp = d.enemies().find((q) => q.id === b.id).hp; const car = d.gun().caroms; d.setItemStack('carom_glaze', 0);
+    d.setItemStack('pooling_rounds', 1); d.setForcePool(true); d.setFire(true); g.sim(0.15); d.setFire(false); g.sim(0.6); const pud = d.gun().puddles; d.setForcePool(false); d.setItemStack('pooling_rounds', 0);
+    d.setItemStack('saturation_point', 1); d.resetGunLog(); const a2 = d.enemies().find((q) => q.id === a.id); d.setGunAim(a2.x, a2.z); d.setFire(true); g.sim(0.75); d.setFire(false); g.sim(0.6); const sat = d.gun(); d.setItemStack('saturation_point', 0); d.setGunAim(null); d.setGod(false);
+    return { caroms: car, bLost: 99999 - bHp, puddles: pud, sat: sat.saturations, satHits: sat.hits, pool: d.attackPool('gunslinger'), swordPool: d.attackPool('swordsman') }; }, AR);
+  check('v0.3.9 Jack upgrades: CAROM GLAZE bounces a bolt to the next foe, POOLING ROUNDS drops a paint puddle, SATURATION POINT bursts every 3rd hit on one foe; his attack-upgrade pool holds his 4 upgrades and none of the swordsman\'s',
+    up.caroms >= 1 && up.bLost > 0 && up.puddles >= 1 && up.sat >= 1 && up.sat <= Math.ceil(up.satHits / 3) && up.pool.length === 4 && up.pool.includes('shroud_roll') && !up.pool.some((x) => up.swordPool.includes(x)), JSON.stringify(up));
+  const upg = await D(() => { const d = window.game.debug; const offers = []; for (let k = 0; k < 60; k++) offers.push(...d.offerUpgrades('arena', 3)); return [...new Set(offers)]; });
+  check('v0.3.9 upgrades: the swordsman-only dash upgrades (SWIFT TIDE, LONG REACH, TIDAL CLOAK) are never offered to Jack', upg.length > 5 && !upg.includes('charge') && !upg.includes('distance') && !upg.includes('tidal_dash'), JSON.stringify(upg));
+  // ---- 12. save migration ----
+  const mig = await D(() => { const d = window.game.debug; const a = d.loadSaveRaw(JSON.stringify({ v: 2, seed: 1337, banked: 40, upgrades: {}, items: {}, hp: 30 })); const b = d.loadSaveRaw(JSON.stringify({ v: 2, seed: 1337, banked: 40, hero: 'gunslinger' })); d.resetIslands(); return { a: a.hero, aBank: a.banked, b: b.hero }; });
+  check('v0.3.9 saves: an Islands save from before v0.3.9 (no hero) loads as the swordsman with its progress; a saved hero round-trips', mig.a === 'swordsman' && mig.aBank === 40 && mig.b === 'gunslinger', JSON.stringify(mig));
+  // ---- 13. draws on low ----
+  const draws = await D(() => { const g = window.game, d = g.debug; const setup = (h) => { d.toTitle(); d.setHero(h); g.startGame(); g.sim(0.3); d.holdWave(true); d.clearEnemies(); d.clearLoot(); d.setDecorQuality('low'); d.setHp(50); d.setGod(true); for (const [x, z] of [[4, 2], [5, -2]]) d.spawnEnemy('ash_porter', x, z); for (const e of d.enemies()) d.setEnemyHp(e.id, 99999); g.sim(0.2); g.sim(1 / 60); return d.render().calls; };
+    const sword = setup('swordsman'); const jack = setup('gunslinger'); d.teleportPlayer(-8, 0); d.setGunAim(0, 1); d.setFire(true); d.useAlt(); g.sim(0.5); g.sim(1 / 60); const firing = d.render().calls; const inFlight = d.gun().bolts; d.setFire(false); d.setGunAim(null); d.setGod(false); d.setDecorQuality('high'); return { sword, jack, firing, inFlight }; });
+  console.log(`INFO  v0.3.9 draw calls on low (arena, 2 foes): swordsman ${draws.sword}, Jack idle ${draws.jack}, Jack firing ${draws.firing} with ${draws.inFlight} bolts in flight`);
+  check('v0.3.9 draws on low: heavy firing (RAPID FIRE, 10+ bolts in flight) adds at most 1 draw call (one instanced mesh) and Jack\'s scene stays within the Arena low baseline (<= 104)', draws.inFlight >= 10 && draws.firing - draws.jack <= 1 && draws.firing <= 104, JSON.stringify(draws));
+  // ---- 14. evidence ----
+  const shot = async (tag, body) => { for (const [w, h] of [[1280, 720], [720, 720]]) { await page.setViewport({ width: w, height: h }); await sleep(600); await D((s) => eval(s), AR); await D((b) => { const d = window.game.debug; d.setGod(true); for (const [x, z] of [[6, -3], [7, 1], [5, 4]]) d.spawnEnemy('ash_porter', x, z); for (const e of d.enemies()) d.setEnemyHp(e.id, 99999); eval(b); d.freeze(true); }, body); await sleep(700); await page.screenshot({ path: `${OUT}/v039_${tag}_${w}x${h}.png` }); await D(() => window.game.debug.freeze(false)); } await page.setViewport({ width: 1280, height: 720 }); };
+  await shot('firing', `d.teleportPlayer(-1, 0); d.setGunAim(1, -0.25); d.setFire(true); window.game.sim(0.55);`);
+  await shot('roll', `d.teleportPlayer(-2, 0); d.setGunAim(0, 1); window.game.sim(0.1); d.setGunAim(null); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ShiftLeft' })); window.game.sim(0.15); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ShiftLeft' }));`);
+  await shot('shroud', `d.setItemStack('shroud_roll', 1); d.teleportPlayer(2, 0); window.game.sim(0.1); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ShiftLeft' })); window.game.sim(1 / 60); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ShiftLeft' })); window.game.sim(0.9);`);
+  await shot('alt_rapid_fire', `d.teleportPlayer(-1, 0); d.setGunAim(1, 0.1); d.setFire(true); d.useAlt(); window.game.sim(0.6);`);
+  await D(() => { const d = window.game.debug; d.setFire(false); d.setGunAim(null); d.setGod(false); d.setItemStack('shroud_roll', 0); });
+  // ---- 15. difficulty sim, both heroes ----
+  if (!process.env.V039_NOSIM) {
+    await D(() => window.game.debug.holdWave(false));
+    const sim = {};
+    for (const hero of ['swordsman', 'gunslinger']) {
+      const runs = []; for (let seed = 1; seed <= 8; seed++) for (const prof of ['first', 'skilled']) runs.push(await D((a) => { const d = window.game.debug; d.toTitle(); d.setHero(a[2]); return d.simBot(a[0], 40, 1500, false, a[1]); }, [prof, seed, hero]));
+      const W = runs.map((r) => r.wave); const q = [...W].sort((x, y) => x - y);
+      sim[hero] = { waves: W, median: q[Math.floor(q.length / 2)], mean: +(W.reduce((a, b) => a + b, 0) / W.length).toFixed(2), runs: runs.map((r) => ({ profile: r.profile, seed: r.seed, wave: r.wave, hpLost: r.hpLost })) };
+    }
+    await D(() => { const d = window.game.debug; d.toTitle(); d.setHero('swordsman'); });
+    fs.writeFileSync(`${OUT}/v039_difficulty_sim.json`, JSON.stringify(sim, null, 1));
+    console.log(`INFO  v0.3.9 difficulty sim: swordsman median ${sim.swordsman.median} mean ${sim.swordsman.mean}; Jack median ${sim.gunslinger.median} mean ${sim.gunslinger.mean}`);
+    check('difficulty v0.3.9: scripted-bot Arena median death wave for BOTH heroes stays in range (4..12) and Jack lands within 3 waves of the swordsman', sim.swordsman.median >= 4 && sim.swordsman.median <= 12 && sim.gunslinger.median >= 4 && sim.gunslinger.median <= 12 && Math.abs(sim.gunslinger.median - sim.swordsman.median) <= 3, JSON.stringify({ s: sim.swordsman.waves, j: sim.gunslinger.waves }));
+  }
+  await D(() => { const d = window.game.debug; d.toTitle(); d.setHero('swordsman'); d.setDecorQuality('high'); });
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();
