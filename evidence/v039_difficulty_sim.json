@@ -1,0 +1,242 @@
+{
+ "swordsman": {
+  "waves": [
+   9,
+   10,
+   11,
+   12,
+   7,
+   17,
+   7,
+   8,
+   11,
+   10,
+   11,
+   10,
+   7,
+   10,
+   6,
+   12
+  ],
+  "median": 10,
+  "mean": 9.88,
+  "runs": [
+   {
+    "profile": "first",
+    "seed": 1,
+    "wave": 9,
+    "hpLost": 50
+   },
+   {
+    "profile": "skilled",
+    "seed": 1,
+    "wave": 10,
+    "hpLost": 70
+   },
+   {
+    "profile": "first",
+    "seed": 2,
+    "wave": 11,
+    "hpLost": 60
+   },
+   {
+    "profile": "skilled",
+    "seed": 2,
+    "wave": 12,
+    "hpLost": 70
+   },
+   {
+    "profile": "first",
+    "seed": 3,
+    "wave": 7,
+    "hpLost": 60
+   },
+   {
+    "profile": "skilled",
+    "seed": 3,
+    "wave": 17,
+    "hpLost": 90
+   },
+   {
+    "profile": "first",
+    "seed": 4,
+    "wave": 7,
+    "hpLost": 50
+   },
+   {
+    "profile": "skilled",
+    "seed": 4,
+    "wave": 8,
+    "hpLost": 70
+   },
+   {
+    "profile": "first",
+    "seed": 5,
+    "wave": 11,
+    "hpLost": 60
+   },
+   {
+    "profile": "skilled",
+    "seed": 5,
+    "wave": 10,
+    "hpLost": 60
+   },
+   {
+    "profile": "first",
+    "seed": 6,
+    "wave": 11,
+    "hpLost": 70
+   },
+   {
+    "profile": "skilled",
+    "seed": 6,
+    "wave": 10,
+    "hpLost": 70
+   },
+   {
+    "profile": "first",
+    "seed": 7,
+    "wave": 7,
+    "hpLost": 50
+   },
+   {
+    "profile": "skilled",
+    "seed": 7,
+    "wave": 10,
+    "hpLost": 60
+   },
+   {
+    "profile": "first",
+    "seed": 8,
+    "wave": 6,
+    "hpLost": 60
+   },
+   {
+    "profile": "skilled",
+    "seed": 8,
+    "wave": 12,
+    "hpLost": 60
+   }
+  ]
+ },
+ "gunslinger": {
+  "waves": [
+   13,
+   12,
+   10,
+   12,
+   10,
+   10,
+   10,
+   10,
+   16,
+   14,
+   11,
+   14,
+   11,
+   19,
+   14,
+   10
+  ],
+  "median": 12,
+  "mean": 12.25,
+  "runs": [
+   {
+    "profile": "first",
+    "seed": 1,
+    "wave": 13,
+    "hpLost": 50
+   },
+   {
+    "profile": "skilled",
+    "seed": 1,
+    "wave": 12,
+    "hpLost": 50
+   },
+   {
+    "profile": "first",
+    "seed": 2,
+    "wave": 10,
+    "hpLost": 50
+   },
+   {
+    "profile": "skilled",
+    "seed": 2,
+    "wave": 12,
+    "hpLost": 50
+   },
+   {
+    "profile": "first",
+    "seed": 3,
+    "wave": 10,
+    "hpLost": 50
+   },
+   {
+    "profile": "skilled",
+    "seed": 3,
+    "wave": 10,
+    "hpLost": 70
+   },
+   {
+    "profile": "first",
+    "seed": 4,
+    "wave": 10,
+    "hpLost": 50
+   },
+   {
+    "profile": "skilled",
+    "seed": 4,
+    "wave": 10,
+    "hpLost": 50
+   },
+   {
+    "profile": "first",
+    "seed": 5,
+    "wave": 16,
+    "hpLost": 80
+   },
+   {
+    "profile": "skilled",
+    "seed": 5,
+    "wave": 14,
+    "hpLost": 50
+   },
+   {
+    "profile": "first",
+    "seed": 6,
+    "wave": 11,
+    "hpLost": 60
+   },
+   {
+    "profile": "skilled",
+    "seed": 6,
+    "wave": 14,
+    "hpLost": 60
+   },
+   {
+    "profile": "first",
+    "seed": 7,
+    "wave": 11,
+    "hpLost": 50
+   },
+   {
+    "profile": "skilled",
+    "seed": 7,
+    "wave": 19,
+    "hpLost": 64.44999999999997
+   },
+   {
+    "profile": "first",
+    "seed": 8,
+    "wave": 14,
+    "hpLost": 60
+   },
+   {
+    "profile": "skilled",
+    "seed": 8,
+    "wave": 10,
+    "hpLost": 50
+   }
+  ]
+ }
+}
