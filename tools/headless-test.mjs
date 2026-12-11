@@ -1838,8 +1838,9 @@ if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_O
   // ---- new items ----
   const cat = await D(() => { const d = window.game.debug; d.toTitle(); d.loadIslands(); d.resetIslands(); const L = d.lootState(); const out = { cat: L.catalog, odds: L.odds, boss: d.dropSample(6000, 0, true), elite: d.dropSample(6000, 0, false) }; d.toTitle(); return out; });
   const sumSmall = Object.values(cat.odds.small).reduce((a, b) => a + b, 0);
-  check('items v0.3.4: 6 new items (v0.3.6 catalogue: 28 total incl. 5 attack upgrades: 10 common / 13 uncommon / 5 legendary) are in the chest tables (odds sum to 100%) and the boss / elite drop tables',
-    cat.cat.length === 28 && ['common', 'uncommon', 'legendary'].map((r) => cat.cat.filter((c) => c.rarity === r).length).join() === '10,13,5' && NEW_ITEMS.every((id) => cat.odds.small[id] > 0 && cat.odds.large[id] >= 0) && Math.abs(sumSmall - 100) < 0.5
+  // v0.3.10: count updated 28 -> 32 (10 / 16 / 6): v0.3.9 added SPLATTER JACK's 4 attack upgrades (SHROUD ROLL legendary, CAROM GLAZE, POOLING ROUNDS, SATURATION POINT uncommon). The check itself is unchanged.
+  check('items v0.3.4: 6 new items (v0.3.9 catalogue: 32 total incl. 5 swordsman + 4 gunslinger attack upgrades: 10 common / 16 uncommon / 6 legendary) are in the chest tables (odds sum to 100%) and the boss / elite drop tables',
+    cat.cat.length === 32 && ['common', 'uncommon', 'legendary'].map((r) => cat.cat.filter((c) => c.rarity === r).length).join() === '10,16,6' && NEW_ITEMS.every((id) => cat.odds.small[id] > 0 && cat.odds.large[id] >= 0) && Math.abs(sumSmall - 100) < 0.5
       && ['madder_stain', 'drybrush_flurry', 'masterstroke'].every((id) => cat.boss.byId[id] > 300) && ['rigger_bristle', 'gesso_coat', 'madder_stain', 'masterstroke'].every((id) => cat.elite.byId[id] > 0)
       && cat.odds.large.rigger_bristle === 0 && cat.odds.large.masterstroke > 0 && cat.cat.filter((c) => NEW_ITEMS.includes(c.id)).every((c) => c.stacking), JSON.stringify({ sumSmall, boss: cat.boss.byId }));
 
@@ -2569,6 +2570,118 @@ if (!SKIP_PAD && (V039_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
     check('difficulty v0.3.9: scripted-bot Arena median death wave for BOTH heroes stays in range (4..12) and Jack lands within 3 waves of the swordsman', sim.swordsman.median >= 4 && sim.swordsman.median <= 12 && sim.gunslinger.median >= 4 && sim.gunslinger.median <= 12 && Math.abs(sim.gunslinger.median - sim.swordsman.median) <= 3, JSON.stringify({ s: sim.swordsman.waves, j: sim.gunslinger.waves }));
   }
   await D(() => { const d = window.game.debug; d.toTitle(); d.setHero('swordsman'); d.setDecorQuality('high'); });
+
+  // ------------------------------------------------------------------------------------------------ v0.3.10 hotfix: SPLATTER JACK opens chests
+  {
+    const ISL = (hero) => `(() => { const g = window.game, d = g.debug; const el = document.getElementById('hero-overlay'); if (el) el.classList.remove('show'); d.toTitle(); d.setHero('${hero}'); d.resetIslands(); d.loadIslands(1337); d.resetV037Save(); d.islandSpawns(false); d.setGod(true); g.sim(0.2);
+      d.teleportIsland(4); g.sim(0.4); d.clearEnemies(); d.setCarried(500); d.clearLoot(); window.__axes([0, 0, 0, 0]); window.__btn(2, false); window.__btn(7, false); g.sim(0.2); })()`;
+    const items = () => D(() => Object.values(window.game.debug.lootState().items).reduce((a, b) => a + b, 0));
+    const promptText = () => D(() => document.getElementById('isl-prompt')?.textContent ?? null);
+    const key = async (code) => { await D((c) => window.dispatchEvent(new KeyboardEvent('keydown', { code: c })), code); await waitFrames(2); await sleep(120); await D((c) => window.dispatchEvent(new KeyboardEvent('keyup', { code: c })), code); await sleep(150); };
+    const shots = () => D(() => window.game.debug.gun().shots);
+    const setupChest = (kind, dx, dz = 0) => D((a) => { eval(a[0]); const d = window.game.debug; d.resetGunLog(); const c = d.spawnChest(a[1], a[2], a[3]); window.game.sim(0.3); return c; }, [ISL('gunslinger'), kind, dx, dz]);
+    const lootNow = () => D(() => { const L = window.game.debug.lootState(); return { n: Object.values(L.items).reduce((a, b) => a + b, 0), last: L.lastLoot, chests: L.procs.chests, carried: window.game.debug.getIslandState().carried }; });
+
+    // small chest, gamepad X
+    const c1 = await setupChest('small', 1.6);
+    const p1 = await promptText(); const n1 = await items(); const s1 = await shots();
+    await padPress(2, 350);
+    const r1 = await lootNow(); const s1b = await shots();
+    await sleep(300); await page.screenshot({ path: `${OUT}/v0310_jack_chest_open_1280x720.png` });
+    await page.setViewport({ width: 720, height: 720 }); await sleep(500); await page.screenshot({ path: `${OUT}/v0310_jack_chest_open_720x720.png` }); await page.setViewport({ width: 1280, height: 720 });
+    check('v0.3.10 Jack: standing by a small chest, gamepad X opens it (cost paid, one item granted); the press does not fire a bolt; the prompt reads X / RT',
+      c1 && r1.chests >= 1 && r1.n === n1 + 1 && r1.last && r1.last.chest === 'small' && r1.carried === 500 - c1.cost && s1b === s1 && /X \/ RT/.test(p1 ?? '') && !/STRIKE/.test(p1 ?? ''),
+      JSON.stringify({ c1, p1, n1, r1, shots: [s1, s1b] }));
+
+    // large chest, gamepad RT
+    const c2 = await setupChest('large', 1.6);
+    const p2 = await promptText(); const n2 = await items(); const s2 = await shots();
+    await padPress(7, 350);
+    const r2 = await lootNow(); const s2b = await shots();
+    check('v0.3.10 Jack: standing by a large (grand) chest, gamepad RT opens it and grants one item; no bolt fired',
+      c2 && r2.n === n2 + 1 && r2.last && r2.last.chest === 'large' && r2.carried === 500 - c2.cost && s2b === s2 && /GRAND CHEST/.test(p2 ?? '') && /X \/ RT/.test(p2 ?? ''),
+      JSON.stringify({ c2, p2, n2, r2, shots: [s2, s2b] }));
+
+    // keyboard J
+    const c3 = await setupChest('small', 0, 1.6);
+    const n3 = await items();
+    await key('KeyJ');
+    const r3 = await lootNow(); const s3 = await shots();
+    check('v0.3.10 Jack: keyboard J next to a chest opens it instead of firing', c3 && r3.n === n3 + 1 && r3.last && r3.last.chest === 'small' && s3 === 0, JSON.stringify({ c3, n3, r3, s3 }));
+
+    // mouse click
+    const c4 = await setupChest('small', -1.6, 0);
+    const n4 = await items();
+    const box = await D(() => { const r = window.game.debug; return null; });
+    await page.mouse.move(1000, 200); await page.mouse.down(); await waitFrames(2); await sleep(150); await page.mouse.up(); await sleep(150);
+    const r4 = await lootNow(); const s4 = await shots();
+    check('v0.3.10 Jack: a left mouse click next to a chest opens it instead of firing', c4 && r4.n === n4 + 1 && s4 === 0, JSON.stringify({ c4, n4, r4, s4 }));
+
+    // bolt from afar opens a chest
+    const c5 = await setupChest('small', 5.0, 0);
+    const n5 = await items();
+    await D(() => { const d = window.game.debug; d.setGunAim(1, 0); d.setFire(true); });
+    await sleep(900); await D(() => window.game.sim(0.8)); await D(() => { const d = window.game.debug; d.setFire(false); d.setGunAim(null); });
+    const r5 = await lootNow(); const s5 = await shots();
+    check('v0.3.10 Jack: a paint bolt shot into a chest from out of reach opens it', c5 && s5 > 0 && r5.n === n5 + 1 && r5.last && r5.last.chest === 'small', JSON.stringify({ c5, n5, r5, s5 }));
+
+    // fire away from chests still fires
+    await D((s) => { eval(s); window.game.debug.resetGunLog(); }, ISL('gunslinger'));
+    await padPress(2, 350);
+    const s6 = await shots();
+    check('v0.3.10 Jack: with no chest in reach, X still fires bolts', s6 > 0, JSON.stringify({ s6 }));
+
+    // crates: bolt smashes, and X next to a crate smashes
+    const findCrate = () => D((src) => { eval(src); const d = window.game.debug;
+      for (let i = 1; i <= 24; i++) { d.teleportIsland(i); window.game.sim(0.3); const pk = d.islandPickups().filter((q) => q.kind === 'crate' && q.island === i && !q.done); if (pk.length) return { i, crate: pk[0] }; }
+      return null; }, ISL('gunslinger'));
+    const crateDone = (c) => D((c) => { const q = window.game.debug.islandPickups().find((q) => q.id === c.crate.id); return q ? q.done : 'gone'; }, c);
+    const cr = await findCrate();
+    let crateBolt = null, crateUse = null;
+    if (cr) {
+      await D((c) => { const g = window.game, d = g.debug; d.teleportPlayer(c.crate.x - 4.5, c.crate.z); g.sim(0.2); d.setGunAim(1, 0); d.setFire(true); g.sim(0.6); d.setFire(false); d.setGunAim(null); g.sim(0.3); }, cr);
+      crateBolt = { done: await crateDone(cr) };
+      const cr2 = await findCrate();
+      if (cr2) {
+        await D((c) => { const g = window.game, d = g.debug; d.teleportPlayer(c.crate.x - 1.3, c.crate.z); g.sim(0.2); d.resetGunLog(); }, cr2);
+        await padPress(2, 350);
+        crateUse = { done: await crateDone(cr2), shots: await shots(), cr2 };
+      }
+    }
+    check('v0.3.10 Jack: breakable crates (slash / damaging dash only for the swordsman) break from his paint bolts, and X while standing next to one smashes it',
+      !!cr && crateBolt && crateBolt.done === true && crateUse && crateUse.done === true && crateUse.shots === 0, JSON.stringify({ cr, crateBolt, crateUse }));
+
+    // shrine: stepping on the home shrine opens the upgrade menu; LB re-opens it (not strike-gated) - same for Jack
+    const menuOpen = () => D(() => document.getElementById('upgrade-overlay').classList.contains('show'));
+    const shr0 = await D((s) => { eval(s); const g = window.game, d = g.debug; d.teleportIsland(0); g.sim(0.8); return { onShrine: d.getIslandState().onShrine, menu: document.getElementById('upgrade-overlay').classList.contains('show') }; }, ISL('gunslinger'));
+    await padPress(1, 300); const shrClosed = await menuOpen();
+    await padPress(4, 300); const shrLb = await menuOpen();
+    await padPress(1, 300);
+    check('v0.3.10 Jack: the home shrine still opens its upgrade menu on stepping on, B closes it and LB re-opens it', shr0.onShrine && shr0.menu && !shrClosed && shrLb, JSON.stringify({ shr0, shrClosed, shrLb }));
+
+    // elevator: A rides (not strike). Light the island-20 elevator via a MASTERPIECE kill, stand on it, press A.
+    const lit20 = `(() => { const g = window.game, d = g.debug; d.toTitle(); d.setHero('gunslinger'); d.resetIslands(); d.loadIslands(1337); d.resetV037Save(); d.islandSpawns(true); g.sim(0.2);
+      d.teleportIsland(20); g.sim(0.2); d.clearEnemies(); d.spawnIslandNow(20); g.sim(0.1); d.forceBossKill({ awakened: true }); g.sim(7.5); if (d.v037().forkOpen) d.pickFork(0); g.sim(0.1);
+      const e = d.v037().elevator; d.teleportPlayer(e.x, e.z); g.sim(0.4); })()`;
+    const el0 = await D((s) => { eval(s); return { hero: window.game.debug.hero(), ready: window.game.debug.v037().elevatorReady, fork: window.game.debug.v037().forkOpen }; }, lit20);
+    await padPress(0, 300);
+    const el1 = await D(() => { const d = window.game.debug; const r = d.rideState(); for (let k = 0; k < 20; k++) window.game.sim(0.2); return { r, end: d.rideState(), cur: d.getIslandState().cur, tinted: d.getIslandState().tinted ?? null }; });
+    check('v0.3.10 Jack: the MASTERPIECE elevator still rides on A and lands on the Tinted island', el0.hero === 'gunslinger' && el0.ready && (el1.r.riding || el1.end.cur === 21) && el1.end.cur === 21, JSON.stringify({ el0, el1 }));
+
+    // route card: D-pad + A choose (not strike)
+    const fk = await D((s) => { eval(s); const d = window.game.debug; d.openFork(20); window.game.sim(0.1); return { open: d.v037().forkOpen, sel: d.v037().forkSel }; }, ISL('gunslinger'));
+    await padPress(15, 300); const fkSel = await D(() => window.game.debug.v037().forkSel);
+    await padPress(0, 300); const fkAfter = await D(() => ({ open: window.game.debug.v037().forkOpen, log: window.game.debug.v037().log.slice(-3) }));
+    check('v0.3.10 Jack: the route card opens, D-pad moves the choice and A picks it', fk.open && fkSel !== fk.sel && !fkAfter.open, JSON.stringify({ fk, fkSel, fkAfter }));
+
+    // swordsman unchanged: strike opens, prompt says STRIKE
+    const sw = await D((s) => { eval(s); const g = window.game, d = g.debug; const c = d.spawnChest('small', 1.6, 0); g.sim(0.3); return c; }, ISL('swordsman'));
+    const ps = await promptText(); const ns = await items();
+    await padPress(2, 350);
+    const rs = await lootNow();
+    check('v0.3.10 swordsman unchanged: X strikes and opens a nearby chest; the prompt still says STRIKE', sw && rs.n === ns + 1 && /STRIKE/.test(ps ?? '') && !/X \/ RT/.test(ps ?? ''), JSON.stringify({ sw, ps, ns, rs }));
+    await D(() => { const d = window.game.debug; d.toTitle(); d.setHero('swordsman'); d.setDecorQuality('high'); });
+  }
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();

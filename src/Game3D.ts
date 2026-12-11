@@ -252,6 +252,9 @@ export class Game3D {
   private debugFire = false;
   private mouseNdc: { x: number; y: number } | null = null;
   private mouseHeld = false;
+  /** v0.3.10: SPLATTER JACK's use press (X / RT / J / Z / left mouse) - edge detected; a press spent on a chest / crate does not fire until released. */
+  private jackUseWasDown = false;
+  private jackUseLatch = false;
   private lastAimDir = { x: 0, z: 1 };
   private heroPickEl: HTMLElement | null = null;
   private heroPickMode: 'islands' | 'arena' | null = null;
@@ -1312,7 +1315,8 @@ export class Game3D {
     else if (this.lootPrompt && !this.lootPrompt.done) {
       const cost = this.lootCost(this.lootPrompt);
       const kind = this.lootPrompt.def.loot === 'large' ? 'GRAND CHEST' : this.lootPrompt.def.loot === 'free' ? 'SKETCH BOX' : 'PAINTED CHEST';
-      prompt = cost === 0 ? `${kind} — STRIKE TO OPEN (FREE)` : this.carriedXp >= cost ? `${kind} — STRIKE: OPEN FOR ${cost} XP` : `${kind} — NEEDS ${cost} CARRIED XP`;
+      const jackP = p.hero === 'gunslinger';
+      prompt = cost === 0 ? `${kind} — ${jackP ? 'X / RT: OPEN' : 'STRIKE TO OPEN'} (FREE)` : this.carriedXp >= cost ? `${kind} — ${jackP ? 'X / RT: OPEN' : 'STRIKE: OPEN'} FOR ${cost} XP` : `${kind} — NEEDS ${cost} CARRIED XP`;
     } else if (c === home) prompt = 'STEP ON THE SHRINE TO BANK XP';
     else if (this.recallBlocked) prompt = 'RECALL INTERRUPTED — RELEASE TO RETRY';
     this.islandsHud.setPrompt(prompt);
@@ -2349,6 +2353,7 @@ export class Game3D {
     // v0.3.6 alt ability: gamepad Y (top face button) / keyboard Q.
     if (altKey || (this.pad.connected && this.pad.consume('y'))) this.useAltAbility();
     const jack = this.player.hero === 'gunslinger';
+    if (jack) this.updateJackUse();
     if (jack) {
       this.updateRollInput(dashHeld, moveX, moveZ);
       this.updateGun(dt);
@@ -3682,6 +3687,7 @@ export class Game3D {
       this.lastAimDir = { x: aim!.x / l, z: aim!.z / l };
     }
     p.aimFacing = hasAim || fire ? (hasAim ? Math.atan2(this.lastAimDir.x, this.lastAimDir.z) : p.facingAngle) : null;
+    if (this.jackUseLatch) fire = false; // v0.3.10: this press opened a chest / smashed a crate
     const rate = p.attackSpeed * (this.rapidT > 0 ? GUN_CONFIG.rapidMult : 1);
     this.gunCd -= dt * rate;
     if (!fire || p.isDashing) {
@@ -3720,7 +3726,59 @@ export class Game3D {
   private updateBolts(dt: number): void {
     if (this.bolts.alive === 0) return;
     const targets: BoltTarget[] = this.enemies.map((e) => ({ id: e.id, x: e.x, y: e.y + e.baseY + 1.0, z: e.z, radius: e.radius, alive: e.alive && !this.isAlly(e) }));
-    this.bolts.update(dt, targets, () => false, (b, t) => this.onBoltHit(b, t));
+    // v0.3.10: loot chests and breakable crates are bolt targets too (negative ids): shooting a chest opens it, a bolt smashes a crate.
+    const objs: PickupState[] = [];
+    if (this.decor && this.mode === 'islands') {
+      for (const pk of this.decor.pickups) {
+        if (pk.done || (pk.def.kind !== 'loot' && pk.def.kind !== 'crate')) continue;
+        objs.push(pk);
+        targets.push({ id: -objs.length, x: pk.def.x, y: pk.def.y + 0.6, z: pk.def.z, radius: pk.def.kind === 'crate' ? 0.55 : 0.7, alive: true });
+      }
+    }
+    this.bolts.update(dt, targets, () => false, (b, t) => {
+      if (t.id < 0) {
+        const pk = objs[-t.id - 1];
+        if (pk && !pk.done) {
+          if (pk.def.kind === 'crate') this.grantPickup(pk);
+          else this.openLootChest(pk);
+        }
+        return;
+      }
+      this.onBoltHit(b, t);
+    });
+  }
+
+  /**
+   * v0.3.10: SPLATTER JACK opens loot chests with his fire button. A fresh press of X / RT (gamepad), J / Z (keyboard) or the
+   * left mouse button while standing within 2.4 m of a loot chest opens it instead of firing; the hold is latched so the
+   * same press does not start shooting once the chest is open. A press next to a breakable crate smashes it the same way.
+   */
+  private updateJackUse(): void {
+    const down = this.keysDown.has('KeyJ') || this.keysDown.has('KeyZ') || this.mouseHeld || (this.pad.connected && (this.pad.isDown('x') || this.pad.isDown('rt')));
+    const pressed = down && !this.jackUseWasDown;
+    this.jackUseWasDown = down;
+    if (!down) this.jackUseLatch = false;
+    if (!pressed || this.mode !== 'islands' || !this.decor) return;
+    const p = this.player;
+    let chest: PickupState | null = null;
+    let cd = 2.4;
+    const crates: PickupState[] = [];
+    for (const pk of this.decor.pickups) {
+      if (pk.done) continue;
+      const d = pk.def;
+      const dxz = Math.hypot(d.x - p.x, d.z - p.z);
+      if (d.kind === 'loot' && Math.abs(p.y - d.y) < 1.0 && dxz < cd) {
+        cd = dxz;
+        chest = pk;
+      } else if (d.kind === 'crate' && Math.abs(p.y - d.y) < 1.5 && dxz < 2.2) crates.push(pk);
+    }
+    if (chest) {
+      this.openLootChest(chest);
+      this.jackUseLatch = true;
+    } else if (crates.length) {
+      for (const c of crates) this.grantPickup(c);
+      this.jackUseLatch = true;
+    }
   }
 
   private isAlly(e: Enemy3D): boolean {
