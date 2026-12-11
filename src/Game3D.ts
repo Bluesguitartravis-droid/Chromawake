@@ -74,6 +74,8 @@ import {
   TIER_THREAT,
 } from './systems/Threat';
 import { Missiles } from './systems/Missiles';
+import { arenaHasBuffer, bandStart, BOSSES, bossHpScale, bossTempo, bossTypeFor, BUFFER, forkOptions, islandHasBuffer, ROUTES, routeMods, TINT, tintedDmgMult, tintedHpMult, tintedHue, tintedXpMult, type RouteKind } from './systems/Routes';
+import { BossFx, bossBrain, bufferBrain, type BrainCtx } from './systems/BossBrains';
 import { fitSunShadow, gfxTierFor, HEMI_INTENSITY, loadPainterly, PainterlyPost, savePainterly, setCaster, SHADOW_MAP_HIGH, type GfxTier, type ShadowRole } from './systems/Graphics';
 import { clearUpdateCache, parseRelease, UpdateUi } from './systems/Updater';
 import { EnemyKind, GameStateSnapshot, ScreenState } from './types';
@@ -83,7 +85,7 @@ const INV_SQRT2 = Math.SQRT1_2;
 /** v0.3.0 arena spawn queue entry: a kind plus an optional GILDED elite / wandering-boss modifier. */
 interface SpawnEntry {
   kind: EnemyKind;
-  mod?: 'elite' | 'boss';
+  mod?: 'elite' | 'boss' | 'buffer';
 }
 
 export class Game3D {
@@ -224,6 +226,13 @@ export class Game3D {
   /** v0.2.8: banners queued behind another (MASTERPIECE first, NEW HOME after it). */
   private pendingBanners: { at: number; title: string; label: string; ms: number; cue?: () => void }[] = [];
   /** v0.2.8: what the last boss kill awarded (debug / tests). */
+  /** v0.3.7 routes / bosses / VARNISHER / TINTED runtime. */
+  private bossFx: BossFx | null = null;
+  private v037 = { log: [] as string[], forkOpen: false, forkFor: -1, forkAt: -1, forkOpts: [] as RouteKind[], forkSel: 0, elevatorReady: false, elevatorPress: false, rides: 0, routeChests: new Set<string>(), shieldPairs: 0 };
+  private forkEl: HTMLDivElement | null = null;
+  private tintChip: HTMLDivElement | null = null;
+  private elevator: { group: THREE.Group; beam: THREE.Mesh; padMat: THREE.MeshBasicMaterial; island: number; x: number; z: number; y: number } | null = null;
+  private wayShrine: THREE.Mesh | null = null;
   private lastBossKill: { awakened: boolean; xp: number; bankedAdded: number; carriedAdded: number; island: number } | null = null;
   private chestsOpened = 0;
   // ---- v0.3.0 loot / crit / procs ----
@@ -860,7 +869,7 @@ export class Game3D {
     if (this.islandKit) this.islandKit.setWindow(wins, this.islandSave.seed, (isl) => PALETTES[isl.decor.palette].tint);
     else this.islandMesh.setBlocks(tinted, (blk) => blk.top - ISLAND_DEPTH);
     // v0.3.0: chests pre-roll their rarity as they enter the window (Tim's models show it; opening draws from that pool).
-    for (const isl of wins) for (const pk of isl.pickups) if (pk.kind === 'loot' && !pk.rarity) pk.rarity = presetRarity(pk.loot ?? 'small', this.islandSave.upgrades.luck, this.islandSave.seed, pk.id);
+    for (const isl of wins) for (const pk of isl.pickups) if (pk.kind === 'loot' && !pk.rarity) pk.rarity = presetRarity(pk.loot ?? 'small', this.islandSave.upgrades.luck + this.islandSave.tinted * TINT.luckPer, this.islandSave.seed, pk.id);
     this.decor?.setWindow(wins, this.donePickups());
     this.gtView?.setWindow(wins);
     this.beaconIsland = -2;
@@ -1101,7 +1110,8 @@ export class Game3D {
   private spawnIsland(i: number): void {
     const chain = this.islands!;
     const isl = chain.get(i);
-    const diff = difficultyFor(i);
+    const rmods = this.routeModsFor(i);
+    const diff = difficultyFor(i + rmods.levelShift);
     const m = isl.combat;
     const confine = { minX: m.minX, maxX: m.maxX, minZ: m.minZ, maxZ: m.maxZ };
     const add = (kind: EnemyKind, x: number, z: number): Enemy3D => {
@@ -1116,25 +1126,41 @@ export class Game3D {
       e.maxHp = Math.round(e.maxHp * diff.hpScale);
       e.hp = e.maxHp;
       e.xpValue = Math.round(BASE_XP[kind] * diff.xpScale);
+      this.applyTinted(e);
       // v0.3.3: island enemies cast into the (high-only, view-fitted) shadow map; low keeps the blob disc only.
       return e;
     };
     if (i % BOSS_EVERY === 0) {
-      const boss = add('dock_capstan', isl.center.x + 3, isl.center.z);
-      if (this.models.has('harbor_colossus')) {
+      const bt = bossTypeFor(i, BOSS_EVERY);
+      const bd = BOSSES[bt];
+      const boss = add(bd.base, isl.center.x + 3, isl.center.z);
+      if (bt !== 'charger') {
+        boss.makeBoss(bd.size, bd.hp * bossHpScale(i, BOSS_EVERY));
+      } else if (this.models.has('harbor_colossus')) {
         // Tim's colossus (authored at 4.8 m) with dock_capstan behaviour: radius / AoE still x2, model NOT scaled.
         boss.setModel(this.models.instantiate('harbor_colossus', true));
         boss.makeBoss(2.0, 6, false);
       } else boss.makeBoss(2.0, 6);
+      if (bt === 'charger' && bossHpScale(i, BOSS_EVERY) > 1) {
+        boss.maxHp = Math.round(boss.maxHp * bossHpScale(i, BOSS_EVERY));
+        boss.hp = boss.maxHp;
+      }
+      boss.role = bt;
+      boss.brain = bossBrain(bt, this.brainCtx(bossTempo(i, BOSS_EVERY)));
+      boss.colorShift = new THREE.Color(bd.color);
+      boss.colorShiftAmt = 0.6;
       boss.damage = diff.damage + 1;
       boss.xpValue = Math.round(BOSS_XP * diff.xpScale);
+      this.applyTinted(boss, true);
+      this.v037log(`boss:${bt}:${i}`);
       soundManager.play('boss_arrive', 0.9);
       soundManager.duck(2.8);
       const escorts = Math.floor((i - BOSS_EVERY) / BOSS_EVERY);
-      for (let k = 0; k < Math.min(4, escorts); k++) add('ash_porter', isl.spawnSpots[k].x, isl.spawnSpots[k].z);
+      if (bt !== 'summoner') for (let k = 0; k < Math.min(4, escorts); k++) add('ash_porter', isl.spawnSpots[k].x, isl.spawnSpots[k].z);
     } else {
       let capstans = 0;
-      for (let k = 0; k < diff.count; k++) {
+      const count = Math.max(1, Math.round(diff.count * rmods.countMult));
+      for (let k = 0; k < count; k++) {
         let kind = diff.kinds[(k * 7 + i * 3) % diff.kinds.length];
         if (kind === 'dock_capstan' && capstans >= (diff.level >= 15 ? 2 : 1)) kind = 'ash_porter';
         if (kind === 'dock_capstan') capstans++;
@@ -1147,6 +1173,14 @@ export class Game3D {
       for (let k = 0; k < islandEliteRolls(i) && k < mine.length; k++) {
         if (this.debugForce.elite || Math.random() < ELITE_CHANCE[tier]) this.makeEliteEnemy(mine[k]);
       }
+      // v0.3.7 GILDED route: every foe rolls 40% to be an elite.
+      if (rmods.eliteChance > 0) for (const e of mine) if (!e.isElite && Math.random() < rmods.eliteChance) this.makeEliteEnemy(e);
+      // v0.3.7 VARNISHER: ~30% of islands from island 4 (deterministic per seed), or forced by a test.
+      if (this.debugForceBuffer ?? islandHasBuffer(this.islandSave.seed, i, BOSS_EVERY)) {
+        const sp = isl.spawnSpots[(i * 5) % isl.spawnSpots.length];
+        this.makeBuffer(add('rope_wight', sp.x, sp.z), diff.hpScale);
+      }
+      this.spawnRouteChests(i, rmods);
       if (islandBossAllowed(i, this.lastRandomBossIsland, BOSS_EVERY) && (this.debugForce.boss || Math.random() < RANDOM_BOSS_CHANCE[tier])) {
         this.lastRandomBossIsland = i;
         this.threatLog.bossIslands.push(i);
@@ -1199,8 +1233,9 @@ export class Game3D {
     // Shrine: stepping on banks carried XP and opens the upgrade menu; LB / E re-opens while standing on it.
     const lbPressed = this.pad.consume('lb');
     const ePressed = interactPressed;
+    const way = c !== home && this.routeModsFor(c).shrine && this.islandSave.homeIndex > 0;
     const onShrine =
-      c === home && p.grounded && Math.abs(p.y - homeIsl.top) < 0.05 && Math.hypot(p.x - homeIsl.center.x, p.z - homeIsl.center.z) < 1.8;
+      (c === home || way) && p.grounded && Math.abs(p.y - (way ? cur : homeIsl).top) < 0.05 && Math.hypot(p.x - (way ? cur : homeIsl).center.x, p.z - (way ? cur : homeIsl).center.z) < 1.8;
     if (onShrine && (!this.onShrine || lbPressed || ePressed)) this.useShrine();
     this.onShrine = onShrine;
     this.updatePickups(ePressed || lbPressed);
@@ -1220,6 +1255,8 @@ export class Game3D {
 
     let prompt: string | null = null;
     if (onShrine) prompt = 'SHRINE — LB / E: UPGRADES';
+    else if (this.v037.elevatorReady) prompt = `A: RIDE UP • TINTED +${this.islandSave.tinted + 1}`;
+    else if (this.elevator && !this.elevatorLit() && this.elevator.island === c && Math.hypot(p.x - this.elevator.x, p.z - this.elevator.z) < 1.6) prompt = 'ELEVATOR DARK — FINISH A BOSS AT MASTERPIECE';
     else if (this.lootPrompt && !this.lootPrompt.done) {
       const cost = this.lootCost(this.lootPrompt);
       const kind = this.lootPrompt.def.loot === 'large' ? 'GRAND CHEST' : this.lootPrompt.def.loot === 'free' ? 'SKETCH BOX' : 'PAINTED CHEST';
@@ -1239,7 +1276,8 @@ export class Game3D {
       }
       this.decor.update(dt, p, this.camTarget);
     }
-    this.islandsHud.setBoss(boss ? { name: `HARBOR COLOSSUS — ISLAND ${boss.islandIndex}`, hp: boss.hp, maxHp: boss.maxHp } : null);
+    this.islandsHud.setBoss(boss ? { name: `${boss.role && boss.role in BOSSES ? BOSSES[boss.role as keyof typeof BOSSES].name : 'HARBOR COLOSSUS'} — ISLAND ${boss.islandIndex}${boss.untouchable ? ' • SHIELDED' : ''}`, hp: boss.hp, maxHp: boss.maxHp } : null);
+    this.updateV037Islands(dt);
     const where = c === home ? `HOME • TIER ${this.islandSave.homeTier}` : `ISLAND ${c} • LV ${difficultyFor(c).level}`;
     this.hudWhere = where;
     this.islandsHud.sync(where, this.carriedXp);
@@ -1316,6 +1354,7 @@ export class Game3D {
     const relics = Object.values(this.islandSave.items).reduce((a, b) => a + b, 0);
     this.islandSave.items = {};
     this.islandSave.buffs = [];
+    this.islandSave.tinted = 0; // v0.3.7: the TINTED climb ends with the run (tintedBest keeps the record)
     this.resetItemRuntime();
     saveIslandSave(this.islandSave);
     this.missiles.clear();
@@ -1342,11 +1381,319 @@ export class Game3D {
     }
   }
 
+  // ------------------------------------------------------------------------------------------------ v0.3.7
+  private debugForceBuffer: boolean | null = null;
+
+  private v037log(tag: string): void {
+    this.v037.log.push(tag);
+    if (this.v037.log.length > 400) this.v037.log.shift();
+  }
+
+  /** Route of the band island i sits in (chosen at the boss that founded it; 'normal' before the first boss / when unchosen). */
+  private routeFor(i: number): RouteKind {
+    if (this.mode !== 'islands' || i % BOSS_EVERY === 0 || i <= 0) return 'normal';
+    return this.islandSave.routes[String(bandStart(i, BOSS_EVERY))] ?? 'normal';
+  }
+
+  private routeModsFor(i: number) {
+    return routeMods(this.routeFor(i), i, bandStart(i, BOSS_EVERY));
+  }
+
+  /** TINTED: +25% HP / damage / XP per level, hue-shifted (material colour only). */
+  private applyTinted(e: Enemy3D, keepColour = false): void {
+    const l = this.mode === 'islands' ? this.islandSave.tinted : 0;
+    if (l <= 0) return;
+    e.maxHp = Math.round(e.maxHp * tintedHpMult(l));
+    e.hp = e.maxHp;
+    e.damage = e.damage * tintedDmgMult(l);
+    e.xpValue = Math.round(e.xpValue * tintedXpMult(l));
+    if (!keepColour) {
+      e.colorShift = new THREE.Color().setHSL(tintedHue(l), 0.9, 0.55);
+      e.colorShiftAmt = 0.6;
+    }
+    e.mem.tinted = l;
+  }
+
+  private brainCtx(tempo: number): BrainCtx {
+    if (!this.bossFx) this.bossFx = new BossFx(this.scene);
+    return {
+      fx: this.bossFx,
+      tempo,
+      hit: (e, x, z, r, maxY = 2.2) => {
+        const p = this.player;
+        if (Math.hypot(p.x - x, p.z - z) > r + PLAYER_CONFIG.radius || p.y - e.baseY > maxY) return false;
+        const k = Math.max(0.01, Math.hypot(p.x - e.x, p.z - e.z));
+        const hp0 = p.hp;
+        this.enemyHitsPlayer(e, (p.x - e.x) / k, (p.z - e.z) / k);
+        this.v037log(`hit:${e.role}:${hp0 - p.hp}`);
+        return true;
+      },
+      summon: (e, n) => {
+        for (let k = 0; k < n; k++) {
+          const a = (k / n) * Math.PI * 2 + this.simTime;
+          this.debugSpawn('ash_porter', e.x + Math.cos(a) * 3, e.z + Math.sin(a) * 3);
+          const add = this.enemies[this.enemies.length - 1];
+          add.baseY = e.baseY;
+          add.confine = e.confine;
+          add.islandIndex = e.islandIndex;
+          add.damage = Math.max(1, Math.round(e.damage - 1));
+          add.xpValue = 2;
+          add.mem.owner = e.id;
+          add.colorShift = new THREE.Color(0x2b7a78);
+          add.colorShiftAmt = 0.5;
+          this.applyTinted(add, true);
+        }
+      },
+      addsAlive: (e) => this.enemies.filter((q) => q.alive && q.mem.owner === e.id).length,
+      shake: (a, t) => this.triggerShake(t, a),
+      log: (tag) => this.v037log(tag),
+    };
+  }
+
+  /** VARNISHER: fragile rope-wight body, cyan, kites away and shields up to 3 nearby foes (-60% damage taken). */
+  private makeBuffer(e: Enemy3D, hpScale: number): void {
+    e.role = 'buffer';
+    e.maxHp = Math.round(BUFFER.hpBase * hpScale);
+    e.hp = e.maxHp;
+    e.xpValue = Math.round(BUFFER.xp * Math.max(1, hpScale));
+    e.brain = bufferBrain();
+    e.colorShift = new THREE.Color(0x66e0ff);
+    e.colorShiftAmt = 0.7;
+    if (!this.bossFx) this.bossFx = new BossFx(this.scene);
+    this.v037log('buffer:spawn');
+  }
+
+  private spawnRouteChests(i: number, mods: ReturnType<typeof routeMods>): void {
+    if (!this.decor || !this.islands) return;
+    const isl = this.islands.get(i);
+    const zc = (isl.corridor.minZ + isl.corridor.maxZ) / 2;
+    const want: ('free' | 'large')[] = [];
+    for (let k = 0; k < mods.freeChests; k++) want.push('free');
+    if (mods.legendaryChest) want.push('large');
+    let placed = 0;
+    for (let k = 0; k < want.length; k++) {
+      const id = `${i}:route:${k}`;
+      if (this.v037.routeChests.has(id)) continue;
+      for (let tries = 0; tries < 8; tries++) {
+        const x = isl.combat.minX + ((isl.combat.maxX - isl.combat.minX) * (0.3 + 0.2 * k + 0.07 * tries)) % (isl.combat.maxX - isl.combat.minX);
+        const z = zc + (k % 2 ? 1.6 : -1.6);
+        if (Math.abs(this.groundFor(x, z, isl.top + 0.5) - isl.top) > 0.05) continue;
+        const kind = want[k];
+        this.decor.addRuntimePickup({ id, kind: 'loot', loot: kind === 'large' ? 'large' : 'free', rarity: kind === 'large' ? 'legendary' : rollRarity('free', this.stats.luck, Math.random), x, y: isl.top, z, baseXp: 0 }, i);
+        this.v037.routeChests.add(id);
+        placed++;
+        break;
+      }
+    }
+    if (placed) this.v037log(`routechest:${i}:${placed}`);
+  }
+
+  private elevatorLit(): boolean {
+    const el = this.elevator;
+    return !!el && this.islandSave.litElevators.includes(el.island) && !this.islandSave.riddenElevators.includes(el.island);
+  }
+
+  /** The elevator sits on every milestone-boss island: dark until that boss died at MASTERPIECE. */
+  private syncElevator(c: number): void {
+    const chain = this.islands;
+    if (!chain) return;
+    const b = c % BOSS_EVERY === 0 && c > 0 ? c : -1;
+    if (b < 0) {
+      if (this.elevator) this.elevator.group.visible = false;
+      return;
+    }
+    if (!this.elevator) {
+      const group = new THREE.Group();
+      const padMat = new THREE.MeshBasicMaterial({ color: 0x3a3632, toneMapped: false });
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.45, 0.3, 20), padMat);
+      pad.position.y = 0.15;
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 9, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+      beam.position.y = 4.6;
+      group.add(pad, beam);
+      group.name = 'v037elevator';
+      this.scene.add(group);
+      this.elevator = { group, beam, padMat, island: b, x: 0, z: 0, y: 0 };
+    }
+    const el = this.elevator;
+    const isl = chain.get(b);
+    el.island = b;
+    el.x = isl.center.x - 6;
+    el.z = isl.center.z - 5;
+    el.y = isl.top;
+    el.group.position.set(el.x, el.y, el.z);
+    el.group.visible = true;
+    const lit = this.elevatorLit();
+    el.beam.visible = lit;
+    el.padMat.color.setHex(lit ? 0xffd76a : 0x3a3632);
+  }
+
+  private rideElevator(): void {
+    const sv = this.islandSave;
+    const el = this.elevator!;
+    sv.riddenElevators.push(el.island);
+    sv.tinted += 1;
+    sv.tintedBest = Math.max(sv.tintedBest, sv.tinted);
+    saveIslandSave(sv);
+    this.v037.rides++;
+    this.v037log(`ride:${sv.tinted}`);
+    // Up and over: land on the next island (the band above), now TINTED.
+    const nx = el.island + 1;
+    const isl = this.islands!.get(nx);
+    const x = isl.main.minX + 1.5;
+    const z = isl.linkIn ? isl.linkIn.laneZ : isl.center.z;
+    this.updateIslandWindow(x, true);
+    this.player.respawnAt(x, isl.top, z);
+    this.camTarget.set(x, isl.top + 0.8, z);
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, 1.0);
+    const l = sv.tinted;
+    this.hud.showBanner(`TINTED +${l}`, `ENEMIES DEAL +${Math.round(TINT.dmgPer * 100 * l)}% DAMAGE AND HAVE +${Math.round(TINT.hpPer * 100 * l)}% HP • +${Math.round(TINT.xpPer * 100 * l)}% XP, BETTER DROPS`, 3200, '#D946EF');
+    soundManager.play('recall_teleport', 0.9);
+    this.triggerShake(0.3, 0.4);
+  }
+
+  private ensureV037Dom(): void {
+    if (this.tintChip) return;
+    const chip = document.createElement('div');
+    chip.id = 'tint-chip';
+    chip.style.cssText = 'display:none;margin-top:3px;font:700 10px/1 sans-serif;letter-spacing:0.12em;color:#fff;background:#D946EF;border:1px solid #000;padding:2px 5px;width:max-content;margin-left:auto;';
+    (document.getElementById('hud-vibrance') ?? document.body).appendChild(chip);
+    this.tintChip = chip;
+    const fork = document.createElement('div');
+    fork.id = 'fork-card';
+    fork.style.cssText = 'display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;background:rgba(20,18,16,0.92);border:2px solid #000;padding:8px;max-width:92vw;font-family:sans-serif;color:#f4f1ea;text-align:center;';
+    (document.getElementById('hud') ?? document.body).appendChild(fork);
+    this.forkEl = fork;
+  }
+
+  private openFork(b: number): void {
+    this.ensureV037Dom();
+    this.v037.forkOpen = true;
+    this.v037.forkFor = b;
+    this.v037.forkOpts = forkOptions(this.islandSave.seed, b);
+    this.v037.forkSel = 0;
+    this.player.cancelDashCharge();
+    this.renderFork();
+    this.v037log(`fork:${b}:${this.v037.forkOpts.join(',')}`);
+  }
+
+  private renderFork(): void {
+    const el = this.forkEl!;
+    const cards = this.v037.forkOpts
+      .map((k, n) => {
+        const r = ROUTES[k as Exclude<RouteKind, 'normal'>];
+        const sel = n === this.v037.forkSel;
+        return `<div data-route="${k}" class="fork-opt${sel ? ' sel' : ''}" style="display:inline-block;vertical-align:top;width:min(150px,27vw);margin:3px;padding:6px 5px;border:2px solid ${sel ? '#fff' : '#000'};background:${sel ? r.color : '#2a2724'};color:${sel ? '#111' : r.color};"><div style="font-weight:800;font-size:12px;letter-spacing:0.08em">${r.name}</div><div style="font-size:9px;margin-top:4px;line-height:1.25">${r.tag}</div></div>`;
+      })
+      .join('');
+    el.innerHTML = `<div style="font-size:11px;letter-spacing:0.2em;margin-bottom:4px">CHOOSE YOUR ROUTE • ISLANDS ${this.v037.forkFor + 1}–${this.v037.forkFor + BOSS_EVERY - 1}</div>${cards}<div style="font-size:9px;opacity:0.75;margin-top:4px">◀ ▶ PICK • A CONFIRM</div>`;
+    el.style.display = 'block';
+  }
+
+  private forkInput(): void {
+    const dp = this.pad.dpadAxis();
+    const sx = this.pad.left.mag > 0.6 ? Math.sign(this.pad.left.x) : 0;
+    const dir = dp.x !== 0 ? Math.sign(dp.x) : sx;
+    const left = this.consumeJustPressed('ArrowLeft') || this.consumeJustPressed('KeyA');
+    const right = this.consumeJustPressed('ArrowRight') || this.consumeJustPressed('KeyD');
+    const step = left ? -1 : right ? 1 : 0;
+    const n = this.v037.forkOpts.length;
+    if (dir === 0) this.v037.forkSel = this.v037.forkSel; // edge-detect the pad below
+    const held = dir !== 0;
+    if (held && !this.forkHeld) this.v037.forkSel = (this.v037.forkSel + dir + n) % n;
+    this.forkHeld = held;
+    if (step) this.v037.forkSel = (this.v037.forkSel + step + n) % n;
+    if (step || held) this.renderFork();
+    if (this.pad.consume('a') || this.consumeJustPressed('Enter') || this.consumeJustPressed('Space')) this.pickFork(this.v037.forkSel);
+  }
+  private forkHeld = false;
+
+  private pickFork(k: number): void {
+    const route = this.v037.forkOpts[k];
+    this.islandSave.routes[String(this.v037.forkFor)] = route;
+    saveIslandSave(this.islandSave);
+    this.v037.forkOpen = false;
+    if (this.forkEl) this.forkEl.style.display = 'none';
+    const r = ROUTES[route as Exclude<RouteKind, 'normal'>];
+    this.hud.showBanner(r.name, r.tag, 2200, r.color);
+    soundManager.play('ui_click', 0.8);
+    this.v037log(`pick:${this.v037.forkFor}:${route}`);
+    this.dashPrevHeld = true;
+  }
+
+  private updateV037Islands(_dt: number): void {
+    const c = this.curIsland;
+    const sv = this.islandSave;
+    // Fork card: after the boss banners, or at home if an older save never chose (migration).
+    if (!this.v037.forkOpen && this.v037.forkAt > 0 && this.simTime >= this.v037.forkAt) {
+      this.v037.forkAt = -1;
+      if (!sv.routes[String(sv.homeIndex)]) this.openFork(sv.homeIndex);
+    }
+    if (!this.v037.forkOpen && this.v037.forkAt < 0 && sv.homeIndex > 0 && !sv.routes[String(sv.homeIndex)] && c === sv.homeIndex && !this.enemies.some((e) => e.isBoss && e.alive)) this.v037.forkAt = this.simTime + 1.0;
+    this.syncElevator(c);
+    const el = this.elevator;
+    const p = this.player;
+    this.v037.elevatorReady = !!el && el.group.visible && this.elevatorLit() && !this.enemies.some((e) => e.isBoss && e.alive) && p.grounded && Math.hypot(p.x - el.x, p.z - el.z) < 1.4 && Math.abs(p.y - el.y) < 0.6;
+    if (this.v037.elevatorPress) {
+      this.v037.elevatorPress = false;
+      if (this.v037.elevatorReady) this.rideElevator();
+    }
+    // Wayside shrine crystal on SHRINE ISLES stops.
+    const way = c !== sv.homeIndex && this.routeModsFor(c).shrine;
+    if (way && !this.wayShrine) {
+      this.wayShrine = new THREE.Mesh(new THREE.OctahedronGeometry(0.7, 0), new THREE.MeshBasicMaterial({ color: 0x8fd6c8, toneMapped: false }));
+      this.wayShrine.name = 'v037shrine';
+      this.scene.add(this.wayShrine);
+    }
+    if (this.wayShrine) {
+      this.wayShrine.visible = way;
+      if (way) {
+        const isl = this.islands!.get(c);
+        this.wayShrine.position.set(isl.center.x, isl.top + 1.6 + Math.sin(this.simTime * 2) * 0.12, isl.center.z);
+        this.wayShrine.rotation.y += 0.03;
+      }
+    }
+    this.ensureV037Dom();
+    const chip = this.tintChip!;
+    const show = sv.tinted > 0;
+    chip.style.display = show ? 'block' : 'none';
+    if (show) chip.textContent = `TINTED +${sv.tinted}`;
+  }
+
+  /** Every mode: boss rings / telegraphs and VARNISHER shields + tethers. */
+  private updateV037(dt: number): void {
+    if (!this.bossFx) return;
+    const fx = this.bossFx;
+    fx.update(dt, this.brainCtx(1), this.player.x, this.player.z);
+    const buffers = this.enemies.filter((e) => e.alive && e.role === 'buffer');
+    const pairs: [Enemy3D, Enemy3D][] = [];
+    for (const e of this.enemies) {
+      if (e.role === 'buffer' || !e.alive) continue;
+      e.shieldMult = 1;
+      if (e.glow === 0x66e0ff) e.glow = null;
+    }
+    for (const b of buffers) {
+      const near = this.enemies
+        .filter((e) => e.alive && e.role !== 'buffer' && !e.allyTint && Math.hypot(e.x - b.x, e.z - b.z) <= BUFFER.shieldRange)
+        .sort((a, c) => Math.hypot(a.x - b.x, a.z - b.z) - Math.hypot(c.x - b.x, c.z - b.z))
+        .slice(0, BUFFER.maxShielded);
+      for (const e of near) {
+        e.shieldMult = BUFFER.damageTaken;
+        if (e.glow === null) e.glow = 0x66e0ff;
+        pairs.push([b, e]);
+      }
+    }
+    this.v037.shieldPairs = pairs.length;
+    fx.setTethers(pairs);
+    if (!this.enemies.some((e) => e.alive && e.role === 'summoner' && e.untouchable)) fx.bubble.visible = false;
+  }
+
   private onBossDefeated(i: number, masterpiece = false): void {
     const sv = this.islandSave;
     sv.bossesDefeated += 1;
     sv.homeIndex = Math.max(sv.homeIndex, i);
     sv.homeTier = sv.bossesDefeated;
+    if (masterpiece && !sv.litElevators.includes(i)) sv.litElevators.push(i);
+    if (!sv.routes[String(i)]) this.v037.forkAt = this.simTime + (masterpiece ? 6.2 : 3.4);
     if (masterpiece) {
       sv.masterpieceCount += 1;
       if (!sv.paintedHomes.includes(i)) sv.paintedHomes.push(i);
@@ -1412,6 +1759,7 @@ export class Game3D {
   }
 
   private clearEntities(): void {
+    this.bossFx?.reset();
     this.missiles.clear();
     this.trailPts = [];
     this.lastHitInfo.clear();
@@ -1458,6 +1806,8 @@ export class Game3D {
       this.spawnTimer = 1.8;
     }
 
+    // v0.3.7 VARNISHER: 35% of Arena waves from wave 4.
+    if (!THREAT_OPTS.legacy && (this.debugForceBuffer ?? arenaHasBuffer(waveNum, Math.random))) this.pendingSpawns.splice(Math.min(1, this.pendingSpawns.length), 0, { kind: 'rope_wight', mod: 'buffer' });
     this.spawnNextFromQueue();
     this.spawnNextFromQueue();
   }
@@ -1501,6 +1851,7 @@ export class Game3D {
     }
     if (entry.mod === 'elite') this.makeEliteEnemy(enemy);
     else if (entry.mod === 'boss') this.makeRandomBoss(enemy, (arenaT?.damage ?? 1) + 1, 5);
+    else if (entry.mod === 'buffer') this.makeBuffer(enemy, arenaT?.hp ?? 1);
 
     enemy.onSpawnRope = (rx, ry, rz, vx, vy, vz) => {
       const ropeGroup = new THREE.Group();
@@ -1556,7 +1907,7 @@ export class Game3D {
 
   private enemyHitsPlayer(enemy: Enemy3D, dirX: number, dirZ: number): void {
     if (this.godMode) return; // test hook
-    const outcome = this.player.takeHit(dirX, dirZ, Math.max(1, enemy.damage) * HP_PER_HEART);
+    const outcome = this.player.takeHit(dirX, dirZ, Math.round(Math.max(1, enemy.damage) * HP_PER_HEART));
     if (outcome !== 'invuln') this.interruptRecall();
     if (outcome === 'shield_blocked') {
       Rumble.shieldBreak();
@@ -1642,10 +1993,14 @@ export class Game3D {
   /** Boss: guaranteed item, uncommon+ (~30% legendary). Elite: 18% item, mostly uncommon. */
   private threatDrop(enemy: Enemy3D): void {
     let rar: Rarity | null = null;
-    if (enemy.isBoss) rar = rollWeighted(luckShift(BOSS_DROP_WEIGHTS, this.stats.luck), Math.random);
-    else if (enemy.isElite && Math.random() < ELITE_DROP_CHANCE) rar = rollWeighted(luckShift(ELITE_DROP_WEIGHTS, this.stats.luck), Math.random);
+    const tl = this.mode === 'islands' ? this.islandSave.tinted : 0;
+    const sig = enemy.isBoss && enemy.role && enemy.role in BOSSES ? itemDef(BOSSES[enemy.role as keyof typeof BOSSES].drop) : undefined;
+    if (sig) rar = sig.rarity;
+    else if (enemy.isBoss) rar = rollWeighted(luckShift(BOSS_DROP_WEIGHTS, this.stats.luck + tl * TINT.luckPer), Math.random);
+    else if (enemy.isElite && Math.random() < ELITE_DROP_CHANCE * (this.mode === 'islands' ? this.routeModsFor(enemy.islandIndex).eliteDropMult : 1) + tl * TINT.dropAddPer) rar = rollWeighted(luckShift(ELITE_DROP_WEIGHTS, this.stats.luck), Math.random);
     if (!rar) return;
-    const it = itemFromRarity(rar, Math.random);
+    const it = sig ?? itemFromRarity(rar, Math.random);
+    if (sig) this.v037log(`drop:${enemy.role}:${sig.id}`);
     if (enemy.isBoss) this.threatLog.bossDrops.push(rar);
     else this.threatLog.eliteDrops++;
     const milestone = enemy.isBoss && !enemy.randomBoss && this.mode === 'islands';
@@ -1790,6 +2145,15 @@ export class Game3D {
       return;
     }
 
+    if (this.mode === 'islands' && this.v037.forkOpen) {
+      this.forkInput();
+      this.player.cancelDashCharge();
+      this.dashPrevHeld = true;
+      this.keysJustPressed.clear();
+      this.updateCamera(dt);
+      this.hud.sync(this.getSnapshot(), this.shieldNeed());
+      return;
+    }
     if (this.mode === 'islands' && this.islandsHud.menuOpen) {
       // Shrine menu open: the world waits (PadMenu drives the buttons; Escape closes).
       if (this.consumeJustPressed('Escape')) this.closeShrineMenu();
@@ -1866,6 +2230,7 @@ export class Game3D {
     }
 
     this.updateLoot(dt);
+    this.updateV037(dt);
 
     if (this.combo > 0) {
       this.comboTimer -= dt;
@@ -2928,6 +3293,10 @@ export class Game3D {
     if (this.keysDown.has('ArrowDown') || this.keysDown.has('KeyS')) screenY += 1;
 
     let jumpPressed = this.consumeJustPressed('Space');
+    if (jumpPressed && this.v037.elevatorReady) {
+      jumpPressed = false;
+      this.v037.elevatorPress = true;
+    }
     const dashHeld = this.isDashHeld();
     let strikePressed = this.consumeJustPressed('KeyJ') || this.consumeJustPressed('KeyZ');
 
@@ -2944,6 +3313,10 @@ export class Game3D {
         screenY = dp.y;
       }
       if (this.pad.consume('a')) jumpPressed = true;
+      if (jumpPressed && this.v037.elevatorReady) {
+        jumpPressed = false;
+        this.v037.elevatorPress = true;
+      }
       this.pad.consume('b');
       this.pad.consume('rb');
       this.pad.consume('lt');

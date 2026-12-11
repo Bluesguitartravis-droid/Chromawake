@@ -1,6 +1,7 @@
 // ISLANDS meta-progression: banked XP, shrine upgrades, home position/tier. Persisted in localStorage.
 import { PLAYER_CONFIG } from '../constants';
 import type { Player3D } from '../entities/Player3D';
+import type { RouteKind } from './Routes';
 
 export type UpgradeId =
   | 'charge'
@@ -124,13 +125,20 @@ export interface IslandSaveData {
   hp: number | null;
   /** v0.3.6 run stat: mid-air jumps (future achievements). */
   doubleJumps: number;
+  /** v0.3.7: route chosen at each milestone boss (key = boss island index). */
+  routes: Record<string, RouteKind>;
+  /** v0.3.7 TINTED: current level (reset on death), highest ever reached (future achievements), boss islands whose elevator is lit / ridden. */
+  tinted: number;
+  tintedBest: number;
+  litElevators: number[];
+  riddenElevators: number[];
 }
 
 export const ISLAND_SAVE_KEY = 'chromawake_islands_v1';
 export const DEFAULT_SEED = 1337;
 
 export function freshSave(seed = DEFAULT_SEED): IslandSaveData {
-  return { v: 2, seed, banked: 0, upgrades: zeroLevels(), homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [], items: {}, buffs: [], hp: null, doubleJumps: 0 };
+  return { v: 2, seed, banked: 0, upgrades: zeroLevels(), homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [], items: {}, buffs: [], hp: null, doubleJumps: 0, routes: {}, tinted: 0, tintedBest: 0, litElevators: [], riddenElevators: [] };
 }
 
 /** Old heart-scale value -> numeric HP. */
@@ -157,6 +165,14 @@ export function loadIslandSave(): IslandSaveData {
       const rawHp = (p as { hp?: unknown }).hp;
       if (typeof rawHp === 'number' && rawHp > 0) f.hp = Math.round(ver < 2 ? rawHp * HEARTS_TO_HP : rawHp);
       f.doubleJumps = Math.max(0, Math.floor((p as { doubleJumps?: number }).doubleJumps ?? 0));
+      // v0.3.7 migration: older saves have no routes (bands behind home default to 'normal'; the fork is offered at home) and TINTED 0.
+      const kinds = ['normal', 'cache', 'shrine', 'gilded', 'umber'];
+      if (p.routes && typeof p.routes === 'object') for (const [k, v] of Object.entries(p.routes)) if (kinds.includes(v as string) && /^\d+$/.test(k)) f.routes[k] = v as RouteKind;
+      f.tinted = Math.max(0, Math.floor((p as { tinted?: number }).tinted ?? 0));
+      f.tintedBest = Math.max(f.tinted, Math.floor((p as { tintedBest?: number }).tintedBest ?? 0));
+      const ints = (a: unknown): number[] => (Array.isArray(a) ? [...new Set(a.filter((c): c is number => Number.isInteger(c) && c > 0))] : []);
+      f.litElevators = ints(p.litElevators);
+      f.riddenElevators = ints(p.riddenElevators);
       if (Array.isArray(p.buffs)) f.buffs = p.buffs.filter((b) => b && typeof b.id === 'string' && typeof b.t === 'number' && b.t > 0).map((b) => ({ id: b.id, t: b.t }));
       return f;
     }
