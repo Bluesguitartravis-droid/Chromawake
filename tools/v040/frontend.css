@@ -41,7 +41,7 @@
     .cs-name { font-size: clamp(16px, 3.6vmin, 28px); font-weight: 800; letter-spacing: 0.08em; }
     .cs-title { font-size: clamp(10px, 1.9vmin, 13px); color: #C8C4BC; margin-bottom: 1vmin; font-style: italic; }
     .cs-abil div { font-size: clamp(9.5px, 1.8vmin, 12.5px); line-height: 1.32; margin-bottom: 2px; }
-    .cs-abil .slot { display: inline-block; min-width: 5.6em; font-weight: 800; color: #F4C95D; font-size: 0.85em; letter-spacing: 0.06em; }
+    .cs-abil .slot { display: inline-block; min-width: 7.2em; font-weight: 800; color: #F4C95D; font-size: 0.85em; letter-spacing: 0.06em; }
     .cs-abil .nm { font-weight: 700; }
     .cs-story { font-size: clamp(9.5px, 1.75vmin, 12px); color: #C8C4BC; line-height: 1.38; margin-top: 1vmin; border-top: 1px solid rgba(229,225,216,0.2); padding-top: 0.8vmin; }
     .cs-loadout { display: none; margin-top: 1vmin; border-top: 1px solid rgba(229,225,216,0.3); padding-top: 0.8vmin; }
@@ -61,6 +61,10 @@
     .cs-btn { font: inherit; flex: 1; font-size: clamp(10px, 2vmin, 14px); font-weight: 800; letter-spacing: 0.08em; color: #E5E1D8; background: #FF2A3A; border: 2px solid #E5E1D8; padding: 5px 8px; cursor: pointer; }
     .cs-btn.secondary { background: rgba(60,56,50,0.9); }
     .cs-hint { position: absolute; bottom: 1.6vmin; left: 0; right: 0; text-align: center; font-size: clamp(9px, 1.8vmin, 12px); letter-spacing: 0.1em; color: #E5E1D8; text-shadow: 0 1px 0 #1C1A17; }
+    .menu-card .title-logo { font-size: clamp(26px, 4.6vmin, 40px); }
+    .menu-card .menu-btn.secondary-btn { background: rgba(60, 56, 50, 0.95); }
+    .menu-card .menu-btn:focus, .settings-card .menu-btn:focus { background: #FF2A3A; outline: 3px solid #F4C95D; outline-offset: 1px; }
+    .menu-card .menu-btn:focus .menu-sub { opacity: 1; }
     @media (max-aspect-ratio: 5/4) {
       .cs-panel { right: 2vmin; left: 2vmin; width: auto; top: auto; bottom: 5.4vmin; transform: none; max-height: 54vh; overflow: hidden; }
       .cs-story { -webkit-line-clamp: 3; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }

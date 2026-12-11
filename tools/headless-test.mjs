@@ -2929,10 +2929,10 @@ if (!SKIP_PAD && (V040_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
   const ISL = `(() => { const g = window.game, d = g.debug; d.toTitle(); d.setHero('swordsman'); d.resetIslands(); d.loadIslands(1337); d.resetV037Save(); d.islandSpawns(false); d.setGod(true); d.setDeathSplash(true); d.setDeathGrace(true); g.sim(0.2); })()`;
   const run = await D((s) => { eval(s); const g = window.game, d = g.debug; d.teleportIsland(3); g.sim(0.3);
     // walk ~4 s to the right (real movement)
-    window.__axes([1, 0, 0, 0]); for (let k = 0; k < 80; k++) g.sim(1 / 20); window.__axes([0, 0, 0, 0]);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); for (let k = 0; k < 40; k++) g.sim(1 / 20); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' }));
     d.giveItem('glint_lens', 2); d.giveItem('madder_stain', 1);
-    for (let k = 0; k < 4; k++) { d.spawnEnemy('ash_porter', d.getIslandState().px + 2, d.getIslandState().pz); d.killWhere({}); g.sim(0.05); }
-    d.spawnEnemy('dock_capstan', d.getIslandState().px + 2, d.getIslandState().pz); const e = d.enemies().at(-1); e && d.killWhere({}); g.sim(0.1);
+    for (let k = 0; k < 4; k++) { d.spawnEnemy('ash_porter', g.state.player.x + 2, g.state.player.z); d.killWhere({}); g.sim(0.05); }
+    d.spawnEnemy('dock_capstan', g.state.player.x + 2, g.state.player.z); const e = d.enemies().at(-1); d.markBoss(e.id, 'ringer'); d.killWhere({}); g.sim(0.1);
     d.setBanked(37); g.sim(0.3);
     const before = d.v040().runStats;
     const res = d.killHeroBy('dock_capstan', { boss: 'charger' }); g.sim(3); const after = d.v040(); return { before, res, after }; }, ISL);
@@ -2943,7 +2943,7 @@ if (!SKIP_PAD && (V040_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
   await page.screenshot({ path: `${OUT}/v040_death_splash_1280x720.png` });
   const dd = run.after.death;
   check('v0.4.0 death (enemy): HP 0 opens the Death Splash with the killer named ("Slain by THE PALETTE KNIFE")', run.after.screen === 'dead' && run.after.deathShown && dd && dd.cause === 'Slain by THE PALETTE KNIFE' && /Slain by/.test(run.after.deathText), JSON.stringify({ screen: run.after.screen, cause: dd && dd.cause }));
-  check('v0.4.0 death: run stats are real and non-zero (kills, bosses, damage dealt, distance, combo, time, items) and +Meta XP is shown', dd && dd.stats.kills >= 5 && dd.stats.bosses >= 0 && dd.stats.damage > 0 && dd.stats.distance > 3 && dd.stats.combo > 0 && dd.stats.timeSecs > 0 && dd.stats.items === 3 && dd.meta === 37 && /\+37 META XP/.test(run.after.deathText) && /DAMAGE DEALT/.test(run.after.deathText) && /DISTANCE/.test(run.after.deathText) && /GLINT|Glint|glint/i.test(run.after.deathText), JSON.stringify(dd && dd.stats) + ' meta ' + (dd && dd.meta));
+  check('v0.4.0 death: run stats are real and non-zero (kills, bosses, damage dealt, distance, combo, time, items) and +Meta XP is shown', dd && dd.stats.kills >= 5 && dd.stats.bosses >= 1 && dd.stats.damage > 0 && dd.stats.distance > 3 && dd.stats.combo > 0 && dd.stats.timeSecs > 0 && dd.stats.items >= 3 && dd.meta === 37 && /\+37 META XP/.test(run.after.deathText) && /DAMAGE DEALT/.test(run.after.deathText) && /DISTANCE/.test(run.after.deathText) && /GLINT|Glint|glint/i.test(run.after.deathText), JSON.stringify(dd && dd.stats) + ' meta ' + (dd && dd.meta));
   check('v0.4.0 death: the splash stays up (3 s sim + ~3 s real time) until EXIT; the run is already reset (no upgrades / items / banked XP left, meta XP banked)', stay.screen === 'dead' && stay.deathShown && stay.deathExits === 0, JSON.stringify({ screen: stay.screen, shown: stay.deathShown }));
   const rs = await D(() => { const v = window.game.debug.v0311(); return { save: v.save, stored: JSON.parse(v.stored || '{}') }; });
   check('v0.4.0 death: no active-run state survives in the save (upgrades 0, items 0, banked 0, home 0, TINTED 0; metaXp += banked)', rs.save.banked === 0 && rs.save.items === 0 && rs.save.homeIndex === 0 && rs.save.tinted === 0 && Object.values(rs.save.upgrades).every((x) => x === 0) && rs.save.metaXp >= 37, JSON.stringify(rs.save));

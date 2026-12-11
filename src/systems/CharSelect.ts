@@ -131,11 +131,15 @@ export class CharSelectStage {
     g.add(this.spot);
     // Back wall of standing stones for silhouette.
     const pillarMat = new THREE.MeshLambertMaterial({ color: 0x4a453e });
+    const pillars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.9, 1, 0.9), pillarMat, 5); // one draw for the whole row
+    const pm = new THREE.Matrix4();
     for (let k = 0; k < 5; k++) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.9, 3.4 + (k % 2) * 1.4, 0.9), pillarMat);
-      p.position.set(-7 + k * 3.5, 1.7 + (k % 2) * 0.7, -6.5 - (k % 2) * 0.8);
-      g.add(p);
+      const h = 3.4 + (k % 2) * 1.4;
+      pm.makeScale(1, h, 1).setPosition(-7 + k * 3.5, h / 2, -6.5 - (k % 2) * 0.8);
+      pillars.setMatrixAt(k, pm);
     }
+    pillars.computeBoundingSphere();
+    g.add(pillars);
     const sword = models.instantiate('huekeeper', true);
     const jack = buildJackModel();
     splitMaterials(jack);

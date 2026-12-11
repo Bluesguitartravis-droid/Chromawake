@@ -841,6 +841,7 @@ export class Game3D {
   }
 
   private unloadIslands(): void {
+    if (this.islandSave && this.screenState !== 'dead') saveIslandSave(this.islandSave); // v0.4.0: the menu's CONTINUE RUN reads the stored save
     this.clearEntities();
     soundManager.stopRecallChannel();
     soundManager.setIslandAmbience(null);
@@ -4921,6 +4922,7 @@ export class Game3D {
         },
         /** v0.4.0: drop the hero (at <= 10 HP) below the islands kill plane; the next sim step runs the real pit check. */
         voidFall: () => { self.godMode = false; self.player.hp = Math.min(self.player.hp, HP_PER_HEART); if (self.gtView) self.gtView.active = null; self.player.y = ISLANDS_PIT_Y - 1; self.player.vy = -5; },
+        markBoss: (id: number, role: string) => { const e = self.enemies.find((q) => q.id === id); if (e) { e.isBoss = true; e.randomBoss = true; e.role = role; } return !!e; },
         stageInScene: (on: boolean) => { if (!self.csStage) return; if (on) self.scene.add(self.csStage.group); else self.scene.remove(self.csStage.group); },
         gun: () => ({ ...self.v039Log, bolts: self.bolts.alive, fired: self.bolts.fired, gunCd: self.gunCd, rapidT: self.rapidT, altCd: self.altCd, shroudT: self.shroudT,
           puddles: self.puddles.length, aimFacing: self.player.aimFacing, facing: self.player.facingAngle, rollCd: self.player.dashCooldownLeft, rollCdMax: self.player.getDashDebug().lastCooldownApplied,
