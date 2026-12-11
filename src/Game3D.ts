@@ -10,6 +10,7 @@ import { DiagOverlay } from './diagnostics';
 import { getHapticsInfo, Rumble } from './haptics';
 import { GamepadInput } from './input/GamepadInput';
 import { PadMenu } from './input/PadMenu';
+import { TitleBackdrop } from './systems/TitleBackdrop';
 import { ACHIEVEMENTS, buyShop, hasAch, indexCompletion, indexRows, INDEX_TABS, itemUnlocked, metaOf, rowHtml, SHOP, SHOP_TABS, shopCost, shopRows, syncLocks, traitVal, type ShopCat } from './systems/Meta';
 import { ALT_CDS, CHAIN_DMG, CHAIN_RANGE, GRENADE_DMG, GRENADE_FLIGHT, GRENADE_R, GRENADE_RANGE, GRENADE_SLOW_SECS, HALO_SECS, PARRY_DMG, PARRY_INVULN, PARRY_R, PARRY_WINDOW, poolLocked, poolItems, TREMOR_DMG, TREMOR_R, VAMP_HP } from './systems/Loot';
 import { resolveAim, stickToWorld } from './input/aim';
@@ -1642,7 +1643,7 @@ export class Game3D {
 
   // ================================================================================================ v0.4.0 FRONT END
   /** Title sub-view: intro splash -> main menu -> reflecting-pool character select -> loadout. */
-  private titleView: 'intro' | 'menu' | 'select' | 'loadout' = 'intro';
+  private titleView: 'studio' | 'intro' | 'menu' | 'select' | 'loadout' = 'intro';
   private csStage: CharSelectStage | null = null;
   private csMode: 'islands' | 'arena' = 'islands';
   private csHero: HeroId = 'swordsman';
@@ -1805,11 +1806,33 @@ export class Game3D {
     return document.getElementById(id);
   }
 
-  private setTitleView(v: 'intro' | 'menu' | 'select' | 'loadout'): void {
+  private setTitleView(v: 'studio' | 'intro' | 'menu' | 'select' | 'loadout'): void {
     syncLocks(this.islandSave);
+    const prevView = this.titleView;
     this.titleView = v;
     const inSel = v === 'select' || v === 'loadout';
-    this.frontEl('intro-overlay')?.classList.toggle('show', v === 'intro');
+    // v0.4.2 HTS Games studio splash (fade in / ~2 s hold / fade out, auto-advances to the start screen; any button skips).
+    const studio = this.frontEl('studio-overlay');
+    studio?.classList.toggle('show', v === 'studio');
+    studio?.classList.remove('leaving');
+    window.clearTimeout(this.studioTimers[0]);
+    window.clearTimeout(this.studioTimers[1]);
+    if (v === 'studio') {
+      this.v042.studioShown++;
+      this.studioAt = performance.now();
+      this.studioTimers = [
+        window.setTimeout(() => studio?.classList.add('leaving'), Game3D.STUDIO_FADE_OUT_AT),
+        window.setTimeout(() => this.leaveStudio(false), Game3D.STUDIO_MS),
+      ];
+    }
+    const intro = this.frontEl('intro-overlay');
+    intro?.classList.toggle('show', v === 'intro');
+    if (v === 'intro' && prevView === 'studio') {
+      intro?.classList.remove('fresh');
+      void intro?.offsetWidth;
+      intro?.classList.add('fresh');
+    }
+    if (this.titleFx) this.titleFx.group.visible = this.screenState === 'title' && !inSel;
     this.hud.menuVisible = v === 'menu';
     this.frontEl('title-overlay')?.classList.toggle('show', v === 'menu' && this.screenState === 'title');
     const root = this.frontEl('hero-overlay');
@@ -2003,6 +2026,10 @@ export class Game3D {
     };
     const on = (id: string, f: () => void) => this.frontEl(id)?.addEventListener('click', f);
     on('btn-intro', () => this.leaveIntro());
+    on('btn-studio', () => this.leaveStudio(true));
+    this.frontEl('studio-overlay')?.addEventListener('pointerdown', () => this.leaveStudio(true));
+    this.titleFx = new TitleBackdrop();
+    this.scene.add(this.titleFx.group);
     on('btn-islands', () => this.onMenuIslands());
     on('btn-islands-new', () => this.onMenuIslandsNew());
     on('btn-index', () => this.openIndex());
@@ -2037,6 +2064,21 @@ export class Game3D {
     on('btn-hero-gunslinger', () => this.csClickHero('gunslinger'));
     on('btn-cs-confirm', () => this.csConfirm());
     on('btn-cs-back', () => this.csBack());
+    const w = window as unknown as { __cwSkipStudio?: boolean };
+    this.setTitleView(w.__cwSkipStudio || /[?&]nostudio/.test(window.location.search) ? 'intro' : 'studio');
+  }
+
+  private static readonly STUDIO_MS = 3100;
+  private static readonly STUDIO_FADE_OUT_AT = 2600;
+  private studioTimers: number[] = [0, 0];
+  private studioAt = 0;
+  private titleFx: TitleBackdrop | null = null;
+
+  /** v0.4.2: studio splash -> CHROMAWAKE start screen (skip = a button / key / click; auto = the ~3 s timer). */
+  private leaveStudio(skip: boolean): void {
+    if (this.screenState !== 'title' || this.titleView !== 'studio') return;
+    if (skip) this.v042.studioSkipped++;
+    else this.v042.studioAuto++;
     this.setTitleView('intro');
   }
 
@@ -2194,6 +2236,12 @@ export class Game3D {
   /** Title-state input for the v0.4.0 views (pad edges are only left for us when no DOM overlay is up). */
   private stepFrontEnd(dt: number): void {
     const k = (c: string) => this.consumeJustPressed(c);
+    if (this.titleView === 'studio') {
+      if (this.keysJustPressed.size > 0 || this.pad.consume('a') || this.pad.consume('b') || this.pad.consume('x') || this.pad.consume('y') || this.pad.consume('start')) this.leaveStudio(true);
+      this.titleFx?.update(dt, this.simTime);
+      return;
+    }
+    if (this.titleView === 'intro' || this.titleView === 'menu') this.titleFx?.update(dt, this.simTime);
     if (this.titleView === 'intro') {
       if (this.keysJustPressed.size > 0 || this.pad.consume('a') || this.pad.consume('b') || this.pad.consume('x') || this.pad.consume('y') || this.pad.consume('start')) this.leaveIntro();
       return;
@@ -5177,7 +5225,7 @@ export class Game3D {
     }
     if (this.screenState === 'title') {
       this.player.facingAngle = Math.PI * 0.25;
-      const orbitAngle = Math.PI * 0.25 + Math.sin(this.simTime * 0.24) * 0.14;
+      const orbitAngle = Math.PI * 0.25 + Math.sin(this.simTime * 0.16) * 0.32; // v0.4.2: a wider, slower start-screen orbit
       const dist = this.camBaseDist * 0.84;
       // Offset look target slightly up-screen (-X, -Z) so Huekeeper stands cleanly in the lower half below the title card
       this.camTarget.set(-1.7, 0.9, -1.7);
@@ -5224,6 +5272,7 @@ export class Game3D {
 
   private renderFrame(dt: number): void {
     this.renderer.info.reset();
+    if (this.titleFx) this.titleFx.group.visible = this.screenState === 'title' && (this.titleView === 'studio' || this.titleView === 'intro' || this.titleView === 'menu');
     if (this.gfxTier === 'high' && this.screenState !== 'title') {
       this.shadowFocus.set(this.player.x, this.mode === 'arena' ? 0 : this.player.groundY(), this.player.z);
       this.shadowFit = fitSunShadow(this.arena.sun, this.camera, this.shadowFocus, this.sunOffset);
@@ -5387,13 +5436,22 @@ export class Game3D {
         heroPick: () => ({ open: self.screenState === 'title' && (self.titleView === 'select' || self.titleView === 'loadout'), idx: HERO_ORDER.indexOf(self.csHero), focus: `btn-hero-${self.csHero}`, view: self.titleView }),
         v040: () => ({ view: self.titleView, screen: self.screenState, mode: self.mode, csHero: self.csHero, csMode: self.csMode, csRow: self.csRow, skinCur: { ...self.csSkinCur }, altCur: { ...self.csAltCur },
           panel: { name: document.getElementById('cs-name')?.textContent ?? '', abil: document.getElementById('cs-abil')?.textContent ?? '', story: document.getElementById('cs-story')?.textContent ?? '', loadoutShown: document.getElementById('hero-overlay')?.classList.contains('loadout') ?? false, shown: document.getElementById('hero-overlay')?.classList.contains('show') ?? false, skins: document.getElementById('cs-skins')?.textContent ?? '', alts: document.getElementById('cs-alts')?.textContent ?? '' },
-          intro: document.getElementById('intro-overlay')?.classList.contains('show') ?? false, menu: document.getElementById('title-overlay')?.classList.contains('show') ?? false, index: document.getElementById('index-overlay')?.classList.contains('show') ?? false, indexText: document.getElementById('index-overlay')?.textContent ?? '',
+          studio: document.getElementById('studio-overlay')?.classList.contains('show') ?? false, intro: document.getElementById('intro-overlay')?.classList.contains('show') ?? false, menu: document.getElementById('title-overlay')?.classList.contains('show') ?? false, index: document.getElementById('index-overlay')?.classList.contains('show') ?? false, indexText: document.getElementById('index-overlay')?.textContent ?? '',
           stage: self.csStage?.group.visible ?? false, death: self.deathInfo, deathShown: document.getElementById('death-overlay')?.classList.contains('show') ?? false, deathText: document.getElementById('death-overlay')?.textContent ?? '', deathExits: self.deathExits,
           runStats: { ...self.runStats }, lastHitBy: self.lastHitBy, log: { ...self.v040, launches: [...self.v040.launches] }, equipped: { sw: self.equippedSkin('swordsman').id, gs: self.equippedSkin('gunslinger').id, alt: self.equippedAlt(self.player.hero).id }, altOn: self.altEquipped(),
           palette: (() => { let c = ''; self.player.model.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshToonMaterial | undefined; if (!c && m && (m.name === 'Mat_HuekeeperPalette' || (o.name === 'jack_coat'))) c = '#' + m.color.getHexString(); }); return c; })() }),
         setDeathSplash: (on: boolean) => { self.deathSplashOn = on; },
         setDeathGrace: (on: boolean) => { self.v040.noGrace = !on; },
         showIntro: () => { self.screenState = 'title'; self.setTitleView('intro'); },
+        /** v0.4.2 studio splash + combo swarm hooks. */
+        showStudio: () => { self.screenState = 'title'; self.setTitleView('studio'); },
+        swarmCount: (combo: number) => Game3D.swarmCount(combo),
+        swarm: () => {
+          const sw = self.swarm;
+          const bosses = self.enemies.filter((e) => e.alive && e.isBoss && !e.randomBoss).map((e) => ({ id: e.id, role: e.role, x: Number(e.x.toFixed(2)), z: Number(e.z.toFixed(2)), hp: e.hp, swarm: e.swarmIsland }));
+          return { sw: sw ? { island: sw.island, total: sw.total, spawned: sw.spawned, killed: sw.killed, combo: sw.combo, queued: sw.queue.length } : null, bosses, hud: document.getElementById('isl-boss-name')?.textContent ?? '', hudShown: document.getElementById('isl-boss')?.classList.contains('show') ?? false, banner: (document.getElementById('wave-banner-num')?.textContent ?? '') + ' | ' + (document.getElementById('wave-banner-sub')?.textContent ?? ''), fxViews: self.bossFx?.viewCount ?? 0, bossesStat: self.runStats.bosses, cleared: [...self.clearedIslands], homeIndex: self.islandSave.homeIndex, bossesDefeated: self.islandSave.bossesDefeated };
+        },
+        v042: () => ({ ...self.v042, swarms: self.v042.swarms.map((q) => ({ ...q })), view: self.titleView, studioAge: performance.now() - self.studioAt, titleFx: self.titleFx ? { visible: self.titleFx.group.visible, motes: self.titleFx.moteCount } : null }),
         setSkinPick: (h: HeroId, id: string) => Game3D.savePick(`chromawake.skin.${h}`, id),
         /** v0.4.0: the last enemy of a kind (spawned if none) lands a hit on a 1 HP hero (no i-frames, god off). */
         killHeroBy: (kind: EnemyKind, opts?: { elite?: boolean; boss?: string }) => {

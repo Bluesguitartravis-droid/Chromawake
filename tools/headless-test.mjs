@@ -56,6 +56,9 @@ if (!SKIP_PAD) await page.evaluateOnNewDocument(() => {
 await page.evaluateOnNewDocument(() => { try { localStorage.removeItem('chromawake.hero'); } catch { /* ignore */ } });
 // v0.4.0: older blocks assert the pre-splash death respawn; the v0.4.0 block turns the Death Splash on (debug.setDeathSplash(true)).
 await page.evaluateOnNewDocument(() => { window.__cwLegacyDeath = true; });
+// v0.4.2: the HTS Games studio splash would hold the first ~3 s of every boot; older blocks start on the CHROMAWAKE start screen.
+// The v0.4.2 block boots a second page without this flag to check the real splash.
+await page.evaluateOnNewDocument(() => { window.__cwSkipStudio = true; });
 await page.goto(base + '/index.html'); await sleep(6000);
 await page.screenshot({ path: `${OUT}/title.png` });
 check('boots without page errors', errors.length === 0, errors.join('|'));

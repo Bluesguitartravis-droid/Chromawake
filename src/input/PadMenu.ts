@@ -88,6 +88,15 @@ export class PadMenu {
       this.onMove?.(lb ? -1 : 1, overlay.id);
     }
 
+    if (overlay.hasAttribute('data-anykey')) {
+      // v0.4.2 studio splash / start screen: any face button or Start presses the overlay's [data-start] button.
+      if (pad.consume('a') || pad.consume('b') || pad.consume('x') || pad.consume('y') || pad.consume('start')) {
+        this.onConfirm?.(overlay.id);
+        overlay.querySelector<HTMLButtonElement>('button[data-start]')?.click();
+      }
+      pad.clearEdges();
+      return true;
+    }
     if (pad.consume('a')) {
       const target = (document.activeElement && buttons.includes(document.activeElement as HTMLButtonElement)) ? (document.activeElement as HTMLButtonElement) : overlay.querySelector<HTMLButtonElement>('.cta-btn') ?? buttons[0];
       this.onConfirm?.(overlay.id);
