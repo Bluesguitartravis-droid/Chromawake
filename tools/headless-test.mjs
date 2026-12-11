@@ -1829,8 +1829,8 @@ if (!SKIP_PAD && !V035_ONLY && !V036_ONLY) {
   // ---- new items ----
   const cat = await D(() => { const d = window.game.debug; d.toTitle(); d.loadIslands(); d.resetIslands(); const L = d.lootState(); const out = { cat: L.catalog, odds: L.odds, boss: d.dropSample(6000, 0, true), elite: d.dropSample(6000, 0, false) }; d.toTitle(); return out; });
   const sumSmall = Object.values(cat.odds.small).reduce((a, b) => a + b, 0);
-  check('items v0.3.4: 6 new items (17 total: 8 common / 6 uncommon / 3 legendary) are in the chest tables (odds sum to 100%) and the boss / elite drop tables',
-    cat.cat.length === 17 && ['common', 'uncommon', 'legendary'].map((r) => cat.cat.filter((c) => c.rarity === r).length).join() === '8,6,3' && NEW_ITEMS.every((id) => cat.odds.small[id] > 0 && cat.odds.large[id] >= 0) && Math.abs(sumSmall - 100) < 0.5
+  check('items v0.3.4: 6 new items (v0.3.6 catalogue: 28 total incl. 5 attack upgrades: 10 common / 13 uncommon / 5 legendary) are in the chest tables (odds sum to 100%) and the boss / elite drop tables',
+    cat.cat.length === 28 && ['common', 'uncommon', 'legendary'].map((r) => cat.cat.filter((c) => c.rarity === r).length).join() === '10,13,5' && NEW_ITEMS.every((id) => cat.odds.small[id] > 0 && cat.odds.large[id] >= 0) && Math.abs(sumSmall - 100) < 0.5
       && ['madder_stain', 'drybrush_flurry', 'masterstroke'].every((id) => cat.boss.byId[id] > 300) && ['rigger_bristle', 'gesso_coat', 'madder_stain', 'masterstroke'].every((id) => cat.elite.byId[id] > 0)
       && cat.odds.large.rigger_bristle === 0 && cat.odds.large.masterstroke > 0 && cat.cat.filter((c) => NEW_ITEMS.includes(c.id)).every((c) => c.stacking), JSON.stringify({ sumSmall, boss: cat.boss.byId }));
 
