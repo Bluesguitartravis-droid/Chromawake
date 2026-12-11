@@ -3342,6 +3342,7 @@ export class Game3D {
         strike: (ax?: number, az?: number) => { const was = self.player.isAttacking; const ok = self.player.tryStrike(ax, az); if (ok && !was) self.onStrikeV036(); return ok; },
         jumpNow: () => self.player.queueJump(),
         loadSaveRaw: (raw: string) => { window.localStorage.setItem('chromawake_islands_v1', raw); const s = loadIslandSave(); return { v: s.v, hp: s.hp, upgrades: s.upgrades, banked: s.banked, doubleJumps: s.doubleJumps }; },
+        storeItems: () => ({ ...self.lootStore().items }),
         boonCards: () => [0, 1, 2].map((i) => self.hud.getCurrentBoonIdByIndex(i)),
         attackPool: (hero = 'swordsman') => attackItems(hero as 'swordsman').map((d) => d.id),
         itemRuntime: () => ({ stains: self.stains.size, flurryT: self.flurryT, flurryStacks: self.flurryStacks, gessoT: self.gessoT, hitCounter: self.hitCounter, shield: self.player.shieldActive }),

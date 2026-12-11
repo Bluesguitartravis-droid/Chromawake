@@ -30,8 +30,8 @@ const measure = (N) => D((N) => {
   ts.sort((a, b) => a - b);
   return { calls, tris, ms: +ts[Math.floor(ts.length / 2)].toFixed(1) };
 }, N);
-const islands = () => D(() => { const g = window.game; const d = g.debug; d.toTitle(); d.loadIslands(); d.resetIslands(); d.islandSpawns(true); d.teleportIsland(4); d.setHp(9); g.sim(1.0); d.setComboTier(35); g.sim(2.5); d.setHp(9); });
-const arena = (w) => D((w) => { const g = window.game; const d = g.debug; d.toTitle(); g.startGame(); g.sim(0.5); d.holdWave(true); d.beginWaveAt(w); g.sim(4); d.setHp(9); d.setComboTier(20); g.sim(0.5); d.setHp(9); }, w);
+const islands = () => D(() => { const g = window.game; const d = g.debug; d.toTitle(); d.loadIslands(); d.resetIslands(); d.islandSpawns(true); d.teleportIsland(4); d.setHp(90); g.sim(1.0); d.setComboTier(35); g.sim(2.5); d.setHp(90); });
+const arena = (w) => D((w) => { const g = window.game; const d = g.debug; d.toTitle(); g.startGame(); g.sim(0.5); d.holdWave(true); d.beginWaveAt(w); g.sim(4); d.setHp(90); d.setComboTier(20); g.sim(0.5); d.setHp(90); }, w);
 const res = { label: LABEL, perf: {} };
 for (const [w, h] of [[1280, 720], [720, 720]]) {
   await page.setViewport({ width: w, height: h }); await sleep(800);
