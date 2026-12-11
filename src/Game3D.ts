@@ -1553,6 +1553,7 @@ export class Game3D {
     void saveRecords(this.records);
     this.saveWipes++;
     if (this.mode !== 'arena' || this.screenState !== 'title') this.leaveMode();
+    clearIslandSave(); // v0.4.0: leaving Islands stores the save for CONTINUE RUN; a wipe must leave nothing stored
     this.hud.showBanner('SAVE DATA RESET', 'A FRESH PROFILE', 2000, '#E63946');
   }
 
