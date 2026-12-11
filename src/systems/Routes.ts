@@ -97,7 +97,11 @@ export const islandHasBuffer = (seed: number, i: number, every: number): boolean
 export const arenaHasBuffer = (wave: number, rnd: () => number): boolean => wave >= BUFFER.arenaFrom && rnd() < BUFFER.arenaChance;
 
 // ---------------------------------------------------------------------------------------------------------- TINTED
-export const TINT = { hpPer: 0.25, dmgPer: 0.25, xpPer: 0.25, luckPer: 1, dropAddPer: 0.08 };
+// v0.3.11: TINTED is about danger, not sponge: +6% HP, +25% damage, +14% attack cadence, +7% projectile speed and +2 pattern
+// projectiles per level; the hero gets +4% damage per level so time-to-kill stays near flat.
+export const TINT = { hpPer: 0.06, dmgPer: 0.25, xpPer: 0.25, luckPer: 1, dropAddPer: 0.08, cadencePer: 0.14, projSpeedPer: 0.07, extraShotsPer: 2, heroDmgPer: 0.04 };
+export const tintedCadence = (l: number): number => 1 + TINT.cadencePer * l;
+export const tintedHeroDmg = (l: number): number => 1 + TINT.heroDmgPer * l;
 export const tintedHpMult = (l: number): number => 1 + TINT.hpPer * l;
 export const tintedDmgMult = (l: number): number => 1 + TINT.dmgPer * l;
 export const tintedXpMult = (l: number): number => 1 + TINT.xpPer * l;

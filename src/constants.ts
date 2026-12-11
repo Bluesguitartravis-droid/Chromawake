@@ -119,7 +119,9 @@ export const GUN_CONFIG = {
   autoAimCone: (50 * Math.PI) / 180,
   autoAimRange: 14,
   /** Pool size (one InstancedMesh: a single draw call for every bolt in flight). */
-  pool: 48,
+  pool: 160,
+  /** v0.3.11: shots never come faster than this (s); attack speed past it turns into bolt damage instead. */
+  minInterval: 1 / 30,
   /** RAPID FIRE alt ability. */
   rapidMult: 1.6,
   rapidSecs: 5,

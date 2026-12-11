@@ -5,6 +5,8 @@ import { buildJackModel } from './JackModel';
 import type { DashDebug } from '../types';
 import { ARENA_WORLD, DASH_STEP_UP, PlayerWorld, probeDash, WALK_STEP_UP } from '../systems/World';
 import { ModelLibrary } from '../systems/ModelLibrary';
+/** v0.3.11: strike animation / hitbox speed tops out at x3 (0.087 s swing) so hit frames never get skipped at 53 fps. */
+export const STRIKE_ANIM_CAP = 3;
 
 export interface PlayerBoons {
   damageMult: number;
@@ -146,6 +148,10 @@ export class Player3D {
   private attackCooldownTimer = 0;
   /** v0.3.0: attack speed multiplier (upgrades x items x buffs), set by the game each frame. Scales slash duration + cooldown. */
   public attackSpeed = 1;
+  /** v0.3.11: strike damage bonus for attack speed past the animation cap (cadence stays readable; DPS keeps scaling). */
+  public strikeOverflow(): number {
+    return Math.max(1, this.attackSpeed / STRIKE_ANIM_CAP);
+  }
   private attackStep = 0;
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
@@ -871,7 +877,7 @@ export class Player3D {
     this.sinceDashEnd += dt;
     this.snaredTimer = Math.max(0, this.snaredTimer - dt);
     this.dashCooldownTimer = Math.max(0, this.dashCooldownTimer - dt);
-    this.attackCooldownTimer = Math.max(0, this.attackCooldownTimer - dt * this.attackSpeed);
+    this.attackCooldownTimer = Math.max(0, this.attackCooldownTimer - dt * Math.min(this.attackSpeed, STRIKE_ANIM_CAP));
     this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
     this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
     this.gunPose = Math.max(0, this.gunPose - dt);
@@ -915,7 +921,7 @@ export class Player3D {
       }
       if (this.dashRemaining <= 1e-4) dashEnding = true;
     } else if (this.isAttacking) {
-      this.attackTimer -= dt * this.attackSpeed;
+      this.attackTimer -= dt * Math.min(this.attackSpeed, STRIKE_ANIM_CAP);
       const damp = Math.pow(0.03, dt);
       this.vx *= damp;
       this.vz *= damp;

@@ -55,6 +55,7 @@ import {
   UpgradeLevels,
   UPGRADES,
   zeroLevels,
+  freshSave,
 } from './systems/IslandSave';
 import { IslandsHud } from './systems/IslandsHud';
 import { ALT_ABILITIES, ALT_ABILITY_EQUIPPED, ATTACK_ARENA_CHANCE, ATTACK_DROP_LARGE, attackItems, heroItem, CROSS_MULT, CROSS_SECS, CURRENT_HERO, FAMILIAR_CD, FAMILIAR_DMG, GLAZE_FRAC, GLAZE_DELAY, GLAZE_REGEN, HOMING_CHAIN, HOMING_DMG, HOMING_RANGE, HOMING_TARGETS, HP_PER_HEART, IMPASTO_DMG, IMPASTO_R, STILL_DELAY, STILL_HPS, STILL_TICK, STORM_CHANCE, STORM_DMG, STORM_JUMP, STORM_RANGE, stormJumps, SWEEP_MULT, SWEEP_WINDOW, TURNCOAT_SECS, turncoatChance, UNDERPAINT_HP, VORTEX_EVERY, VORTEX_PULL, VORTEX_R, VORTEX_SECS, VORTEX_TICK, BUFFS, buffDef, combatStats, crateBuffChance, CombatStats, emptyLoot, FLURRY_MOVE, FLURRY_SECS, gessoSeconds, hyper, luckShift, type LootStore, masterstrokeEvery, STAIN_SECS, STAIN_STEP, STAIN_TICK, iconUrl, itemDef, ITEM_ICONS, itemOdds, ITEMS, MAX_PROC_DEPTH, MISSILE_DAMAGE, PROC_COEF, RARITY_COLORS, RARITY_NAMES, itemFromRarity, presetRarity, rollItem, rollRarity, type ChestKind, type Rarity } from './systems/Loot';
@@ -76,7 +77,8 @@ import {
   TIER_THREAT,
 } from './systems/Threat';
 import { Missiles } from './systems/Missiles';
-import { arenaHasBuffer, bandStart, BOSSES, bossHpScale, bossTempo, bossTypeFor, BUFFER, forkOptions, islandHasBuffer, ROUTES, routeMods, TINT, tintedDmgMult, tintedHpMult, tintedHue, tintedXpMult, type RouteKind } from './systems/Routes';
+import { arenaHasBuffer, bandStart, BOSSES, bossHpScale, bossTempo, bossTypeFor, BUFFER, forkOptions, islandHasBuffer, ROUTES, routeMods, TINT, tintedCadence, tintedDmgMult, tintedHeroDmg, tintedHpMult, tintedHue, tintedXpMult, type RouteKind } from './systems/Routes';
+import { heroPower, RUN_TEMPO_PER, SHIELD_BOLT_CHARGE, SHIELD_RECHARGE } from './systems/Threat';
 import { BossFx, bossBrain, bufferBrain, type BrainCtx } from './systems/BossBrains';
 import { fitSunShadow, gfxTierFor, HEMI_INTENSITY, loadPainterly, PainterlyPost, savePainterly, setCaster, SHADOW_MAP_HIGH, type GfxTier, type ShadowRole } from './systems/Graphics';
 import { clearUpdateCache, parseRelease, UpdateUi } from './systems/Updater';
@@ -119,6 +121,8 @@ export class Game3D {
   private shockHits = 0;
   private shockDodges = 0;
   private shieldChargeCounter = 0;
+  /** v0.3.11: sim time before which the colour shield cannot charge again. */
+  private shieldReadyAt = 0;
   private splashBurstEnabled = false;
 
   private hitstopTimer = 0;
@@ -242,6 +246,7 @@ export class Game3D {
   // ---- v0.3.9 SPLATTER JACK ----
   private bolts = new Bolts();
   private gunCd = 0;
+  private gunOverflow = 1;
   private gunSide = 0;
   private rapidT = 0;
   private shroudT = 0;
@@ -347,6 +352,9 @@ export class Game3D {
       if (this.screenState === 'title') this.loadTestRoom();
     });
     document.getElementById('btn-leave-room')?.addEventListener('click', () => this.leaveMode());
+    // v0.3.11: START NEW RUN / RESET ALL SAVE DATA, each behind a press-again confirm (3 s window) so a stray A press cannot wipe anything.
+    document.getElementById('btn-new-run')?.addEventListener('click', () => this.confirmThen('btn-new-run', 'CONFIRM: WIPE THIS RUN?', () => this.startNewRun('pause')));
+    document.getElementById('btn-wipe-save')?.addEventListener('click', () => this.confirmThen('btn-wipe-save', 'CONFIRM: ERASE EVERYTHING?', () => this.wipeAllSaveData()));
     document.getElementById('btn-islands')?.addEventListener('click', () => {
       if (this.screenState === 'title') this.openHeroPick('islands');
     });
@@ -1270,6 +1278,7 @@ export class Game3D {
       if (!this.enemies.some((e) => e.islandIndex === idx)) {
         this.spawnedIslands.delete(idx);
         this.clearedIslands.add(idx);
+        this.islandSave.runCleared = (this.islandSave.runCleared ?? 0) + 1;
       }
     }
     const cur = chain.get(c);
@@ -1401,6 +1410,103 @@ export class Game3D {
   }
 
   /** Islands death: carried XP is lost, you wake at home with full HP. */
+  private confirmArm: { id: string; at: number; label: string } | null = null;
+  /** v0.3.11: first press arms the button (red, asks to confirm), a second press within 3 s runs it; anything else disarms. */
+  private confirmThen(id: string, ask: string, run: () => void): void {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const now = performance.now();
+    if (this.confirmArm && this.confirmArm.id === id && now - this.confirmArm.at < 3000) {
+      this.disarmConfirm();
+      run();
+      return;
+    }
+    this.disarmConfirm();
+    this.confirmArm = { id, at: now, label: el.textContent ?? '' };
+    el.textContent = ask;
+    el.classList.add('confirm-armed');
+    soundManager.play('ui_click', 0.6, -300);
+    window.setTimeout(() => { if (this.confirmArm && this.confirmArm.id === id && performance.now() - this.confirmArm.at >= 2900) this.disarmConfirm(); }, 3000);
+  }
+
+  private disarmConfirm(): void {
+    if (!this.confirmArm) return;
+    const el = document.getElementById(this.confirmArm.id);
+    if (el) {
+      el.textContent = this.confirmArm.label;
+      el.classList.remove('confirm-armed');
+    }
+    this.confirmArm = null;
+  }
+
+  /**
+   * v0.3.11: end the Islands run and start a fresh one. Everything earned in the run resets (shrine upgrade tree, items, buffs,
+   * home, routes, TINTED level, lit elevators, opened caches). Permanent meta stays: TINTED best, MASTERPIECE count, runs,
+   * deepest island, and leftover banked XP moves into the meta bank (metaXp: kept for permanent unlocks, not spendable at shrines).
+   */
+  private resetIslandRun(sv: IslandSaveData, deepest: number): void {
+    sv.metaXp = (sv.metaXp ?? 0) + sv.banked;
+    sv.runs = (sv.runs ?? 0) + 1;
+    sv.bestIsland = Math.max(sv.bestIsland ?? 0, deepest);
+    sv.tintedBest = Math.max(sv.tintedBest, sv.tinted);
+    sv.banked = 0;
+    sv.upgrades = zeroLevels();
+    sv.homeIndex = 0;
+    sv.homeTier = 0;
+    sv.bossesDefeated = 0;
+    sv.chests = [];
+    sv.paintedHomes = [];
+    sv.items = {};
+    sv.buffs = [];
+    sv.hp = null;
+    sv.routes = {};
+    sv.tinted = 0;
+    sv.litElevators = [];
+    sv.riddenElevators = [];
+    sv.runCleared = 0;
+  }
+
+  /** Pause "START NEW RUN" (any mode): Islands wipes the run in the save and reloads; Arena / test room restart. */
+  public startNewRun(_src: string): void {
+    this.paused = false;
+    this.runsStarted++;
+    if (this.mode === 'islands') {
+      this.carriedXp = 0;
+      this.resetIslandRun(this.islandSave, this.currentIslandIndex());
+      saveIslandSave(this.islandSave);
+      this.resetItemRuntime();
+      this.loadIslands();
+      this.applyUpgradeState(true);
+      this.hud.showBanner('NEW RUN', 'UPGRADES, ITEMS AND HOME RESET • META KEPT', 2200, '#F4A261');
+      return;
+    }
+    this.restartRun();
+  }
+
+  /** Settings "RESET ALL SAVE DATA": a fresh profile (Islands save incl. meta, records, chosen hero), then back to the title. */
+  public wipeAllSaveData(): void {
+    this.paused = false;
+    clearIslandSave();
+    this.islandSave = freshSave();
+    try {
+      window.localStorage.removeItem('chromawake.hero');
+    } catch {
+      // ignore
+    }
+    this.records = { bestScore: 0, bestWave: 0, bestCombo: 0 };
+    void saveRecords(this.records);
+    this.saveWipes++;
+    if (this.mode !== 'arena' || this.screenState !== 'title') this.leaveMode();
+    this.hud.showBanner('SAVE DATA RESET', 'A FRESH PROFILE', 2000, '#E63946');
+  }
+
+  private runsStarted = 0;
+  private saveWipes = 0;
+
+  private currentIslandIndex(): number {
+    return this.islands ? Math.max(0, this.islands.indexAtX(this.player.x)) : 0;
+  }
+
   private islandDeath(): void {
     const lost = this.carriedXp;
     this.cancelRecallAudio(false);
@@ -1410,16 +1516,21 @@ export class Game3D {
     const relics = Object.values(this.islandSave.items).reduce((a, b) => a + b, 0);
     this.islandSave.items = {};
     this.islandSave.buffs = [];
-    this.islandSave.tinted = 0; // v0.3.7: the TINTED climb ends with the run (tintedBest keeps the record)
+    // v0.3.11: death ends the run - the upgrade tree, home and routes reset too (meta stays; see resetIslandRun).
+    const deepest = this.currentIslandIndex();
+    this.resetIslandRun(this.islandSave, deepest);
+    this.runsStarted++;
     this.resetItemRuntime();
     saveIslandSave(this.islandSave);
+    this.applyUpgradeState(true);
     this.missiles.clear();
     this.trailPts = [];
     if (relics > 0) this.pendingBanners.push({ at: this.simTime + 2.3, title: 'RELICS LOST', label: `${relics} ITEM${relics > 1 ? 'S' : ''} SCATTERED`, ms: 1600 });
     this.player.hp = this.player.maxHp;
-    this.respawnAtHome();
+    this.loadIslands();
+    this.applyUpgradeState(true);
     this.player.invulnTimer = 1.5;
-    this.hud.showBanner('YOU FELL', lost > 0 ? `${lost} CARRIED XP LOST` : 'BACK AT HOME', 2200);
+    this.hud.showBanner('YOU FELL', `RUN OVER • NEW RUN FROM ISLAND 1${lost > 0 ? ` • ${lost} CARRIED XP LOST` : ''}`, 2600);
   }
 
   /**
@@ -1462,6 +1573,8 @@ export class Game3D {
     e.maxHp = Math.round(e.maxHp * tintedHpMult(l));
     e.hp = e.maxHp;
     e.damage = e.damage * tintedDmgMult(l);
+    e.baseAttackRate *= tintedCadence(l); // v0.3.11: TINTED foes attack more often instead of soaking more
+    e.baseSpeedMult *= 1 + 0.03 * l;
     e.xpValue = Math.round(e.xpValue * tintedXpMult(l));
     if (!keepColour) {
       e.colorShift = new THREE.Color().setHSL(tintedHue(l), 0.9, 0.55);
@@ -1672,7 +1785,7 @@ export class Game3D {
     this.camTarget.set(x, isl.top + 0.8, z);
     this.player.invulnTimer = Math.max(this.player.invulnTimer, 1.0);
     const l = sv.tinted;
-    this.hud.showBanner(`TINTED +${l}`, `ENEMIES DEAL +${Math.round(TINT.dmgPer * 100 * l)}% DAMAGE AND HAVE +${Math.round(TINT.hpPer * 100 * l)}% HP • +${Math.round(TINT.xpPer * 100 * l)}% XP, BETTER DROPS`, 3200, '#D946EF');
+    this.hud.showBanner(`TINTED +${l}`, `FOES HIT +${Math.round(TINT.dmgPer * 100 * l)}% HARDER, ATTACK +${Math.round(TINT.cadencePer * 100 * l)}% FASTER, +${TINT.extraShotsPer * l} SHOTS PER PATTERN • +${Math.round(TINT.xpPer * 100 * l)}% XP`, 3200, '#D946EF');
     soundManager.play('recall_teleport', 0.9);
     this.triggerShake(0.3, 0.4);
   }
@@ -2049,6 +2162,7 @@ export class Game3D {
     const outcome = this.player.takeHit(dirX, dirZ, Math.round(Math.max(1, enemy.damage) * HP_PER_HEART));
     if (outcome !== 'invuln') this.interruptRecall();
     if (outcome === 'shield_blocked') {
+      this.shieldReadyAt = Math.max(this.shieldReadyAt, this.simTime + SHIELD_RECHARGE);
       Rumble.shieldBreak();
       this.triggerShake(0.18, 0.35);
       this.hud.spawnFloatingText(this.player.x, this.player.y + 2.5, this.player.z, 'SHIELD BLOCKED!', '#F4A261');
@@ -2445,7 +2559,7 @@ export class Game3D {
 
       if (this.player.canHitEnemyWithSlash(e.x, e.y + e.baseY, e.z, e.radius) && this.player.markEnemyHit(e.id)) {
         const dmg = Math.round(
-          PLAYER_CONFIG.baseDamage * this.player.boons.damageMult * (1 + Math.min(0.6, this.combo * 0.025)) * this.strikeMultV036(e, true)
+          PLAYER_CONFIG.baseDamage * this.player.boons.damageMult * (1 + Math.min(0.6, this.combo * 0.025)) * this.strikeMultV036(e, true) * this.player.strikeOverflow()
         );
         this.onHitEnemy(e, dmg, knockX, knockZ);
       } else if (this.player.canHitEnemyWithDash(e.x, e.y + e.baseY, e.z, e.radius) && this.player.markEnemyHit(e.id)) {
@@ -2569,7 +2683,7 @@ export class Game3D {
     // v0.3.0 islands: shrine damage upgrade + crits (base 5%, x1.75) on player hits.
     let crit = false;
     if (this.lootActive()) {
-      damage = Math.round(damage * this.stats.damageMult);
+      damage = Math.round(damage * this.stats.damageMult * this.heroPowerFor(enemy));
       crit = this.rollCrit();
       const ms = this.stack('masterstroke');
       if (ms > 0 && ++this.hitCounter >= masterstrokeEvery(ms)) {
@@ -2589,10 +2703,11 @@ export class Game3D {
     this.comboDrainAcc = 0;
     this.score += 45 + this.combo * 10;
 
-    if (!this.player.shieldActive) {
-      this.shieldChargeCounter += 1;
+    if (!this.player.shieldActive && this.simTime >= this.shieldReadyAt) {
+      this.shieldChargeCounter += ranged ? SHIELD_BOLT_CHARGE : 1;
       if (this.shieldChargeCounter >= this.shieldNeed()) {
         this.shieldChargeCounter = 0;
+        this.shieldReadyAt = this.simTime + SHIELD_RECHARGE + 0.4 * (this.mode === 'islands' ? this.islandSave.tinted : 0);
         if (this.player.grantShield()) {
           this.hud.spawnFloatingText(this.player.x, this.player.y + 2.6, this.player.z, 'COLOR SHIELD!', '#F4A261');
         }
@@ -2753,13 +2868,28 @@ export class Game3D {
     return best;
   }
 
+  /** v0.3.11 run tempo: +1.5% attack speed per island cleared (Islands run) / arena wave survived. */
+  private runTempo(): number {
+    if (this.mode === 'islands') return RUN_TEMPO_PER * (this.islandSave.runCleared ?? 0);
+    if (this.mode === 'arena') return RUN_TEMPO_PER * Math.max(0, this.wave - 1);
+    return 0;
+  }
+
+  /** v0.3.11: the hero's damage multiplier against this foe on Islands (island level power x TINTED hero bonus). */
+  private heroPowerFor(e: Enemy3D): number {
+    if (this.mode !== 'islands' || e.islandIndex < 0) return 1;
+    const lvl = e.islandIndex + this.routeModsFor(e.islandIndex).levelShift;
+    return heroPower(lvl) * tintedHeroDmg(this.islandSave.tinted);
+  }
+
   /** Per-frame loot upkeep: stats, buffs, missiles, dash paint trail. */
   private updateLoot(dt: number): void {
     const isl = this.mode === 'islands';
     const moveBurst = this.flurryT > 0 ? FLURRY_MOVE * this.flurryStacks : 0;
     // v0.3.4: one stat path for both modes (upgrade levels + items + buffs). Arena has no base crit chance.
-    if (isl) this.stats = combatStats(this.islandSave, { moveBurst });
-    else if (this.mode === 'arena') this.stats = combatStats(this.arenaLoot, { baseCrit: 0, moveBurst });
+    const tempo = this.runTempo();
+    if (isl) this.stats = combatStats(this.islandSave, { moveBurst, tempo });
+    else if (this.mode === 'arena') this.stats = combatStats(this.arenaLoot, { baseCrit: 0, moveBurst, tempo });
     else this.stats = { damageMult: 1, atkSpeed: 1, critChance: 0, critMult: 1.75, xpMult: 1, magnet: 0, luck: 0, moveSpeed: 1, jump: 1 };
     this.player.boons.speedMult = this.stats.moveSpeed;
     this.player.boons.jumpMult = this.stats.jump;
@@ -3691,14 +3821,18 @@ export class Game3D {
     p.aimFacing = hasAim || fire ? (hasAim ? Math.atan2(this.lastAimDir.x, this.lastAimDir.z) : p.facingAngle) : null;
     if (this.jackUseLatch) fire = false; // v0.3.10: this press opened a chest / smashed a crate
     const rate = p.attackSpeed * (this.rapidT > 0 ? GUN_CONFIG.rapidMult : 1);
-    this.gunCd -= dt * rate;
+    // v0.3.11: fire rate keeps scaling down to GUN_CONFIG.minInterval; past it the extra speed becomes bolt damage.
+    const ivl = GUN_CONFIG.shotInterval / rate;
+    const eff = Math.max(GUN_CONFIG.minInterval, ivl);
+    this.gunOverflow = eff / ivl;
+    this.gunCd -= dt * (GUN_CONFIG.shotInterval / eff);
     if (!fire || p.isDashing) {
       this.gunCd = Math.max(0, this.gunCd);
       return;
     }
     const dir = hasAim ? this.lastAimDir : { x: Math.sin(p.facingAngle), z: Math.cos(p.facingAngle) };
     let n = 0;
-    while (this.gunCd <= 0 && n < 4) {
+    while (this.gunCd <= 0 && n < 8) {
       this.fireBolt(dir.x, dir.z, auto);
       this.gunCd += GUN_CONFIG.shotInterval;
       n++;
@@ -3791,7 +3925,7 @@ export class Game3D {
     const e = this.enemies.find((q) => q.id === t.id);
     if (!e || !e.alive) return;
     const p = this.player;
-    const dmg = Math.max(1, Math.round(GUN_CONFIG.damage * p.boons.damageMult * (1 + Math.min(0.6, this.combo * 0.025)) * b.dmgMult));
+    const dmg = Math.max(1, Math.round(GUN_CONFIG.damage * p.boons.damageMult * (1 + Math.min(0.6, this.combo * 0.025)) * b.dmgMult * this.gunOverflow));
     this.v039Log.hits++;
     this.onHitEnemy(e, dmg, b.dx, b.dz, true);
     if (!this.lootActive()) return;

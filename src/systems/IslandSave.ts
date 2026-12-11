@@ -48,7 +48,7 @@ export const UPGRADES: UpgradeDef[] = [
   { id: 'maxHp', name: 'DEEP HUE', desc: '+10 max HP', costs: [40, 90, 170, 300], page: 0, weight: 0.7, accentCss: '#E63946' },
   { id: 'magnet', name: 'WIDE PALETTE', desc: 'XP motes pull in from +0.9 m farther', costs: [20, 45, 90], page: 0, weight: 0, accentCss: '#8FD6C8', only: { mode: 'islands', why: 'the Arena has no XP motes to pull in' } },
   { id: 'damage', name: 'BOLD STROKES', desc: '+10% attack damage', costs: [35, 80, 150, 260], page: 1, weight: 1.2, accentCss: '#FF2A3A' },
-  { id: 'atkSpeed', name: 'QUICK BRUSH', desc: '+12% attack speed', costs: [40, 90, 170], page: 1, weight: 1.1, accentCss: '#FFD36B' },
+  { id: 'atkSpeed', name: 'QUICK BRUSH', desc: '+12% attack speed', costs: [40, 90, 170, 280, 420, 600], page: 1, weight: 1.1, accentCss: '#FFD36B' },
   { id: 'critChance', name: 'KEEN EYE', desc: '+5% critical hit chance', costs: [30, 70, 140, 240], page: 1, weight: 1, accentCss: '#FFD84A' },
   { id: 'critDamage', name: 'DEEP PIGMENT', desc: '+25% critical damage', costs: [35, 85, 160], page: 1, weight: 0.8, accentCss: '#B07CFF' },
   { id: 'luck', name: "FORTUNE'S HUE", desc: 'Better chest, boss and elite drop odds', costs: [45, 100, 190], page: 1, weight: 0.5, accentCss: '#62E06A' },
@@ -89,7 +89,7 @@ export const CHARGE_RATE = [1, 1.15, 1.32, 1.52, 1.75];
 export const COOLDOWN_MULT = [1, 0.88, 0.77, 0.67, 0.58];
 export const DIST_MULT = [1, 1.04, 1.08, 1.12, 1.16];
 export const DAMAGE_MULT = [1, 1.1, 1.2, 1.3, 1.4];
-export const ATK_SPEED_MULT = [1, 1.12, 1.24, 1.36];
+export const ATK_SPEED_MULT = [1, 1.12, 1.24, 1.36, 1.48, 1.6, 1.72];
 /** Base crit: 5% chance, x1.75 damage. */
 export const BASE_CRIT_CHANCE = 0.05;
 export const BASE_CRIT_MULT = 1.75;
@@ -138,6 +138,12 @@ export interface IslandSaveData {
   riddenElevators: number[];
   /** v0.3.9: the hero this save was last played with (older saves migrate to the swordsman). */
   hero: 'swordsman' | 'gunslinger';
+  /** v0.3.11: islands cleared this run (run tempo: +1.5% attack speed each). */
+  runCleared?: number;
+  /** v0.3.11 permanent meta: banked XP left over when a run ends (saved for permanent unlocks), runs started, deepest island. */
+  metaXp?: number;
+  runs?: number;
+  bestIsland?: number;
 }
 
 export const ISLAND_SAVE_KEY = 'chromawake_islands_v1';

@@ -103,3 +103,15 @@ export function rollWeighted(w: [number, number, number], rnd: () => number): Ra
   if ((r -= w[1]) < 0) return 'uncommon';
   return 'legendary';
 }
+
+/**
+ * v0.3.11 hero power on Islands: the hero's hits scale with the island level so enemies do not turn into sponges. The enemy HP
+ * curve divided by this stays at 1 + 0.009 per level (x1.6 at LV 68) - upgrades and items carry the rest.
+ */
+export const heroPower = (level: number): number => islandThreat(level).hpScale / (1 + 0.009 * (Math.max(1, level) - 1));
+/** v0.3.11 run tempo: +1.5% attack speed per island cleared / arena wave survived this run (resets with the run). */
+export const RUN_TEMPO_PER = 0.015;
+/** v0.3.11 colour shield: after a shield breaks (or forms) it cannot form again for this long (+0.4 s per TINTED level). */
+export const SHIELD_RECHARGE = 3.0;
+/** Bolt hits charge the colour shield at half rate (Jack lands ~2x the hits). */
+export const SHIELD_BOLT_CHARGE = 0.5;

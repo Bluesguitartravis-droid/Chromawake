@@ -425,6 +425,7 @@
     .pause-actions .cta-btn { display: block; width: 100%; margin: 0; font-size: calc(13.5 * var(--u)); padding: calc(8 * var(--u)) calc(8 * var(--u)); border-width: calc(2 * var(--u)); letter-spacing: 0.05em; }
     .pause-actions .cta-btn.secondary-btn { font-size: calc(12 * var(--u)); opacity: 0.92; }
     .pause-actions .cta-btn:focus { outline: calc(3 * var(--u)) solid #F4A261; outline-offset: calc(1 * var(--u)); }
+    .pause-actions .cta-btn.confirm-armed { background: #E63946; color: #fff; border-color: #FFD84A; }
     .pause-actions .update-status { margin: 0; text-align: center; }
     .pause-hint { margin-top: calc(10 * var(--u)); font-size: calc(10 * var(--u)); color: #8a8580; letter-spacing: 0.08em; text-align: center; }
     /* the HUD steps aside while a full-screen menu is up (pause, shrine, update prompt) */
@@ -571,7 +572,9 @@
             <button id="btn-decor" class="cta-btn secondary-btn" type="button" style="display:none;">DECOR: HIGH</button>
             <button id="btn-painterly" class="cta-btn secondary-btn" type="button">PAINTERLY: ON</button>
             <button id="btn-check-update" class="cta-btn secondary-btn" type="button">CHECK FOR UPDATES</button>
+            <button id="btn-new-run" class="cta-btn secondary-btn" type="button">START NEW RUN</button>
             <button id="btn-leave-room" class="cta-btn secondary-btn" type="button">QUIT TO TITLE</button>
+            <button id="btn-wipe-save" class="cta-btn secondary-btn" type="button">RESET ALL SAVE DATA</button>
             <div id="update-status" class="update-status"></div>
           </div>
         </div>

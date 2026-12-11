@@ -103,7 +103,11 @@ export const STAIN_STEP = 0.5;
 export const MOVE_SOFT = 1.5;
 export const MOVE_HARD = 1.8;
 /** Attack speed ceiling (all sources, FRENZY VARNISH included) so the swing animation and cooldown stay sane. */
-export const ATK_SPEED_CAP = 4;
+/** v0.3.11: no hard cap. Up to x2 attack speed counts in full; past that it keeps growing with smooth log diminishing returns (never flat). */
+export const ATK_SPEED_SOFT = 2;
+export const softCapAtk = (raw: number): number => (raw <= ATK_SPEED_SOFT ? raw : ATK_SPEED_SOFT + ATK_SPEED_SOFT * Math.log(1 + (raw - ATK_SPEED_SOFT) / ATK_SPEED_SOFT));
+/** Legacy name kept for tests/docs: the old x4 hard cap is gone. */
+export const ATK_SPEED_CAP = Infinity;
 export const softCapMove = (raw: number): number => (raw <= MOVE_SOFT ? raw : Math.min(MOVE_HARD, MOVE_SOFT + (raw - MOVE_SOFT) * 0.4));
 export const gessoSeconds = (n: number): number => GESSO_SECS / (1 + 0.5 * Math.max(0, n - 1));
 const ordinal = (k: number): string => `${k}${k === 2 ? 'nd' : k === 3 ? 'rd' : 'th'}`;
@@ -340,6 +344,8 @@ export interface CombatOpts {
   baseCrit?: number;
   /** Extra move speed fraction from DRYBRUSH FLURRY while its timer runs. */
   moveBurst?: number;
+  /** v0.3.11 run tempo: extra attack-speed fraction earned this run. */
+  tempo?: number;
 }
 
 /** Combat stats from upgrades + item stacks + active buffs: the same maths in Arena and Islands. */
@@ -350,7 +356,7 @@ export function combatStats(src: LootSource, opts: CombatOpts = {}): CombatStats
   const rawMove = (GALE_SPEED[u.gale_stride] ?? 1) * (1 + TURPS_MOVE * n('turpentine_flask') + (opts.moveBurst ?? 0));
   return {
     damageMult: DAMAGE_MULT[u.damage] ?? 1,
-    atkSpeed: Math.min(ATK_SPEED_CAP, (ATK_SPEED_MULT[u.atkSpeed] ?? 1) * (1 + 0.12 * n('linseed_oil') + RIGGER_ATK * n('rigger_bristle')) * (buff('frenzy_varnish') ? 2 : 1)),
+    atkSpeed: softCapAtk((ATK_SPEED_MULT[u.atkSpeed] ?? 1) * (1 + 0.12 * n('linseed_oil') + RIGGER_ATK * n('rigger_bristle') + (opts.tempo ?? 0)) * (buff('frenzy_varnish') ? 2 : 1)),
     critChance: Math.min(1, (opts.baseCrit ?? BASE_CRIT_CHANCE) + (CRIT_CHANCE_ADD[u.critChance] ?? 0) + 0.1 * n('glint_lens')),
     critMult: BASE_CRIT_MULT + (CRIT_DAMAGE_ADD[u.critDamage] ?? 0) + 0.35 * n('sable_brush'),
     xpMult: (1 + 0.15 * n('patrons_coin')) * (buff('gilt_rush') ? 1.5 : 1),
