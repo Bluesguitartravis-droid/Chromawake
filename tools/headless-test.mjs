@@ -3211,13 +3211,13 @@ if (!SKIP_PAD && (V042_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
   const dr = await D(() => { const g = window.game, d = g.debug; d.setDecorQuality('low'); g.sim(1 / 60); const swarm12 = d.render().calls; return { swarm12 }; });
   // kill them one by one: the island (NEW HOME) only resolves on the 12th
   const kill = await D(() => { const g = window.game, d = g.debug; const s0 = d.swarm(); const out = { home0: s0.homeIndex, bosses0: s0.bossesStat, early: [], hudMid: '' };
-    for (let k = 0; k < 12; k++) { d.killBoss(); g.sim(0.05); const s = d.swarm(); if (k < 11) out.early.push(s.homeIndex !== out.home0 || s.bossesDefeated !== s0.bossesDefeated); if (k === 5) { d.render(); out.hudMid = s.sw ? (s.sw.total - s.sw.killed) + '/' + s.sw.total : ''; } }
+    for (let k = 0; k < 12; k++) { d.killBoss(); g.sim(0.6); const s = d.swarm(); if (k < 11) out.early.push(s.homeIndex !== out.home0 || s.bossesDefeated !== s0.bossesDefeated); if (k === 5) { d.render(); out.hudMid = s.sw ? (s.sw.total - s.sw.killed) + '/' + s.sw.total : ''; } }
     g.sim(0.2); const s1 = d.swarm(); out.home1 = s1.homeIndex; out.killed = s1.sw ? s1.sw.killed : -1; out.bosses1 = s1.bossesStat; out.left = s1.bosses.length; out.defeated = s1.bossesDefeated - s0.bossesDefeated; return out; });
   check('v0.4.2 combo swarm: the island only clears (NEW HOME at 20) after all 12 bosses fall; every boss counts toward run boss kills', kill.early.every((x) => !x) && kill.home1 === 20 && kill.home0 !== 20 && kill.defeated === 1 && kill.bosses1 - kill.bosses0 === 12 && kill.left === 0 && kill.hudMid === '6/12', JSON.stringify(kill));
   // ---- 6. reinforcements past the 16-live cap ----
   const rf = await D(() => { const g = window.game, d = g.debug; d.setDecorQuality('high'); d.toTitle(); d.resetIslands(); d.loadIslands(1337); d.islandSpawns(false); d.setGod(true); d.setRoute(10, 'cache'); d.teleportIsland(20); g.sim(0.2); d.setCombo(2500, true); d.spawnIslandNow(20); g.sim(0.05);
     const a = d.swarm(); const out = { total: a.sw.total, live0: a.bosses.length, queued0: a.sw.queued, maxLive: a.bosses.length };
-    let guard = 0; while (d.swarm().bosses.length > 0 && guard++ < 60) { d.killBoss(); g.sim(0.05); out.maxLive = Math.max(out.maxLive, d.swarm().bosses.length); }
+    let guard = 0; while ((d.swarm().bosses.length > 0 || (d.swarm().sw && d.swarm().sw.queued > 0)) && guard++ < 60) { d.killBoss(); g.sim(0.6); out.maxLive = Math.max(out.maxLive, d.swarm().bosses.length); }
     const z = d.swarm(); out.killed = z.sw ? z.sw.killed : -1; out.home = z.homeIndex; out.reinf = d.v042().reinforcements; d.setCombo(0, false); d.setGod(false); return out; });
   check('v0.4.2 combo swarm cap: 2,500 combo -> 25 bosses, never more than 16 live (9 arrive as reinforcements), island clears after all 25', rf.total === 25 && rf.live0 === 16 && rf.queued0 === 9 && rf.maxLive <= 16 && rf.killed === 25 && rf.home === 20 && rf.reinf >= 9, JSON.stringify(rf));
   // ---- 7. Low draw calls: start screen / menu / islands idle / 12-boss swarm ----
