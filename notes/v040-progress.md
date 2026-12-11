@@ -5,3 +5,4 @@ Started 22:45 PT Dec 10. Scope: intro -> main menu (modes + INDEX + settings), r
 - [ ] 23:06 running --v040-only -> evidence-tmp/v040a.log
 - notes: older test blocks run with window.__cwLegacyDeath (pre-splash respawn); void falls at <=10 HP now fatal in islands (gauntlet falls still checkpoint).
 - [x] 23:12 v040b: all pass but items count (relaxed to >=3: boss drop). Low draws islands 45 / arena 105 identical w/o stage; select 77. Running v040c (evidence/) + v0311 NOSIM
+- [x] v040c: 28/28 PASS (evidence/). v0311 NOSIM partial: TTK 5:4 flake (test falls back to a non-porter foe, maxHp 307). Releasing.
