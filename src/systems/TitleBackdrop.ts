@@ -11,7 +11,7 @@ export class TitleBackdrop {
   private motes: THREE.Points;
   private seeds: Float32Array;
   private pos: Float32Array;
-  private readonly cx = -4.2;
+  private readonly cx = -5.2;
   private readonly cz = -4.2;
 
   constructor() {
@@ -30,8 +30,8 @@ export class TitleBackdrop {
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     this.prism = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false }));
-    this.prism.scale.set(1, 1.55, 1);
-    this.prism.position.set(this.cx, 4.6, this.cz);
+    this.prism.scale.set(0.8, 1.25, 0.8);
+    this.prism.position.set(this.cx, 3.1, this.cz);
     this.prism.castShadow = false;
     this.prism.receiveShadow = false;
     this.group.add(this.prism);
@@ -66,7 +66,7 @@ export class TitleBackdrop {
     if (!this.group.visible) return;
     this.prism.rotation.y = t * 0.45;
     this.prism.rotation.z = Math.sin(t * 0.6) * 0.12;
-    this.prism.position.y = 4.6 + Math.sin(t * 0.9) * 0.28;
+    this.prism.position.y = 3.1 + Math.sin(t * 0.9) * 0.28;
     const s = this.seeds;
     const p = this.pos;
     for (let i = 0; i < this.moteCount; i++) {
