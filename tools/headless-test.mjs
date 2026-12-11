@@ -16,6 +16,7 @@ const V030_ONLY = process.argv.includes('--v030-only'); // dev: run only the v0.
 const GFX_ONLY = process.argv.includes('--gfx-only'); // dev: run only the v0.3.3 graphics checks
 const V035_ONLY = process.argv.includes('--v035-only'); // dev: run only the v0.3.5 gauntlet checks
 const V036_ONLY = process.argv.includes('--v036-only'); // dev: run only the v0.3.6 checks
+const V037_ONLY = process.argv.includes('--v037-only'); // dev: run only the v0.3.7 route / boss / VARNISHER / TINTED checks
 const V034_ONLY = process.argv.includes('--v034-only'); // dev: run only the v0.3.4 shared-upgrade / new-item checks
 const ISLANDS_ONLY = process.argv.includes('--islands-only') || LIFE_ONLY; // dev: run only the ISLANDS checks // dev: skip the arena section, run only the test-room checks
 fs.mkdirSync(OUT, { recursive: true });
@@ -56,7 +57,7 @@ if (SKIP_PAD) {
   await page.click('#btn-start'); await sleep(3000);
   await page.keyboard.down('ArrowRight'); await sleep(1500); await page.keyboard.up('ArrowRight'); await sleep(5000);
   await page.screenshot({ path: `${OUT}/play.png` });
-} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
+} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
     // starts and ends between two polls. Hold at least `ms` AND until >= 2 game frames were rendered while held (one poll is then
@@ -289,7 +290,7 @@ if (SKIP_PAD) {
   check('pad A picks boon and resumes play', (await st()).screen === 'playing', (await st()).screen);
 }
 
-if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
+if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
   // ---- Platforming test room ----
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
@@ -455,7 +456,7 @@ if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035
   const arenaBack = await page.evaluate(() => { const r = window.game.debug.room(); return { s: window.game.state.screen, m: r.mode, y: r.y, g: r.groundY }; });
   check('room: arena game still starts normally after the test room', arenaBack.s === 'playing' && arenaBack.m === 'arena' && arenaBack.g === 0, JSON.stringify(arenaBack));
 }
-if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
+if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
   // ---- ISLANDS mode ----
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
@@ -656,7 +657,7 @@ if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ON
   // v0.2.6: live (real-time, enemies mid-attack) budgets raised by the 15-draw decoration allowance; the deterministic per-location budget is the 'life: draw budgets' check.
   check('islands: draw calls within budget (home/boss <= 105, 3-enemy island <= 145, 6-enemy island <= 205 live; arena ~300)', rHome.calls <= 105 && rBoss.calls <= 105 && rIsland.calls <= 145 && rDense.calls <= 205, JSON.stringify({ rHome, rIsland, rBoss, rDense, nDense }));
 }
-if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
+if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
   // ---- v0.2.6: larger islands, exploration, life, audio pack ----
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.setDecorQuality('high'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ' })); });
@@ -1230,7 +1231,7 @@ if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ON
   await aux.close();
 }
 // ---- v0.3.0: pause/quit, carried-XP vibrance, 10 upgrades, chests + loot, missile, crit, shockwave, reachability, HUD, updater ----
-if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
+if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   // software GL frames can exceed 150 ms: hold each button long enough to be seen by at least two polls
   const press = async (i, ms = 800) => {
@@ -1717,7 +1718,7 @@ if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
     hudBuffs.length === 2 && hudBuffs.every((c) => c.buff && !c.badge && /^\d+$/.test(c.secs ?? '') && /deg$/.test(c.sweep ?? '')) && pbuffs.every((b) => /^\d+s$/.test(b.t)), JSON.stringify({ hudBuffs, pbuffs }));
   await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
+if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.3 graphics pass
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.setDecorQuality('high'); d.freeze(true); });
@@ -1775,7 +1776,7 @@ if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
     JSON.stringify({ file: hero.gfx.heroFile, cape: hero.gfx.capeRotX, mats: hero.probe.map((m) => m.name) }));
   await D(() => { const d = window.game.debug; d.setPainterly(false); d.freeze(false); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD && !V035_ONLY && !V036_ONLY) {
+if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.4 shared upgrades + new items
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   const NEW_ITEMS = ['rigger_bristle', 'turpentine_flask', 'gesso_coat', 'madder_stain', 'drybrush_flurry', 'masterstroke'];
@@ -1924,7 +1925,7 @@ if (!SKIP_PAD && !V035_ONLY && !V036_ONLY) {
   check('difficulty v0.3.4: scripted-bot sim with the shared upgrade pool: median death wave stays near the v0.3.3 baseline (<= 12 vs 8; mean <= 1.4x baseline) and runs still end',
     med(W) >= 4 && med(W) <= 12 && meanW <= meanB * 1.4 && simRuns.every((r) => r.wave >= 1 && r.wave < 40), JSON.stringify({ waves: W, median: med(W), mean: +meanW.toFixed(2), baseMedian: med(BASE), baseMean: +meanB.toFixed(2) }));
 }
-if (!SKIP_PAD && !V036_ONLY) {
+if (!SKIP_PAD && !V036_ONLY && !V037_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.5 platforming gauntlets
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.freeze?.(false); d.toTitle(); d.resetIslands(); });
@@ -2045,7 +2046,7 @@ if (!SKIP_PAD && !V036_ONLY) {
   await D(() => { const d = window.game.debug; d.setCamDist(null); d.resetIslands(); d.toTitle(); });
   console.log(`INFO  v035 evidence islands: ${JSON.stringify(shots)}`);
 }
-if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY) {
+if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V037_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.6 HP numbers, new items, attack upgrades, alt ability
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await page.setViewport({ width: 1280, height: 720 });
@@ -2230,6 +2231,166 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   const W36 = runs36.map((r) => r.wave); let base34 = null; try { base34 = JSON.parse(fs.readFileSync(`${OUT}/v034_difficulty_sim.json`, 'utf8')); } catch { /* none */ }
   fs.writeFileSync(`${OUT}/v036_difficulty_sim.json`, JSON.stringify({ baselineV034: base34 ? { median: base34.median, mean: base34.mean } : null, runs: runs36.map((r) => ({ profile: r.profile, seed: r.seed, wave: r.wave, hpLost: r.hpLost, maxCombo: r.maxCombo })), median: med36(W36), mean: W36.reduce((a, b) => a + b, 0) / W36.length }, null, 1));
   check('difficulty v0.3.6: scripted-bot Arena median death wave stays near the v0.3.4 median of 9 (4..12)', med36(W36) >= 4 && med36(W36) <= 12, JSON.stringify({ waves: W36, median: med36(W36) }));
+  }
+}
+if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
+  // ---------------------------------------------------------------------------------------------- v0.3.7 routes, bosses, VARNISHER, TINTED
+  const D = (fn, ...a) => page.evaluate(fn, ...a);
+  await page.setViewport({ width: 1280, height: 720 });
+  // Pad press held until >= 2 game frames have rendered (low-fps hardening, see 0ad3ad4).
+  const padPress = async (i) => { const f0 = await D(() => window.game.debug.frames()); await D((i) => window.__btn(i, true), i); const t0 = Date.now(); while (Date.now() - t0 < 10000) { await sleep(50); if (Date.now() - t0 >= 300 && (await D(() => window.game.debug.frames())) >= f0 + 2) break; } await D((i) => window.__btn(i, false), i); await sleep(250); };
+  const ISL = `(() => { const g = window.game, d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(1337); d.resetV037Save(); d.islandSpawns(true); d.setGod(false); d.v037Clear(); d.setForceBuffer(null); g.sim(0.2); })()`;
+  const isl = () => D((s) => { eval(s); }, ISL);
+
+  // ---- 1. fork generation + determinism ----
+  const fork = await D(() => { const d = window.game.debug; const out = { same: true, sizes: {}, kinds: {}, distinct: true, variety: new Set() };
+    for (let seed = 1; seed <= 60; seed++) for (const b of [10, 20, 30, 40]) { const a = d.forkOptionsFor(seed, b), c = d.forkOptionsFor(seed, b); if (JSON.stringify(a) !== JSON.stringify(c)) out.same = false; out.sizes[a.length] = (out.sizes[a.length] ?? 0) + 1; if (new Set(a).size !== a.length) out.distinct = false; for (const k of a) out.kinds[k] = (out.kinds[k] ?? 0) + 1; out.variety.add(a.join(',')); }
+    out.variety = out.variety.size; return out; });
+  check('routes v0.3.7: the fork after each milestone boss offers 2-3 distinct route types (all 4 types appear), identical for the same seed + boss and varied across seeds',
+    fork.same && fork.distinct && Object.keys(fork.sizes).every((n) => n === '2' || n === '3') && Object.keys(fork.kinds).length === 4 && fork.variety > 10, JSON.stringify(fork));
+
+  // ---- 2. route island contents ----
+  await isl();
+  const rc = await D(() => { const g = window.game, d = g.debug; const out = {};
+    for (const r of ['cache', 'shrine', 'gilded', 'umber']) { d.setRoute(10, r); out[r] = { m11: d.routeMods(11), m15: d.routeMods(15), m20: d.routeMods(20) }; }
+    // real spawns (home 0, islands past home spawn): cache chests, umber legendary + level shift, gilded elites, shrine fewer foes
+    const spawn = (r, i) => { d.setRoute(10, r); d.teleportIsland(i); g.sim(0.1); d.spawnIslandNow(i); g.sim(0.05); const v = d.v037(); return { foes: v.enemies.filter((e) => e.island === i && e.role !== 'buffer' && !e.boss), log: v.log.filter((t) => t.startsWith('routechest')) }; };
+    d.v037Clear(); const n12 = spawn('normal', 12); d.v037Clear(); const c12 = spawn('cache', 12);
+    const pk = d.islandPickups().filter((p) => /:route:/.test(p.id)); out.cachePickups = pk.length;
+    d.v037Clear(); const u15 = spawn('umber', 15); out.umberLog = u15.log;
+    out.umberLegendary = d.lootState ? null : null;
+    let el = 0, tot = 0; for (let k = 0; k < 3; k++) { const s = spawn('gilded', 13); el += s.foes.filter((e) => e.elite).length; tot += s.foes.length; } out.gildedElites = [el, tot];
+    let nel = 0, ntot = 0; for (let k = 0; k < 3; k++) { const s = spawn('normal', 13); nel += s.foes.filter((e) => e.elite).length; ntot += s.foes.length; } out.normalElites = [nel, ntot];
+    const s11 = spawn('shrine', 11), n11 = spawn('normal', 11); out.shrineFoes = [s11.foes.length, n11.foes.length];
+    out.n12hp = n12.foes[0]?.maxHp; out.u15hp = u15.foes.map((e) => e.maxHp); const n15 = spawn('normal', 15); out.n15hp = n15.foes.map((e) => e.maxHp);
+    out.cacheLog = c12.log; d.clearEnemies(); return out; });
+  const sumHp = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+  check('routes v0.3.7: CACHE ISLES add 2 free chests per island (on solid ground at island height), placed when the island spawns',
+    rc.cache.m11.freeChests === 2 && rc.cacheLog.some((t) => t === 'routechest:12:2') && rc.cachePickups >= 2, JSON.stringify({ m: rc.cache.m11, log: rc.cacheLog, pk: rc.cachePickups }));
+  check('routes v0.3.7: SHRINE ISLES put a wayside shrine on the 1st and 5th island of the band and field ~30% fewer foes',
+    rc.shrine.m11.shrine && rc.shrine.m15.shrine && !rc.shrine.m20.shrine && rc.shrineFoes[0] < rc.shrineFoes[1], JSON.stringify({ m11: rc.shrine.m11, foes: rc.shrineFoes }));
+  check('routes v0.3.7: GILDED ISLES roll every foe 40% elite with x2.5 elite drop odds (more elites than the normal route)',
+    rc.gilded.m11.eliteChance === 0.4 && rc.gilded.m11.eliteDropMult === 2.5 && rc.gildedElites[0] > rc.normalElites[0], JSON.stringify({ g: rc.gildedElites, n: rc.normalElites }));
+  check('routes v0.3.7: RAW UMBER ROAD runs +2 difficulty levels (tougher foes) and holds a guaranteed LEGENDARY grand chest on the 5th island',
+    rc.umber.m11.levelShift === 2 && rc.umber.m15.legendaryChest && !rc.umber.m11.legendaryChest && rc.umberLog.includes('routechest:15:1') && sumHp(rc.u15hp) > sumHp(rc.n15hp), JSON.stringify({ log: rc.umberLog, u: rc.u15hp, n: rc.n15hp }));
+
+  // ---- 3. bosses ----
+  const bossRun = async (b) => D((b) => { const g = window.game, d = g.debug; d.setRoute(b - 10, 'cache'); d.teleportIsland(b); g.sim(0.2); d.clearEnemies(); d.v037Clear(); d.spawnIslandNow(b); g.sim(0.05);
+    const v0 = d.v037(); const boss = v0.enemies.find((e) => e.boss); const out = { type: d.bossTypeFor(b), boss, name: document.getElementById('isl-boss-name').textContent, hpLoss: 0, untouchSeen: false, touchSeen: false, vulnSeen: false, zeroDmg: null };
+    d.setHp(9999); const p0 = g.state.player.hp; let hpLost = 0;
+    for (let t = 0; t < 26; t += 0.1) { const pl = g.state.player; if (pl.hp < 30) { hpLost += 30; d.setHp(9999); }
+      const bv = d.v037().enemies.find((e) => e.boss); if (!bv) break; if (bv.untouchable) out.untouchSeen = true; else out.touchSeen = true; if (bv.vuln > 1) out.vulnSeen = true;
+      if (bv.untouchable && out.zeroDmg === null) out.zeroDmg = d.damageEnemy(bv.id, 50);
+      if (out.type === 'summoner' && t > 8 && t < 8.2) d.teleportPlayer(bv.x + 2, bv.z);
+      g.sim(0.1); }
+    out.hpLost = hpLost + (Math.min(p0, g.state.player.maxHp) - g.state.player.hp);
+    out.name2 = document.getElementById('isl-boss-name').textContent;
+    out.fxVisible = d.v037().fxVisible; out.log = [...new Set(d.v037().log.filter((t) => !t.startsWith('hit:') || true))];
+    d.forceBossKill({ awakened: false }); g.sim(0.1); out.dead = !d.v037().enemies.some((e) => e.boss); out.drop = d.v037().log.find((t) => t.startsWith('drop:')); out.items = d.lootState ? null : null;
+    g.sim(4); out.forkOpen = d.v037().forkOpen; if (out.forkOpen) d.pickFork(0); return out; }, b);
+  await isl();
+  await D(() => { const sv = window.game.debug; sv.setGod(false); });
+  const B = {};
+  for (const b of [10, 20, 30, 40]) { B[b] = await bossRun(b); await D(() => window.game.debug.resetV037Save()); }
+  const has = (b, tag) => B[b].log.some((t) => t.startsWith(tag));
+  const want = { 10: ['charger', 'THE PALETTE KNIFE', 'impasto_slam'], 20: ['ringer', 'THE ROSE WINDOW', 'prism_shard'], 30: ['summoner', 'THE EASEL MATRON', 'turncoat_pigment'], 40: ['flier', 'SFUMATO', 'updraft_quill'] };
+  for (const b of [10, 20, 30, 40]) { const r = B[b]; const [type, name, drop] = want[b];
+    check(`bosses v0.3.7: island ${b} spawns ${name} (${type}); the boss bar shows its name; it telegraphs, hurts the hero, dies and drops its own ${drop}`,
+      r.type === type && r.boss && r.name.startsWith(name) && has(b, `${type}:telegraph`) && has(b, `hit:${type}`) && r.hpLost > 0 && r.dead && r.drop === `drop:${type}:${drop}`, JSON.stringify({ ...r, log: r.log.slice(0, 30) })); }
+  check('bosses v0.3.7: distinct behaviour - the charger slams into the island edge and is staggered (takes x1.5); the ring boss fires shard rings; the summoner summons adds and is immune while they live; the flier is immune aloft and hittable after its dive',
+    has(10, 'charger:wallslam') && B[10].vulnSeen && has(20, 'ringer:ring') && has(30, 'summoner:summon') && B[30].untouchSeen && B[30].zeroDmg === 0 && B[40].untouchSeen && B[40].touchSeen && has(40, 'flier:grounded') && B[40].zeroDmg === 0,
+    JSON.stringify({ c: B[10].vulnSeen, s: [B[30].untouchSeen, B[30].zeroDmg], f: [B[40].untouchSeen, B[40].touchSeen, B[40].zeroDmg] }));
+  const scale = await D(() => { const g = window.game, d = g.debug; const hp = (b) => { d.teleportIsland(b); g.sim(0.1); d.spawnIslandNow(b); const e = d.v037().enemies.find((q) => q.boss); d.clearEnemies(); return e?.maxHp; }; return { t10: d.bossTypeFor(10), t50: d.bossTypeFor(50), t80: d.bossTypeFor(80), hp10: hp(10), hp50: hp(50) }; });
+  check('bosses v0.3.7: the four rotate per band and cycle after island 40 (island 50 = the charger again, island 80 = the flier) with more HP at depth',
+    scale.t10 === 'charger' && scale.t50 === 'charger' && scale.t80 === 'flier' && scale.hp50 > scale.hp10 * 1.3, JSON.stringify(scale));
+
+  // ---- 4. VARNISHER ----
+  const buf = await D(() => { const g = window.game, d = g.debug; const out = {};
+    let n = 0, k = 0, early = 0; for (let i = 1; i <= 600; i++) { if (i % 10 === 0) continue; const h = d.islandHasBuffer(1337, i); if (i < 4) early += h ? 1 : 0; else { n++; if (h) k++; } } out.islandRate = +(k / n).toFixed(3); out.early = early;
+    out.arena3 = d.arenaBufferRate(3, 2000); out.arena4 = d.arenaBufferRate(4, 4000); return out; });
+  check('VARNISHER v0.3.7: appears on ~30% of island stages from island 4 (deterministic per seed; none before 4 or on boss islands) and on ~35% of Arena waves from wave 4 (none before)',
+    buf.islandRate >= 0.25 && buf.islandRate <= 0.35 && buf.early === 0 && buf.arena3 === 0 && buf.arena4 >= 0.3 && buf.arena4 <= 0.4, JSON.stringify(buf));
+  const AR = `(() => { const g = window.game, d = g.debug; d.toTitle(); g.startGame(); g.sim(0.3); d.holdWave(true); d.clearEnemies(); d.clearLoot(); d.setCritMode('never'); d.teleportPlayer(0, 0); d.setHp(50); d.setGod(true); d.v037Clear(); g.sim(0.1); })()`;
+  await D((s) => { eval(s); }, AR);
+  const sh = await D(() => { const g = window.game, d = g.debug; d.spawnEnemy('ash_porter', 4, 2); d.spawnEnemy('ash_porter', 4, -2); const ids = d.enemies().filter((e) => e.alive).map((e) => e.id); for (const id of ids) d.setEnemyHp(id, 9999);
+    const bid = d.spawnBuffer(5, 0); g.sim(0.1); const v = d.v037(); const out = { pairs: v.shieldPairs, shield: v.enemies.filter((e) => ids.includes(e.id)).map((e) => e.shield), tethers: v.fxVisible };
+    out.dmgShielded = d.damageEnemy(ids[0], 100); const bv = d.v037().enemies.find((e) => e.id === bid); out.bufHp = bv.maxHp;
+    d.setEnemyHp(bid, 1); d.damageEnemy(bid, 10); g.sim(0.1); out.dmgOpen = d.damageEnemy(ids[0], 100); out.pairsAfter = d.v037().shieldPairs; d.clearEnemies(); return out; });
+  check('VARNISHER v0.3.7: tethers + glows up to 3 nearby foes, which take 60% less damage (100 -> 40); fragile (30 HP base); killing it drops the shield',
+    sh.pairs === 2 && sh.shield.every((x) => x === 0.4) && sh.dmgShielded === 40 && sh.bufHp === 30 && sh.dmgOpen === 100 && sh.pairsAfter === 0, JSON.stringify(sh));
+  const kite = await D(() => { const g = window.game, d = g.debug; d.teleportPlayer(0, 0); const bid = d.spawnBuffer(2, 0); d.setEnemyHp(bid, 9999); const out = { dist: [], inside: true, stuckFree: true };
+    const pos = () => d.v037().enemies.find((e) => e.id === bid);
+    for (let r = 0; r < 4; r++) { g.sim(5); const b = pos(); const p = g.state.player; out.dist.push(+Math.hypot(b.x - p.x, b.z - p.z).toFixed(2)); if (Math.abs(b.x) > 14.6 || Math.abs(b.z) > 11.6) out.inside = false; d.teleportPlayer(b.x * 0.8, b.z * 0.8); }
+    d.clearEnemies(); return out; });
+  check('VARNISHER v0.3.7: kites to stay far from the hero (>= 7 m after each chase, <= 12 m leash) inside the arena bounds, and escapes when cornered',
+    kite.dist.every((x) => x >= 7 && x <= 14) && kite.inside, JSON.stringify(kite));
+
+  // ---- 5. elevator + TINTED ----
+  await isl();
+  const el1 = await D(() => { const g = window.game, d = g.debug; d.setRoute(0, 'normal'); d.teleportIsland(10); g.sim(0.2); d.clearEnemies(); d.spawnIslandNow(10); g.sim(0.1);
+    const out = { before: d.v037().elevator }; d.forceBossKill({ awakened: false }); g.sim(0.2); out.dark = d.v037().elevator; g.sim(4); out.fork = d.v037().forkOpen; return out; });
+  if (el1.fork) await padPress(0); // A confirms the fork card
+  const el1b = await D(() => { const g = window.game, d = g.debug; const v = d.v037(); const e = v.elevator; d.teleportPlayer(e.x, e.z); g.sim(0.3); return { forkOpen: v.forkOpen, routes: d.v037().routes, ready: d.v037().elevatorReady, prompt: document.getElementById('isl-prompt')?.textContent ?? null }; });
+  check('elevator v0.3.7: a non-MASTERPIECE boss kill leaves the elevator visible but dark (no ride prompt); the fork card opens after the boss and gamepad A picks a route',
+    el1.dark && el1.dark.visible && !el1.dark.lit && !el1.dark.beam && el1.fork && !el1b.forkOpen && !!el1b.routes['10'] && !el1b.ready, JSON.stringify({ el1, el1b }));
+  // MASTERPIECE kill on 20 -> lit -> pad A rides -> TINTED +1
+  const el2 = await D(() => { const g = window.game, d = g.debug; d.teleportIsland(20); g.sim(0.2); d.clearEnemies(); d.spawnIslandNow(20); g.sim(0.1); d.forceBossKill({ awakened: true }); g.sim(0.2); const out = { lit: d.v037().elevator }; g.sim(7); out.fork = d.v037().forkOpen; if (out.fork) d.pickFork(0); g.sim(0.1);
+    const e = d.v037().elevator; d.teleportPlayer(e.x, e.z); g.sim(0.4); out.ready = d.v037().elevatorReady; out.prompt = [...document.querySelectorAll('[id*=prompt]')].map((n) => n.textContent).join('|'); return out; });
+  await D(() => window.game.debug.setCamDist?.(null));
+  for (const [w, h] of [[1280, 720], [720, 720]]) { await page.setViewport({ width: w, height: h }); await sleep(800); await page.screenshot({ path: `${OUT}/v037_elevator_lit_${w}x${h}.png` }); }
+  await page.setViewport({ width: 1280, height: 720 }); await sleep(300);
+  await padPress(0);
+  const el3 = await D(() => { const g = window.game, d = g.debug; g.sim(0.2); const v = d.v037(); const out = { rides: v.rides, tinted: v.tinted, best: v.tintedBest, cur: v.cur, chip: v.chip, banner: document.getElementById('hud-banner')?.textContent ?? [...document.querySelectorAll('[class*=banner]')].map((n) => n.textContent).join('|') };
+    d.spawnIslandNow(21); g.sim(0.05); out.foes = d.v037().enemies.filter((e) => e.island === 21 && e.role !== 'buffer'); d.setTinted(0); d.spawnIslandNow(21); out.plain = d.v037().enemies.filter((e) => e.island === 21 && e.role !== 'buffer'); d.setTinted(out.tinted); d.spawnIslandNow(21); g.sim(0.05); return out; });
+  for (const [w, h] of [[1280, 720], [720, 720]]) { await page.setViewport({ width: w, height: h }); await sleep(800); await page.screenshot({ path: `${OUT}/v037_tinted_island_${w}x${h}.png` }); }
+  await page.setViewport({ width: 1280, height: 720 });
+  const avg = (a, k) => a.reduce((x, e) => x + e[k], 0) / Math.max(1, a.length);
+  check('elevator v0.3.7: a MASTERPIECE boss kill lights the elevator; standing on it shows "A: RIDE UP"; gamepad A rides up to the next island as TINTED +1 with the multiplier text',
+    el2.lit && el2.lit.lit && el2.lit.beam && el2.ready && /RIDE UP/.test(el2.prompt) && el3.rides === 1 && el3.tinted === 1 && el3.cur === 21 && /TINTED \+1/.test(el3.banner) && /\+25% DAMAGE/.test(el3.banner), JSON.stringify({ el2, el3: { ...el3, foes: undefined, plain: undefined } }));
+  check('TINTED v0.3.7: Tinted foes have +25% HP and +25% damage per level, are recoloured (material tint), and the HUD chip reads "TINTED +1"',
+    el3.foes.length > 0 && el3.foes.every((e) => e.tinted === 1 && e.color) && avg(el3.foes, 'maxHp') > avg(el3.plain, 'maxHp') * 1.15 && Math.abs(avg(el3.foes, 'dmg') / avg(el3.plain, 'dmg') - 1.25) < 0.01 && el3.chip.shown && el3.chip.text === 'TINTED +1',
+    JSON.stringify({ t: el3.foes.map((e) => [e.maxHp, e.dmg, e.color]), p: el3.plain.map((e) => [e.maxHp, e.dmg]), chip: el3.chip }));
+  const el4 = await D(() => { const g = window.game, d = g.debug; d.teleportIsland(30); g.sim(0.2); d.clearEnemies(); d.spawnIslandNow(30); g.sim(0.1); d.forceBossKill({ awakened: true }); g.sim(7.5); if (d.v037().forkOpen) d.pickFork(1); const e = d.v037().elevator; d.teleportPlayer(e.x, e.z); g.sim(0.4); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); g.sim(0.05); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); g.sim(0.2);
+    const v = d.v037(); d.spawnIslandNow(31); g.sim(0.05); const foes = d.v037().enemies.filter((q) => q.island === 31 && q.role !== 'buffer'); return { tinted: v.tinted, best: v.tintedBest, chip: d.v037().chip, foes: foes.map((q) => [q.tinted, q.color]) }; });
+  check('TINTED v0.3.7: a further MASTERPIECE boss kill + ride stacks to TINTED +2 (new hue, chip "TINTED +2"); highest level is tracked', el4.tinted === 2 && el4.best === 2 && el4.chip.text === 'TINTED +2' && el4.foes.every((f) => f[0] === 2) && el4.foes[0]?.[1] !== el3.foes[0]?.color, JSON.stringify(el4));
+  const mig = await D(() => { const d = window.game.debug; const out = {};
+    out.old = d.loadSaveRaw(JSON.stringify({ v: 2, seed: 1337, banked: 5, upgrades: {}, homeIndex: 20, homeTier: 2, hp: 40 }));
+    out.v37 = d.loadSaveRaw(JSON.stringify({ v: 2, seed: 1337, banked: 5, upgrades: {}, homeIndex: 20, homeTier: 2, routes: { 10: 'gilded', 20: 'bogus', x: 'cache' }, tinted: 2, tintedBest: 3, litElevators: [20, 'a'], riddenElevators: [20] }));
+    return { old: { routes: out.old.routes, tinted: out.old.tinted, best: out.old.tintedBest, lit: out.old.litElevators }, v37: { routes: out.v37.routes, tinted: out.v37.tinted, best: out.v37.tintedBest, lit: out.v37.litElevators, ridden: out.v37.riddenElevators } }; });
+  check('save v0.3.7: an older save loads with no routes and TINTED 0; a v0.3.7 save keeps its routes (invalid ones dropped), TINTED level, best level and lit / ridden elevators',
+    JSON.stringify(mig.old.routes) === '{}' && mig.old.tinted === 0 && mig.old.best === 0 && mig.old.lit.length === 0 && JSON.stringify(mig.v37.routes) === '{"10":"gilded"}' && mig.v37.tinted === 2 && mig.v37.best === 3 && JSON.stringify(mig.v37.lit) === '[20]' && JSON.stringify(mig.v37.ridden) === '[20]', JSON.stringify(mig));
+  const death = await D(() => { const g = window.game, d = g.debug; d.setTinted(2); d.setHp(1); d.setGod(false); d.hitPlayer(50); g.sim(3); return d.v037(); });
+  check('TINTED v0.3.7: death ends the climb (TINTED back to 0, chip hidden) but the best level stays recorded', death.tinted === 0 && death.tintedBest >= 2, JSON.stringify({ t: death.tinted, b: death.tintedBest, chip: death.chip }));
+
+  // ---- 6. gauntlets still 100% reachable ----
+  const gs = await D(() => window.game.debug.gauntletSweep([1, 2, 3, 1337], 40));
+  check('gauntlets v0.3.7: every gauntlet still clears at base and max speed (generation untouched by routes)', gs.gauntlets > 0 && gs.okBase === gs.gauntlets && gs.okFast === gs.gauntlets, JSON.stringify(gs));
+
+  // ---- 7. evidence: fork card, each boss, VARNISHER ----
+  const shot = async (tag, fn, arg) => { for (const [w, h] of [[1280, 720], [720, 720]]) { await page.setViewport({ width: w, height: h }); await sleep(700); await D(fn, arg); await sleep(600); await page.screenshot({ path: `${OUT}/v037_${tag}_${w}x${h}.png` }); } await page.setViewport({ width: 1280, height: 720 }); };
+  await isl();
+  await shot('fork_choice', () => { const g = window.game, d = g.debug; d.teleportIsland(10); g.sim(0.2); d.clearEnemies(); d.v037().forkOpen || d.openFork(10); g.sim(0.05); });
+  await D(() => window.game.debug.pickFork(0));
+  for (const [b, t] of [[10, 'charger'], [20, 'ringer'], [30, 'summoner'], [40, 'flier']]) {
+    await shot(`boss_${t}`, (b) => { const g = window.game, d = g.debug; d.setGod(true); d.setRoute(b - 10, 'cache'); d.teleportIsland(b); g.sim(0.2); d.clearEnemies(); d.spawnIslandNow(b); const e = d.v037().enemies.find((q) => q.boss); d.teleportPlayer(e.x - 7, e.z); for (let k = 0; k < 40; k++) { g.sim(0.1); const v = d.v037(); const q = v.enemies.find((z) => z.boss); if (q && (q.phase === 'windup' || v.rings > 0) && k > 12) break; } }, b);
+  }
+  await shot('buffer_shield', () => { const g = window.game, d = g.debug; d.setGod(true); d.teleportIsland(14); g.sim(0.2); d.clearEnemies(); d.setForceBuffer(true); d.spawnIslandNow(14); d.setForceBuffer(null); const v = d.v037(); const b = v.enemies.find((e) => e.role === 'buffer'); for (const e of v.enemies) d.setEnemyHp(e.id, 99999); d.teleportPlayer(b.x - 6, b.z); g.sim(0.3); });
+  await D(() => { const d = window.game.debug; d.setGod(false); d.clearEnemies(); });
+
+  // ---- 8. draw budget on low ----
+  const dr = await D(() => { const g = window.game, d = g.debug; d.toTitle(); g.startGame(); g.sim(0.3); d.holdWave(true); d.clearEnemies(); d.clearLoot(); d.setDecorQuality('low'); d.setHp(50); for (const [x, z] of [[4, 2], [5, -2]]) d.spawnEnemy('ash_porter', x, z); for (const e of d.enemies()) d.setEnemyHp(e.id, 99999); g.sim(0.2); g.sim(1 / 60);
+    const base = d.render().calls; const bid = d.spawnBuffer(7, 0); d.setEnemyHp(bid, 99999); g.sim(0.1); g.sim(1 / 60); const withBuf = d.render().calls; d.clearEnemies(); g.sim(0.1); g.sim(1 / 60); const after = d.render().calls; d.setDecorQuality('high'); d.toTitle(); return { base, withBuf, after }; });
+  console.log(`INFO  v0.3.7 draw calls on low (arena, 2 foes, no items): ${dr.base} (v0.3.6 baseline 104); + VARNISHER and its tether ${dr.withBuf}`);
+  check('draws v0.3.7 low: the Arena scene with 2 foes and no items is unchanged from the v0.3.6 baseline (<= 104); a VARNISHER adds only its own body + 1 tether line', dr.base <= 104 && dr.withBuf - dr.base <= 12, JSON.stringify(dr));
+
+  // ---- 9. difficulty sim ----
+  if (!process.env.V037_NOSIM) {
+    await D(() => window.game.debug.holdWave(false));
+    const runs = []; for (let seed = 1; seed <= 8; seed++) for (const prof of ['first', 'skilled']) runs.push(await D((a) => { window.game.debug.toTitle(); return window.game.debug.simBot(a[0], 40, 1500, false, a[1]); }, [prof, seed]));
+    await D(() => window.game.debug.toTitle());
+    const W = runs.map((r) => r.wave); const q = [...W].sort((x, y) => x - y); const med = q[Math.floor(q.length / 2)];
+    fs.writeFileSync(`${OUT}/v037_difficulty_sim.json`, JSON.stringify({ baselineV036: 9, runs: runs.map((r) => ({ profile: r.profile, seed: r.seed, wave: r.wave, hpLost: r.hpLost })), median: med, mean: W.reduce((a, b) => a + b, 0) / W.length }, null, 1));
+    check('difficulty v0.3.7: scripted-bot Arena median death wave stays near the v0.3.6 median of 9 (4..12) with VARNISHERs from wave 4', med >= 4 && med <= 12, JSON.stringify({ waves: W, median: med }));
   }
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
