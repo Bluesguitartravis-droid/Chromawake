@@ -4188,6 +4188,7 @@ export class Game3D {
         setForcePool: (on: boolean) => { self.forcePool = on; },
         enemyTarget: (id: number) => { const e = self.enemies.find((q) => q.id === id); return e ? self.enemyTarget(e) : null; },
         islandSaveHero: () => self.islandSave?.hero ?? null,
+        boltDrawDelta: () => { const vis = self.bolts.mesh.visible; self.renderFrame(0); const withB = self.renderer.info.render.calls; self.bolts.mesh.visible = false; self.renderFrame(0); const without = self.renderer.info.render.calls; self.bolts.mesh.visible = vis; return { withB, without }; },
         proc: () => ({ ...self.procLog }),
         hurtNow: (amount: number) => self.player.takeHit(1, 0, amount),
         enemyHurt: (id: number, kx = 1, kz = 0) => { const e = self.enemies.find((q) => q.id === id); if (e) self.enemyHitsPlayer(e, kx, kz); return self.player.hp; },

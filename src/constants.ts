@@ -106,7 +106,7 @@ export const ROLL_SPEED = ROLL_CONFIG.distance / ROLL_CONFIG.duration;
 /** v0.3.9 SPLATTER JACK's brush-pistols (two, firing alternately). Interval is per shot (both pistols combined). */
 export const GUN_CONFIG = {
   shotInterval: 0.15,
-  damage: 10,
+  damage: 7,
   bulletSpeed: 26,
   range: 15,
   /** Bullet hit radius added to the enemy radius. */
