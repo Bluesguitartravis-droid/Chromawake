@@ -4,3 +4,11 @@
 - [ ] Root cause: loot chests open on the sword slash (canHitEnemyWithSlash) or LB/E; crates break on slash/dash.
       Jack never slashes, his roll is not a damaging dash, bolts ignore chests/crates.
 - [ ] Fix, tests, verify, release v0.3.10 (versionCode 22)
+- [x] Root cause confirmed: loot chests open only on the sword slash hit-test (or LB/E, undocumented in the prompt); crates break on slash / damaging dash. Jack never slashes, his roll is not a damaging dash, bolts ignored chests/crates.
+- [x] Fix: Jack X/RT/J/Z/mouse press within 2.4 m of a loot chest opens it instead of firing (latched until release); bolts open loot chests and break crates; X next to a crate smashes it; prompt says "X / RT: OPEN" for Jack.
+- [x] Found: Bolts skipId defaults to -1, which skipped the FIRST negative-id target (first chest/crate). Fixed in Bolts.ts.
+- [x] Tests added (v0.3.10 block inside --v039-only). Run b: all v0.3.10 pass except "no chest in reach fires" (island-4 spawn has a chest nearby; test now steps away).
+- [x] Stale tests: catalogue 28 -> 32 (Jack's 4 upgrades); carry test window extended until platform moved >0.3; v0.3.0 sim check rewritten (reason in file).
+- [ ] v0.3.9 difficulty sim: Jack median 13 and 15 in runs a/b (release run 12). Watch in full suite.
+- [ ] full suite running -> evidence-tmp/v0310-full.log
+- [ ] release v0.3.10 / 22
