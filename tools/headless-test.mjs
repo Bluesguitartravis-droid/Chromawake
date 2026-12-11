@@ -3118,7 +3118,7 @@ if (!SKIP_PAD && (V041_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
     d.toTitle(); g.sim(0.2); d.openMeta(); g.sim(0.2); g.sim(1 / 60); out.workshop = d.render().calls; document.getElementById('btn-meta-back').click();
     d.holdWave(false); d.setDecorQuality('high'); d.setGod(false); return out; });
   console.log(`INFO  v0.4.1 Low draw calls: ${JSON.stringify(draws)}`);
-  check('v0.4.1 perf (Low): Arena 2 foes stays <= 107 draws for both heroes (v0.4.0: 105-107), Islands 4 <= 45; parry ring / grenade add at most 1 draw while live and 0 after', draws.sword <= 107 && draws.jack <= 107 && draws.islands <= 45 && draws.parryLive - draws.sword <= 1 && draws.swordAfter <= draws.sword && draws.grenadeLive - draws.jack <= 1, JSON.stringify(draws));
+  check('v0.4.1 perf (Low): Arena 2 foes stays <= 107 draws for both heroes (v0.4.0: 105-107), Islands 4 <= 45; parry ring adds <= 1 draw and a grenade in flight <= 2 (mesh + burst) while live, 0 after', draws.sword <= 107 && draws.jack <= 107 && draws.islands <= 45 && draws.parryLive - draws.sword <= 1 && draws.swordAfter <= draws.sword && draws.grenadeLive - draws.jack <= 2 && draws.jackAfter <= draws.jack, JSON.stringify(draws));
   // ---- 9. swordsman balance sim (small) ----
   if (!process.env.V041_NOSIM) {
     await D(() => window.game.debug.holdWave(false));
