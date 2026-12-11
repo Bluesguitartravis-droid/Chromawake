@@ -198,6 +198,7 @@ export function loadIslandSave(): IslandSaveData {
       f.bestIsland = nn(p.bestIsland);
       // v0.4.1 migration: saves before meta progression get an empty meta block (metaXp / runs / bests / the run itself untouched).
       f.meta = parseMeta((p as { meta?: unknown }).meta);
+      for (const k of Object.keys(f.items)) if (!f.meta.seenItems.includes(k)) f.meta.seenItems.push(k);
       if (Array.isArray(p.buffs)) f.buffs = p.buffs.filter((b) => b && typeof b.id === 'string' && typeof b.t === 'number' && b.t > 0).map((b) => ({ id: b.id, t: b.t }));
       return f;
     }
