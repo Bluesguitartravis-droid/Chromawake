@@ -2273,7 +2273,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   check('routes v0.3.7: GILDED ISLES roll every foe 40% elite with x2.5 elite drop odds (more elites than the normal route)',
     rc.gilded.m11.eliteChance === 0.4 && rc.gilded.m11.eliteDropMult === 2.5 && rc.gildedElites[0] > rc.normalElites[0], JSON.stringify({ g: rc.gildedElites, n: rc.normalElites }));
   check('routes v0.3.7: RAW UMBER ROAD runs +2 difficulty levels (tougher foes) and holds a guaranteed LEGENDARY grand chest on the 5th island',
-    rc.umber.m11.levelShift === 2 && rc.umber.m15.legendaryChest && !rc.umber.m11.legendaryChest && rc.umberLog.includes('routechest:15:1') && sumHp(rc.u15hp) > sumHp(rc.n15hp), JSON.stringify({ log: rc.umberLog, u: rc.u15hp, n: rc.n15hp }));
+    rc.umber.m11.levelShift === 2 && rc.umber.m15.legendaryChest && !rc.umber.m11.legendaryChest && rc.umberLog.includes('routechest:15:1') && (() => { const med = (a) => { const q = [...a].sort((x, y) => x - y); return q[Math.floor(q.length / 2)]; }; return med(rc.u15hp) > med(rc.n15hp); })(), JSON.stringify({ log: rc.umberLog, u: rc.u15hp, n: rc.n15hp }));
 
   // ---- 3. bosses ----
   const bossRun = async (b) => D((b) => { const g = window.game, d = g.debug; d.setRoute(b - 10, 'cache'); d.teleportIsland(b); g.sim(0.2); d.clearEnemies(); d.v037Clear(); d.spawnIslandNow(b); g.sim(0.05);
@@ -2341,7 +2341,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   for (const [w, h] of [[1280, 720], [720, 720]]) { await page.setViewport({ width: w, height: h }); await sleep(800); await page.screenshot({ path: `${OUT}/v037_elevator_lit_${w}x${h}.png` }); }
   await page.setViewport({ width: 1280, height: 720 }); await sleep(300);
   await padPress(0);
-  const el3 = await D(() => { const g = window.game, d = g.debug; g.sim(0.2); const v = d.v037(); const out = { rides: v.rides, tinted: v.tinted, best: v.tintedBest, cur: v.cur, chip: v.chip, banner: document.getElementById('hud-banner')?.textContent ?? [...document.querySelectorAll('[class*=banner]')].map((n) => n.textContent).join('|') };
+  const el3 = await D(() => { const g = window.game, d = g.debug; for (let k = 0; k < 16 && d.rideState().riding; k++) g.sim(0.2); g.sim(0.2); const v = d.v037(); const out = { rides: v.rides, tinted: v.tinted, best: v.tintedBest, cur: v.cur, chip: v.chip, banner: document.getElementById('hud-banner')?.textContent ?? [...document.querySelectorAll('[class*=banner]')].map((n) => n.textContent).join('|') };
     d.spawnIslandNow(21); g.sim(0.05); out.foes = d.v037().enemies.filter((e) => e.island === 21 && e.role !== 'buffer'); d.setTinted(0); d.spawnIslandNow(21); out.plain = d.v037().enemies.filter((e) => e.island === 21 && e.role !== 'buffer'); d.setTinted(out.tinted); d.spawnIslandNow(21); g.sim(0.05); return out; });
   for (const [w, h] of [[1280, 720], [720, 720]]) { await page.setViewport({ width: w, height: h }); await sleep(800); await page.screenshot({ path: `${OUT}/v037_tinted_island_${w}x${h}.png` }); }
   await page.setViewport({ width: 1280, height: 720 });
@@ -2351,7 +2351,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   check('TINTED v0.3.7: Tinted foes have +25% HP and +25% damage per level, are recoloured (material tint), and the HUD chip reads "TINTED +1"',
     el3.foes.length > 0 && el3.foes.every((e) => e.tinted === 1 && e.color) && Math.abs(Math.min(...el3.foes.map((e) => e.maxHp)) / Math.min(...el3.plain.map((e) => e.maxHp)) - 1.25) < 0.02 && Math.abs(Math.min(...el3.foes.map((e) => e.dmg)) / Math.min(...el3.plain.map((e) => e.dmg)) - 1.25) < 0.01 && el3.chip.shown && el3.chip.text === 'TINTED +1',
     JSON.stringify({ t: el3.foes.map((e) => [e.maxHp, e.dmg, e.color]), p: el3.plain.map((e) => [e.maxHp, e.dmg]), chip: el3.chip }));
-  const el4 = await D(() => { const g = window.game, d = g.debug; d.teleportIsland(30); g.sim(0.2); d.clearEnemies(); d.spawnIslandNow(30); g.sim(0.1); d.forceBossKill({ awakened: true }); g.sim(7.5); if (d.v037().forkOpen) d.pickFork(1); const e = d.v037().elevator; d.teleportPlayer(e.x, e.z); g.sim(0.4); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); g.sim(0.05); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); g.sim(0.2);
+  const el4 = await D(() => { const g = window.game, d = g.debug; d.teleportIsland(30); g.sim(0.2); d.clearEnemies(); d.spawnIslandNow(30); g.sim(0.1); d.forceBossKill({ awakened: true }); g.sim(7.5); if (d.v037().forkOpen) d.pickFork(1); const e = d.v037().elevator; d.teleportPlayer(e.x, e.z); g.sim(0.4); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); g.sim(0.05); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); for (let k = 0; k < 16 && d.rideState().riding; k++) g.sim(0.2); g.sim(0.2);
     const v = d.v037(); d.spawnIslandNow(31); g.sim(0.05); const foes = d.v037().enemies.filter((q) => q.island === 31 && q.role !== 'buffer'); return { tinted: v.tinted, best: v.tintedBest, chip: d.v037().chip, foes: foes.map((q) => [q.tinted, q.color]) }; });
   check('TINTED v0.3.7: a further MASTERPIECE boss kill + ride stacks to TINTED +2 (new hue, chip "TINTED +2"); highest level is tracked', el4.tinted === 2 && el4.best === 2 && el4.chip.text === 'TINTED +2' && el4.foes.every((f) => f[0] === 2) && el4.foes[0]?.[1] !== el3.foes[0]?.color, JSON.stringify(el4));
   const mig = await D(() => { const d = window.game.debug; const out = {};
@@ -2421,7 +2421,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
 
   // stale boss bar after a real kill
   const bar = await D(() => { const g = window.game, d = g.debug; d.toTitle(); d.resetIslands(); d.loadIslands(1337); d.resetV037Save(); d.islandSpawns(true); g.sim(0.2);
-    d.teleportIsland(10); g.sim(0.2); d.clearEnemies(); d.spawnIslandNow(10); g.sim(0.3); const before = d.rideState().barShown; d.forceBossKill({ awakened: false }); g.sim(0.1); const afterKill = d.rideState().barShown; g.sim(4); const fork = d.v037().forkOpen; const atFork = d.rideState().barShown; if (fork) d.pickFork(0); g.sim(0.5);
+    d.teleportIsland(10); g.sim(0.3); d.render(); const before = d.rideState().barShown; const foes = d.v037().enemies.filter((e) => e.boss).length; d.forceBossKill({ awakened: false }); g.sim(0.1); const afterKill = d.rideState().barShown; g.sim(4); const fork = d.v037().forkOpen; const atFork = d.rideState().barShown; if (fork) d.pickFork(0); g.sim(0.5);
     // leave the boss island backwards to the previous island after a kill (real play): no bar
     return { before, afterKill, fork, atFork, afterPick: d.rideState().barShown }; });
   check('boss bar v0.3.8: shown while the boss lives, hidden right after the kill and stays hidden under the route card', bar.before && !bar.afterKill && !bar.atFork && !bar.afterPick, JSON.stringify(bar));
