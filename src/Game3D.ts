@@ -1543,6 +1543,8 @@ export class Game3D {
     this.player.invulnTimer = 99;
     soundManager.play('recall_teleport', 0.7);
     this.v037.elevatorReady = false;
+    this.islandsHud.setPrompt(null);
+    this.islandsHud.setBoss(null);
   }
 
   /** v0.3.8 elevator ride: 0-1.9 s rise, 1.9-2.2 s fade out, teleport, 2.2-2.6 s fade in. A / B / Space / pad press skips to the fade. */
@@ -1576,11 +1578,13 @@ export class Game3D {
       p.y = y;
       p.vy = 0;
       p.invulnTimer = 99;
+      p.group.position.set(p.x, p.y, p.z); // player.update is skipped during the ride, so move the model here
       this.camTarget.set(p.x, y + 0.8, p.z);
       this.fadeTo(0);
     } else if (r.t < Game3D.RIDE_OUT) {
       p.y = r.y0 + Game3D.RIDE_HEIGHT;
       p.vy = 0;
+      p.group.position.set(p.x, p.y, p.z);
       this.fadeTo(Math.min(0.95, (0.95 * (r.t - Game3D.RIDE_RISE)) / (Game3D.RIDE_OUT - Game3D.RIDE_RISE)));
     } else {
       if (!r.faded) {
