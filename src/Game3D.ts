@@ -1536,6 +1536,72 @@ export class Game3D {
     saveIslandSave(sv);
     this.v037.rides++;
     this.v037log(`ride:${sv.tinted}`);
+    // v0.3.8: a real ride - the lit platform rises with the hero and the camera follows, then fades into the Tinted island.
+    this.ride = { t: 0, y0: el.y, faded: false, level: sv.tinted };
+    this.player.cancelDashCharge();
+    this.player.respawnAt(el.x, el.y, el.z);
+    this.player.invulnTimer = 99;
+    soundManager.play('recall_teleport', 0.7);
+    this.v037.elevatorReady = false;
+  }
+
+  /** v0.3.8 elevator ride: 0-1.9 s rise, 1.9-2.2 s fade out, teleport, 2.2-2.6 s fade in. A / B / Space / pad press skips to the fade. */
+  private ride: { t: number; y0: number; faded: boolean; level: number } | null = null;
+  private static readonly RIDE_RISE = 1.9;
+  private static readonly RIDE_OUT = 2.2;
+  private static readonly RIDE_END = 2.6;
+  private static readonly RIDE_HEIGHT = 14;
+
+  private fadeTo(o: number): void {
+    if (!this.fadeEl) this.startFade();
+    this.fadeT = 0;
+    this.fadeEl!.style.opacity = o.toFixed(3);
+  }
+
+  private updateRide(dt: number, skip: boolean): void {
+    const r = this.ride!;
+    if (skip && r.t < Game3D.RIDE_RISE) r.t = Game3D.RIDE_RISE;
+    r.t += dt;
+    const el = this.elevator;
+    const p = this.player;
+    if (r.t < Game3D.RIDE_RISE) {
+      const k = r.t / Game3D.RIDE_RISE;
+      const e = k * k * (3 - 2 * k); // smooth start and stop
+      const y = r.y0 + Game3D.RIDE_HEIGHT * e;
+      if (el) {
+        el.group.position.y = y;
+      }
+      p.x = el ? el.x : p.x;
+      p.z = el ? el.z : p.z;
+      p.y = y;
+      p.vy = 0;
+      p.invulnTimer = 99;
+      this.camTarget.set(p.x, y + 0.8, p.z);
+      this.fadeTo(0);
+    } else if (r.t < Game3D.RIDE_OUT) {
+      p.y = r.y0 + Game3D.RIDE_HEIGHT;
+      p.vy = 0;
+      this.fadeTo(Math.min(0.95, (0.95 * (r.t - Game3D.RIDE_RISE)) / (Game3D.RIDE_OUT - Game3D.RIDE_RISE)));
+    } else {
+      if (!r.faded) {
+        r.faded = true;
+        if (el) el.group.position.y = r.y0;
+        this.finishRide();
+      }
+      this.fadeT = 0;
+      this.fadeTo(0.95 * Math.max(0, 1 - (r.t - Game3D.RIDE_OUT) / (Game3D.RIDE_END - Game3D.RIDE_OUT)));
+      if (r.t >= Game3D.RIDE_END) {
+        this.ride = null;
+        this.fadeTo(0);
+        p.invulnTimer = 1.0;
+      }
+    }
+  }
+
+  private finishRide(): void {
+    const sv = this.islandSave;
+    const el = this.elevator!;
+    this.v037log(`ride:land`);
     // Up and over: land on the next island (the band above), now TINTED.
     const nx = el.island + 1;
     const isl = this.islands!.get(nx);
@@ -1568,6 +1634,7 @@ export class Game3D {
   private openFork(b: number): void {
     this.ensureV037Dom();
     this.v037.forkOpen = true;
+    this.islandsHud.setBoss(null); // v0.3.8: never leave a stale boss bar under the route card
     this.v037.forkFor = b;
     this.v037.forkOpts = forkOptions(this.islandSave.seed, b);
     this.v037.forkSel = 0;
@@ -2149,6 +2216,16 @@ export class Game3D {
       return;
     }
 
+    if (this.mode === 'islands' && this.ride) {
+      const skip = this.pad.consume('a') || this.pad.consume('b') || this.consumeJustPressed('Space') || this.consumeJustPressed('Enter');
+      this.updateRide(dt, skip);
+      this.player.cancelDashCharge();
+      this.dashPrevHeld = true;
+      this.keysJustPressed.clear();
+      this.updateCamera(dt);
+      this.hud.sync(this.getSnapshot(), this.shieldNeed());
+      return;
+    }
     if (this.mode === 'islands' && this.v037.forkOpen) {
       this.forkInput();
       this.player.cancelDashCharge();
@@ -4272,6 +4349,7 @@ export class Game3D {
           enemies: self.enemies.filter((e) => e.alive).map((e) => ({ id: e.id, kind: e.kind, role: e.role, x: +e.x.toFixed(2), y: +e.y.toFixed(2), z: +e.z.toFixed(2), hp: e.hp, maxHp: e.maxHp, dmg: e.damage, boss: e.isBoss, elite: e.isElite, shield: e.shieldMult, untouchable: e.untouchable, vuln: e.vulnMult, phase: e.phase, st: e.mem.st ?? null, owner: e.mem.owner ?? null, tinted: e.mem.tinted ?? 0, color: e.colorShift ? e.colorShift.getHexString() : null, island: e.islandIndex })),
         }),
         v037Clear: () => { self.v037.log = []; },
+        rideState: () => ({ riding: !!self.ride, t: self.ride ? +self.ride.t.toFixed(2) : null, py: +self.player.y.toFixed(2), camY: +self.camTarget.y.toFixed(2), fade: self.fadeEl ? Number(self.fadeEl.style.opacity) : 0, lift: self.elevator ? +(self.elevator.group.position.y - self.elevator.y).toFixed(2) : null, cur: self.curIsland, tinted: self.islandSave.tinted, barShown: document.getElementById('isl-boss')!.classList.contains('show') }),
         islandDeathNow: () => { if (self.mode === 'islands') self.islandDeath(); },
         spawnBuffer: (x: number, z: number) => { self.debugSpawn('rope_wight', x, z); const e = self.enemies[self.enemies.length - 1]; self.makeBuffer(e, 1); return e.id; },
         damageEnemy: (id: number, amt: number) => { const e = self.enemies.find((q) => q.id === id); return e ? e.takeDamage(amt, 0.01, 0).damage : -1; },
