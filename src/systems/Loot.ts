@@ -237,6 +237,17 @@ export function attackItems(hero: HeroId = CURRENT_HERO, rar?: Rarity): ItemDef[
   const p = rar ? all.filter((d) => d.rarity === rar) : all;
   return p.length ? p : all;
 }
+/**
+ * v0.3.10: per-character pools. An item belongs to a hero when it is that hero's attack upgrade; everything else is shared.
+ * Every offer / drop source (Arena picks, chests, secret caches, boss and elite drops, route chests) draws through these.
+ */
+export const itemForHero = (d: ItemDef, hero: HeroId): boolean => d.kind !== 'attack' || d.hero === hero;
+/** If `it` is the other hero's attack upgrade, swap it for one of this hero's attack upgrades of the same rarity. */
+export function heroItem(it: ItemDef, hero: HeroId, rnd: () => number): ItemDef {
+  if (itemForHero(it, hero)) return it;
+  const pool = attackItems(hero, it.rarity);
+  return pool[Math.floor(rnd() * pool.length) % pool.length];
+}
 export function itemFromRarity(rar: Rarity, rnd: () => number): ItemDef {
   const pool = poolItems(rar);
   return pool[Math.floor(rnd() * pool.length) % pool.length];

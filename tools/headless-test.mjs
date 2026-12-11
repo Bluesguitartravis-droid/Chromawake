@@ -1601,7 +1601,7 @@ if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ON
   fs.writeFileSync(`${OUT}/v030_difficulty_sim.json`, JSON.stringify(simRuns.map((r) => ({ ...r, waves: r.waves.map((w) => [w.wave, w.t, w.hp]) })), null, 1));
   // v0.3.10: stale since the v0.3.4 shared item / upgrade pool. The v0.3.0 curve itself is unchanged and still steeper on paper (the curve check
   // above passes), but the bot now gets items and upgrades during the run, which lifts survival on the steeper curve to about the legacy level
-  // (v0.3.9 full suite: median new 9 vs old 8, mean 8.94 vs 9.19; the older-build comparison is not reproducible from here). The current
+  // (v0.3.9 full suite: median new 9 vs old 8, mean 8.94 vs 9.19). The current
   // difficulty band is guarded by the later bot checks (v0.3.4 / v0.3.6 / v0.3.7 / v0.3.9: median 4..12), so this one now checks that both
   // curves still end every run, that the current curve is not easier than the legacy one by more than noise (median new <= old + 2,
   // mean new <= 1.15 x old), and that the current median stays inside 4..12.
@@ -2700,6 +2700,47 @@ if (!SKIP_PAD && (V039_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
     await padPress(2, 350);
     const rs = await lootNow();
     check('v0.3.10 swordsman unchanged: X strikes and opens a nearby chest; the prompt still says STRIKE', sw && rs.n === ns + 1 && /STRIKE/.test(ps ?? '') && !/X \/ RT/.test(ps ?? ''), JSON.stringify({ sw, ps, ns, rs }));
+    // v0.3.10: per-character offer pools in every mode / source
+    const pools = await D(() => { const g = window.game, d = g.debug; const out = {};
+      const SWORD = ['stormstroke', 'impasto_slam', 'crosshatch', 'sweeping_stroke', 'paint_vortex', 'charge', 'distance', 'tidal_dash'];
+      const JACK = ['shroud_roll', 'carom_glaze', 'pooling_rounds', 'saturation_point'];
+      const SWORD_T = ['STORMSTROKE', 'IMPASTO SLAM', 'CROSSHATCH', 'SWEEPING STROKE', 'PAINT VORTEX', 'SWIFT TIDE', 'LONG REACH', 'TIDAL CLOAK'];
+      const JACK_T = ['SHROUD ROLL', 'CAROM GLAZE', 'POOLING ROUNDS', 'SATURATION POINT'];
+      for (const hero of ['gunslinger', 'swordsman']) {
+        const bad = hero === 'gunslinger' ? SWORD : JACK; const badT = hero === 'gunslinger' ? SWORD_T : JACK_T; const own = hero === 'gunslinger' ? JACK : SWORD;
+        const r = { arenaCards: 0, arenaBad: [], arenaOwn: 0, arenaIds: [], chestDrops: {}, chestBad: [], boss: {}, shrine: [] };
+        // Arena level-up picks (real pick screen), alternating forced rare attack-upgrade cards
+        d.toTitle(); d.setHero(hero); g.startGame(); g.sim(0.3); d.holdWave(true);
+        for (let k = 0; k < 400; k++) { d.setForceArenaAttack(k % 2 === 0 ? true : null); const cards = d.arenaPick() ?? [];
+          for (const c of cards) { r.arenaCards++; const t = c.title.replace(/^\u2605 /, ''); if (badT.includes(t)) r.arenaBad.push(t); if ((hero === 'gunslinger' ? JACK_T : SWORD_T).includes(t)) r.arenaOwn++; }
+          for (const id of d.offerUpgrades('arena', 3)) r.arenaIds.push(id);
+          const first = document.querySelector('#boon-grid .boon-card'); if (first) first.click(); g.sim(0.02); }
+        d.setForceArenaAttack(null); r.arenaIds = [...new Set(r.arenaIds)]; r.arenaBad = [...new Set(r.arenaBad)];
+        // Islands chests (small / large / free) + secret caches
+        d.toTitle(); d.setHero(hero); d.resetIslands(); d.loadIslands(1337); d.islandSpawns(false); d.setGod(true); g.sim(0.2); d.teleportIsland(4); g.sim(0.3);
+        for (let k = 0; k < 600; k++) { d.setCarried(2000); d.spawnChest(['large', 'small', 'free'][k % 3], 1.5, 0); d.openNearestChest(); const L = d.lootState().lastLoot; if (L) r.chestDrops[L.id] = (r.chestDrops[L.id] ?? 0) + 1; }
+        r.chestBad = Object.keys(r.chestDrops).filter((id) => bad.includes(id)); r.chestOwn = Object.keys(r.chestDrops).filter((id) => own.includes(id));
+        // shrine list (all pages)
+        d.teleportIsland(0); g.sim(0.8); const s0 = d.getIslandState(); d.teleportPlayer(s0.x + 4, s0.z); g.sim(1.0);
+        r.shrine = [...document.querySelectorAll('#upg-list [data-upg]')].map((b) => b.dataset.upg);
+        for (let k = 0; k < 100; k++) r.shrine.push(...d.offerUpgrades('islands', 3));
+        r.shrine = [...new Set(r.shrine)];
+        // boss signature drops on islands 10 / 20 / 30 / 40 + routes
+        for (const isl of [10, 20, 30, 40]) { d.toTitle(); d.setHero(hero); d.resetIslands(); d.loadIslands(1337); d.resetV037Save(); d.islandSpawns(true); d.setGod(true); g.sim(0.2);
+          d.teleportIsland(isl); g.sim(0.3); d.clearEnemies(); d.spawnIslandNow(isl); g.sim(0.1); const b = d.v037().enemies.find((q) => q.boss); d.clearLoot(); d.forceBossKill({ awakened: false }); g.sim(1.0);
+          r.boss[isl] = { role: b && b.role, items: Object.keys(d.lootState().items) }; }
+        out[hero] = r;
+      }
+      return out; });
+    const J = pools.gunslinger, S = pools.swordsman;
+    const bossItems = (r) => Object.values(r.boss).flatMap((b) => b.items);
+    check('v0.3.10 pools: as SPLATTER JACK, 400 Arena level-up picks (incl. rare attack cards), 600 Islands chest opens, the shrine list and the boss signature drops never include a swordsman-only entry (attack upgrades, SWIFT TIDE, LONG REACH, TIDAL CLOAK); his own upgrades still appear',
+      J.arenaCards > 800 && J.arenaBad.length === 0 && !J.arenaIds.some((id) => ['charge', 'distance', 'tidal_dash'].includes(id)) && J.arenaOwn > 0 && J.chestBad.length === 0 && J.chestOwn.length > 0 && !J.shrine.some((id) => ['charge', 'distance', 'tidal_dash'].includes(id))
+        && !bossItems(J).some((id) => ['stormstroke', 'impasto_slam', 'crosshatch', 'sweeping_stroke', 'paint_vortex'].includes(id)),
+      JSON.stringify({ J, boss: bossItems(J) }));
+    check('v0.3.10 pools: as the swordsman, the same sources never include one of SPLATTER JACK\'s 4 upgrades; the swordsman\'s own still appear (PALETTE KNIFE still drops IMPASTO SLAM)',
+      S.arenaCards > 800 && S.arenaBad.length === 0 && S.arenaOwn > 0 && S.chestBad.length === 0 && S.chestOwn.length > 0 && !bossItems(S).some((id) => ['shroud_roll', 'carom_glaze', 'pooling_rounds', 'saturation_point'].includes(id)) && bossItems(S).includes('impasto_slam'),
+      JSON.stringify({ S, boss: bossItems(S) }));
     await D(() => { const d = window.game.debug; d.toTitle(); d.setHero('swordsman'); d.setDecorQuality('high'); });
   }
 }

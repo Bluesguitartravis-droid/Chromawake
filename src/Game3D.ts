@@ -57,7 +57,7 @@ import {
   zeroLevels,
 } from './systems/IslandSave';
 import { IslandsHud } from './systems/IslandsHud';
-import { ALT_ABILITIES, ALT_ABILITY_EQUIPPED, ATTACK_ARENA_CHANCE, ATTACK_DROP_LARGE, attackItems, CROSS_MULT, CROSS_SECS, CURRENT_HERO, FAMILIAR_CD, FAMILIAR_DMG, GLAZE_FRAC, GLAZE_DELAY, GLAZE_REGEN, HOMING_CHAIN, HOMING_DMG, HOMING_RANGE, HOMING_TARGETS, HP_PER_HEART, IMPASTO_DMG, IMPASTO_R, STILL_DELAY, STILL_HPS, STILL_TICK, STORM_CHANCE, STORM_DMG, STORM_JUMP, STORM_RANGE, stormJumps, SWEEP_MULT, SWEEP_WINDOW, TURNCOAT_SECS, turncoatChance, UNDERPAINT_HP, VORTEX_EVERY, VORTEX_PULL, VORTEX_R, VORTEX_SECS, VORTEX_TICK, BUFFS, buffDef, combatStats, crateBuffChance, CombatStats, emptyLoot, FLURRY_MOVE, FLURRY_SECS, gessoSeconds, hyper, luckShift, type LootStore, masterstrokeEvery, STAIN_SECS, STAIN_STEP, STAIN_TICK, iconUrl, itemDef, ITEM_ICONS, itemOdds, ITEMS, MAX_PROC_DEPTH, MISSILE_DAMAGE, PROC_COEF, RARITY_COLORS, RARITY_NAMES, itemFromRarity, presetRarity, rollItem, rollRarity, type ChestKind, type Rarity } from './systems/Loot';
+import { ALT_ABILITIES, ALT_ABILITY_EQUIPPED, ATTACK_ARENA_CHANCE, ATTACK_DROP_LARGE, attackItems, heroItem, CROSS_MULT, CROSS_SECS, CURRENT_HERO, FAMILIAR_CD, FAMILIAR_DMG, GLAZE_FRAC, GLAZE_DELAY, GLAZE_REGEN, HOMING_CHAIN, HOMING_DMG, HOMING_RANGE, HOMING_TARGETS, HP_PER_HEART, IMPASTO_DMG, IMPASTO_R, STILL_DELAY, STILL_HPS, STILL_TICK, STORM_CHANCE, STORM_DMG, STORM_JUMP, STORM_RANGE, stormJumps, SWEEP_MULT, SWEEP_WINDOW, TURNCOAT_SECS, turncoatChance, UNDERPAINT_HP, VORTEX_EVERY, VORTEX_PULL, VORTEX_R, VORTEX_SECS, VORTEX_TICK, BUFFS, buffDef, combatStats, crateBuffChance, CombatStats, emptyLoot, FLURRY_MOVE, FLURRY_SECS, gessoSeconds, hyper, luckShift, type LootStore, masterstrokeEvery, STAIN_SECS, STAIN_STEP, STAIN_TICK, iconUrl, itemDef, ITEM_ICONS, itemOdds, ITEMS, MAX_PROC_DEPTH, MISSILE_DAMAGE, PROC_COEF, RARITY_COLORS, RARITY_NAMES, itemFromRarity, presetRarity, rollItem, rollRarity, type ChestKind, type Rarity } from './systems/Loot';
 import {
   arenaBossAllowed,
   arenaThreat,
@@ -1038,7 +1038,7 @@ export class Game3D {
       saveIslandSave(this.islandSave);
       this.hud.spawnFloatingText(d.x, d.y + 1.6, d.z, `+${xp} XP`, '#FFD27A');
       // v0.3.0: a secret cache also holds a free item (small-chest odds).
-      const it = rollItem('secret', this.stats.luck, Math.random);
+      const it = heroItem(rollItem('secret', this.stats.luck, Math.random), this.player.hero, Math.random);
       this.chestSting('secret', it.rarity, d.where === 'branch' ? 200 : 0);
       this.lastLoot = { id: it.id, name: it.name, rarity: it.rarity, chest: 'secret', cost: 0 };
       this.giveLoot(it.id, 1, false);
@@ -2138,8 +2138,10 @@ export class Game3D {
     else if (enemy.isBoss) rar = rollWeighted(luckShift(BOSS_DROP_WEIGHTS, this.stats.luck + tl * TINT.luckPer), Math.random);
     else if (enemy.isElite && Math.random() < ELITE_DROP_CHANCE * (this.mode === 'islands' ? this.routeModsFor(enemy.islandIndex).eliteDropMult : 1) + tl * TINT.dropAddPer) rar = rollWeighted(luckShift(ELITE_DROP_WEIGHTS, this.stats.luck), Math.random);
     if (!rar) return;
-    const it = sig ?? itemFromRarity(rar, Math.random);
-    if (sig) this.v037log(`drop:${enemy.role}:${sig.id}`);
+    // v0.3.10: a boss signature drop that is the other hero's attack upgrade (THE PALETTE KNIFE drops IMPASTO SLAM) becomes
+    // one of this hero's attack upgrades of the same rarity.
+    const it = heroItem(sig ?? itemFromRarity(rar, Math.random), this.player.hero, Math.random);
+    if (sig) this.v037log(`drop:${enemy.role}:${it.id}`);
     if (enemy.isBoss) this.threatLog.bossDrops.push(rar);
     else this.threatLog.eliteDrops++;
     const milestone = enemy.isBoss && !enemy.randomBoss && this.mode === 'islands';
@@ -3371,7 +3373,7 @@ export class Game3D {
     if (kind === 'free') {
       if (!this.islandSave.chests.includes(pk.def.id)) this.islandSave.chests.push(pk.def.id);
     } else this.runPickups.add(pk.def.id);
-    let it = pk.def.rarity ? itemFromRarity(pk.def.rarity, Math.random) : rollItem(kind, this.stats.luck, Math.random);
+    let it = heroItem(pk.def.rarity ? itemFromRarity(pk.def.rarity, Math.random) : rollItem(kind, this.stats.luck, Math.random), this.player.hero, Math.random);
     // v0.3.6: a large chest may hold a hero ATTACK UPGRADE of its rarity instead.
     if (kind === 'large' && (this.forceAttackDrop || Math.random() < ATTACK_DROP_LARGE)) {
       const pool = attackItems(this.player.hero, it.rarity === 'legendary' ? 'legendary' : 'uncommon');
