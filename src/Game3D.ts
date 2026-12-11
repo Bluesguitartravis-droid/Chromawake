@@ -195,6 +195,8 @@ export class Game3D {
   private recallBlocked = false;
   private islandDeaths = 0;
   private recalls = 0;
+  /** Rendered frames (test hook: input presses wait for frames instead of wall time). */
+  private frameCount = 0;
   private debugIslandSpawns = true;
   private islandsHud!: IslandsHud;
   // ---- v0.2.6 island life ----
@@ -372,6 +374,7 @@ export class Game3D {
   public startLoop(): void {
     const tick = (now: number) => {
       this.rafId = window.requestAnimationFrame(tick);
+      this.frameCount++;
       this.timer.update(now);
       this.pad.poll();
       document.body.classList.toggle('has-pad', this.pad.connected);
@@ -3328,6 +3331,7 @@ export class Game3D {
         },
         // ---- v0.3.6 hooks ----
         simTime: () => self.simTime,
+        frames: () => self.frameCount,
         v036: () => ({ ...self.v036Log, heals: { ...self.v036Log.heals }, hp: self.player.hp, maxHp: self.player.maxHp, overshield: self.player.overshield, overshieldMax: self.player.overshieldMax,
           extraJumps: self.player.extraJumps, airJumpsLeft: self.player.airJumpsLeft, airJumps: self.player.airJumps, saveJumps: self.islandSave.doubleJumps, allies: self.allies.map((a) => ({ id: a.e.id, t: a.t, x: a.e.x, z: a.e.z, kind: a.e.kind, tint: a.e.allyTint })),
           enemies: self.enemies.length, altCd: self.altCd, homing: self.homing ? { ...self.homing } : null, vortex: self.vortex ? { ...self.vortex } : null, marks: [...self.crossMarks.entries()].filter(([, t]) => t > self.simTime).map(([id]) => id),

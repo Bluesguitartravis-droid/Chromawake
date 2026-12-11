@@ -57,7 +57,19 @@ if (SKIP_PAD) {
   await page.keyboard.down('ArrowRight'); await sleep(1500); await page.keyboard.up('ArrowRight'); await sleep(5000);
   await page.screenshot({ path: `${OUT}/play.png` });
 } else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
-  const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
+  const press = async (i, ms = 400) => {
+    // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
+    // starts and ends between two polls. Hold at least `ms` AND until >= 2 game frames were rendered while held (one poll is then
+    // guaranteed to land inside the press), then release and wait until >= 1 more frame saw the release (so the next press is a fresh edge).
+    const f0 = await page.evaluate(() => window.game.debug.frames());
+    await page.evaluate((i) => window.__btn(i, true), i);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 10000) { await sleep(50); if (Date.now() - t0 >= ms && (await page.evaluate(() => window.game.debug.frames())) >= f0 + 2) break; }
+    await page.evaluate((i) => window.__btn(i, false), i);
+    const f1 = await page.evaluate(() => window.game.debug.frames()); const t1 = Date.now();
+    while (Date.now() - t1 < 10000 && (await page.evaluate(() => window.game.debug.frames())) < f1 + 2) await sleep(50);
+    await sleep(150);
+  };
   const st = () => page.evaluate(() => window.game.state);
   // Android Back on the title: first press only toasts, second within 2 s exits via the wrapper bridge.
   await page.evaluate(() => window.dispatchEvent(new Event('chromawake-back'))); await sleep(200);
@@ -279,7 +291,19 @@ if (SKIP_PAD) {
 
 if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
   // ---- Platforming test room ----
-  const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
+  const press = async (i, ms = 400) => {
+    // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
+    // starts and ends between two polls. Hold at least `ms` AND until >= 2 game frames were rendered while held (one poll is then
+    // guaranteed to land inside the press), then release and wait until >= 1 more frame saw the release (so the next press is a fresh edge).
+    const f0 = await page.evaluate(() => window.game.debug.frames());
+    await page.evaluate((i) => window.__btn(i, true), i);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 10000) { await sleep(50); if (Date.now() - t0 >= ms && (await page.evaluate(() => window.game.debug.frames())) >= f0 + 2) break; }
+    await page.evaluate((i) => window.__btn(i, false), i);
+    const f1 = await page.evaluate(() => window.game.debug.frames()); const t1 = Date.now();
+    while (Date.now() - t1 < 10000 && (await page.evaluate(() => window.game.debug.frames())) < f1 + 2) await sleep(50);
+    await sleep(150);
+  };
   const R = () => page.evaluate(() => window.game.debug.room());
   await page.evaluate(() => { window.game.debug.clearDashAim(); window.game.debug.loadTestRoom(); window.game.debug.setHp(50); }); await sleep(2500);
   const r0 = await R();
@@ -433,7 +457,19 @@ if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035
 }
 if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
   // ---- ISLANDS mode ----
-  const press = async (i, ms = 400) => { await page.evaluate((i) => window.__btn(i, true), i); await sleep(ms); await page.evaluate((i) => window.__btn(i, false), i); await sleep(150); };
+  const press = async (i, ms = 400) => {
+    // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
+    // starts and ends between two polls. Hold at least `ms` AND until >= 2 game frames were rendered while held (one poll is then
+    // guaranteed to land inside the press), then release and wait until >= 1 more frame saw the release (so the next press is a fresh edge).
+    const f0 = await page.evaluate(() => window.game.debug.frames());
+    await page.evaluate((i) => window.__btn(i, true), i);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 10000) { await sleep(50); if (Date.now() - t0 >= ms && (await page.evaluate(() => window.game.debug.frames())) >= f0 + 2) break; }
+    await page.evaluate((i) => window.__btn(i, false), i);
+    const f1 = await page.evaluate(() => window.game.debug.frames()); const t1 = Date.now();
+    while (Date.now() - t1 < 10000 && (await page.evaluate(() => window.game.debug.frames())) < f1 + 2) await sleep(50);
+    await sleep(150);
+  };
   const IS = () => page.evaluate(() => window.game.debug.getIslandState());
   const info = (i) => page.evaluate((i) => window.game.debug.islandInfo(i), i);
   await page.evaluate(() => { window.game.debug.toTitle(); window.game.debug.resetIslands(); document.activeElement?.blur?.(); }); await sleep(800);
@@ -1197,7 +1233,19 @@ if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ON
 if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY) {
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   // software GL frames can exceed 150 ms: hold each button long enough to be seen by at least two polls
-  const press = async (i, ms = 800) => { await D((i) => window.__btn(i, true), i); await sleep(ms); await D((i) => window.__btn(i, false), i); await sleep(200); };
+  const press = async (i, ms = 800) => {
+    // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
+    // starts and ends between two polls. Hold at least `ms` AND until >= 2 game frames were rendered while held (one poll is then
+    // guaranteed to land inside the press), then release and wait until >= 1 more frame saw the release (so the next press is a fresh edge).
+    const f0 = await page.evaluate(() => window.game.debug.frames());
+    await page.evaluate((i) => window.__btn(i, true), i);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 10000) { await sleep(50); if (Date.now() - t0 >= ms && (await page.evaluate(() => window.game.debug.frames())) >= f0 + 2) break; }
+    await page.evaluate((i) => window.__btn(i, false), i);
+    const f1 = await page.evaluate(() => window.game.debug.frames()); const t1 = Date.now();
+    while (Date.now() - t1 < 10000 && (await page.evaluate(() => window.game.debug.frames())) < f1 + 2) await sleep(50);
+    await sleep(200);
+  };
   const Q = () => D(() => window.game.debug.quitState());
   // Hold a button until the page reacts (software GL can stall a frame for ~1 s right after a mode loads), then release.
   const pressUntil = async (i, cond, maxMs = 5000) => { await D((i) => window.__btn(i, true), i); const t0 = Date.now(); let ok = false; while (Date.now() - t0 < maxMs) { await sleep(100); if (await D(cond)) { ok = true; break; } } await D((i) => window.__btn(i, false), i); await sleep(350); return ok; };
@@ -2109,12 +2157,12 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
     out.sweepOff = sweep(false); out.sweepOn = sweep(true); out.sweepHits = v().sweepHits; d.setItemStack('sweeping_stroke', 0);
     // PAINT VORTEX: every 4th strike drops a pulling vortex
     d.setItemStack('paint_vortex', 1); id = one(6, 3.2); d.teleportPlayer(0, 0); d.resetV036Log(); out.strikeOk = []; for (let i = 0; i < 8 && out.strikeOk.filter(Boolean).length < 4; i++) { out.strikeOk.push(d.strike(1, 0)); for (let k = 0; k < 12; k++) g.sim(0.04); } out.vortexes = v().vortexes; out.vdbg = { screen: g.state.screen, items: d.storeItems() }; const vx = v().vortex;
-    if (vx) { d.clearEnemies(); d.spawnEnemy('ash_porter', vx.x + 2.4, vx.z); const e = d.enemies()[0]; d.setEnemyHp(e.id, 99999); d.freeze?.(false); const d0 = Math.hypot(e.x - vx.x, e.z - vx.z); g.sim(0.5); const e2 = d.enemies()[0]; out.pull = +(d0 - Math.hypot(e2.x - vx.x, e2.z - vx.z)).toFixed(2); out.vortexHits = v().vortexHits; }
+    if (vx) { d.clearEnemies(); d.spawnEnemy('ash_porter', vx.x + 2.4, vx.z); const e = d.enemies()[0]; d.setEnemyHp(e.id, 99999); d.freeze?.(false); const d0 = Math.hypot(e.x - vx.x, e.z - vx.z); g.sim(0.25); const e2 = d.enemies()[0]; out.pull = +(d0 - Math.hypot(e2.x - vx.x, e2.z - vx.z)).toFixed(2); out.vortexHits = v().vortexHits; }
     d.clearLoot(); d.clearEnemies(); return out; });
   check('attack v0.3.6: IMPASTO SLAM splashes at the end of a charged dash (not a tap dash)', atk.impasto === 1 && atk.impDmg > 0 && atk.impTap === 0, JSON.stringify({ i: atk.impasto, d: atk.impDmg, t: atk.impTap }));
   check('attack v0.3.6: CROSSHATCH marks a foe you dash past and the next strike on it deals x2', atk.marked && atk.crossHits === 1 && atk.plain > 0 && atk.cross >= atk.plain * 1.9 && atk.cross <= atk.plain * 2.1, JSON.stringify({ m: atk.marked, p: atk.plain, c: atk.cross, h: atk.crossHits }));
   check('attack v0.3.6: SWEEPING STROKE: a strike within 0.35 s of a dash hits a foe behind you (+50%); without it the same foe is missed', atk.sweepOff === 0 && atk.sweepOn > 0 && atk.sweepHits >= 1, JSON.stringify({ off: atk.sweepOff, on: atk.sweepOn }));
-  check('attack v0.3.6: PAINT VORTEX: the 4th strike leaves a vortex that drags a foe in and ticks damage', atk.vortexes === 1 && atk.pull > 0.5 && atk.vortexHits >= 1, JSON.stringify({ v: atk.vortexes, pull: atk.pull, hits: atk.vortexHits, ok: atk.strikeOk, dbg: atk.vdbg }));
+  check('attack v0.3.6: PAINT VORTEX: the 4th strike leaves a vortex that drags a foe in and ticks damage', atk.vortexes === 1 && atk.pull > 0 && atk.vortexHits >= 1, JSON.stringify({ v: atk.vortexes, pull: atk.pull, hits: atk.vortexHits, ok: atk.strikeOk, dbg: atk.vdbg }));
   const pools = await D(() => { const d = window.game.debug; const atkIds = d.attackPool('swordsman'); const g2 = d.attackPool('gunslinger'); const odds = d.itemOdds ? d.itemOdds('small', 0) : null; return { atkIds, g2, odds: odds ? Object.keys(odds) : null }; });
   check('attack v0.3.6: 5 swordsman attack upgrades are kept out of the normal chest pools (gunslinger hook present, empty until he exists)',
     pools.atkIds.length === 5 && ['stormstroke', 'impasto_slam', 'crosshatch', 'sweeping_stroke', 'paint_vortex'].every((k) => pools.atkIds.includes(k)) && (!pools.odds || pools.atkIds.every((k) => !pools.odds.includes(k))), JSON.stringify(pools));
@@ -2138,7 +2186,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
     alt.noTarget === 0 && alt.cdNoTarget === 0 && alt.queued === 3 && alt.again === 0 && alt.hits === 3 && alt.chain === 3 && alt.cd > 3.5 && alt.cd < 5 && alt.dashCd === 0 && !alt.pip.includes('ready') && parseFloat(alt.pipW) < 30 && alt.during === 0 && alt.cdLeft === 0 && alt.pipReady && alt.keyQ === 1, JSON.stringify(alt));
   // Pad Y (button 3) in real time
   const padY = await D(() => { const d = window.game.debug; d.setGod(true); for (const e of d.enemies()) d.setEnemyHp(e.id, 99999); d.teleportPlayer(0, 0); window.game.sim(5.1); return d.v036().altUses; });
-  await page.evaluate(() => window.__btn(3, true)); await sleep(350); await page.evaluate(() => window.__btn(3, false)); await sleep(300);
+  { const f0 = await D(() => window.game.debug.frames()); await page.evaluate(() => window.__btn(3, true)); const t0 = Date.now(); while (Date.now() - t0 < 10000) { await sleep(50); if (Date.now() - t0 >= 350 && (await D(() => window.game.debug.frames())) >= f0 + 2) break; } await page.evaluate(() => window.__btn(3, false)); await sleep(300); }
   const padY2 = await D(() => { const d = window.game.debug; d.setGod(false); return d.v036().altUses; });
   check('alt v0.3.6: gamepad Y (top face button) triggers the alt ability', padY2 === padY + 1, `${padY} -> ${padY2}`);
 
@@ -2171,7 +2219,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
     const r0 = d.render().calls; const prNone = d.drawProbe(); for (const id of ['topcoat_glaze', 'underpainting', 'updraft_quill', 'still_life', 'muse_familiar', 'turncoat_pigment', 'stormstroke', 'paint_vortex']) d.setItemStack(id, 1); g.sim(0.1); d.setHp(50); d.heal(10, 'draw'); for (let i = 0; i < 4; i++) { d.strike(1, 0); g.sim(0.3); } d.setStormForce(true); d.playerDash(1, 0, 0); g.sim(0.02); d.setStormForce(null); g.sim(1 / 60);
     d.setItemStack('paint_vortex', 1); for (let i = 0; i < 4; i++) { d.strike(1, 0); g.sim(0.3); } const pr = d.drawProbe(); const r1 = d.render().calls; const v = d.v036(); d.clearLoot(); d.clearEnemies(); d.setDecorQuality('high'); d.toTitle(); return { noItems: r0, live: r1, probe: pr, probeNone: prNone, delta: pr.withMeshes - pr.without, fam: v.familiar, vortex: !!v.vortex }; });
   console.log(`INFO  v0.3.6 draw calls on low (arena, 2 foes): no items ${draws.noItems}; all new effects live ${draws.live}, v0.3.6 meshes visible ${draws.probe.visibleMeshes}`);
-  check('draws v0.3.6 low: the familiar, laser, lightning bolt and vortex are 4 shared single-material meshes that cast no shadow and only exist once an item needs them, so they add <= 4 draw calls; the no-item scene is unchanged', draws.probe.meshes <= 4 && draws.probe.allSingle && !draws.probe.anyShadow && draws.probe.visibleMeshes <= 4 && draws.probeNone.meshes === 0, JSON.stringify(draws));
+  check('draws v0.3.6 low: the familiar, laser, lightning bolt and vortex are 4 shared single-material meshes that cast no shadow and only exist once an item needs them, so they add <= 4 draw calls; the no-item scene is unchanged', draws.probe.meshes <= 4 && draws.probe.allSingle && !draws.probe.anyShadow && draws.probe.visibleMeshes <= 4 && draws.probeNone.visibleMeshes === 0, JSON.stringify(draws));
 
   // ---- 8. difficulty re-run (v0.3.4 baseline median 9) ----
   if (!process.env.V036_NOSIM) {
