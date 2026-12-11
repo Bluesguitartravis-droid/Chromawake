@@ -6,3 +6,4 @@ Started 22:12 PT Dec 10.
 - [x] 22:28 v0311b: 3 fails -> real bug: loadIslandSave dropped metaXp/runs/bestIsland/runCleared (fixed); draw test reworked
 - [ ] 22:30 v0311c running (evidence-tmp/v0311c.log); v039-only (NOSIM) running (evidence-tmp/v039r.log); APK 0.3.11/23 built ok
 - [ ] next: final v0311 with sim -> evidence/, release
+- [x] RELEASED v0.3.11 / 23 at 189e028 (22:35 PT); latest=v0.3.11, body versionCode: 23, asset sha matches; /workspace/chromawake-v0.3.11.apk
