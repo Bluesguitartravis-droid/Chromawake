@@ -18,3 +18,6 @@
 - [ ] v0.3.9 difficulty sim: Jack median 13 / 15 / 14 across runs a/b/c (release 12)
 - [ ] full suite rerun -> evidence-tmp/v0310-full2.log (first full run stopped at 244 PASS, fails: hero-red, pause B resume timing)
 - [ ] release
+- [x] 21:35 previous run started full suite #3 -> evidence-tmp/v0310-full3.log (still running after the cutoff)
+- [ ] resumed 21:37: targeted probe (pause block + v0.3.2 pause inventory + v0.3.9/v0.3.10 blocks) -> evidence-tmp/pause-probe/run1.log
+      pause B test PASSED in run1 (held samples all resumed, no charge/dash)
