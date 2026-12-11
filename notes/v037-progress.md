@@ -1,6 +1,5 @@
 # v0.3.7 progress
-- [x] src/systems/Routes.ts (fork/route mods, boss defs, VARNISHER, TINTED numbers)
-- [x] src/systems/BossBrains.ts (4 boss brains, varnisher kite, shared fx)
-- [x] Enemy3D hooks (brain, shieldMult, untouchable, vulnMult, colorShift, glow)
-- [ ] Game3D integration (spawnIsland bosses/buffer/route/tinted; fork card; elevator; tinted chip; save fields)
-- [ ] tests --v037-only, evidence, version bump 0.3.7/19, notes, release
+- [x] Routes.ts, BossBrains.ts, Enemy3D hooks, Game3D integration, save fields + migration
+- [x] --v037-only tests (25 checks), evidence/v037_*.png, difficulty sim (median 10)
+- [x] version 0.3.7 / 19, release-notes/v0.3.7.md
+- [ ] full suite run at the end (not done in the v0.3.7 executor window)
