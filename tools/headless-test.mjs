@@ -577,7 +577,8 @@ if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ON
     const st1 = d.getIslandState();
     return { deaths: [st0.deaths, st1.deaths], carried: [st0.carried, st1.carried], cur: st1.cur, home: st1.home, hp: st1.hp, maxHp: st1.maxHp, banked: [st0.banked, st1.banked] };
   });
-  check('islands: death loses carried XP (banked kept) and respawns at home with full HP', death.deaths[1] === death.deaths[0] + 1 && death.carried[0] > 0 && death.carried[1] === 0 && death.cur === death.home && death.hp === death.maxHp && death.banked[0] === death.banked[1], JSON.stringify(death));
+  // v0.3.11: death ends the run - banked XP moves into the meta bank (so banked reads 0 after), home resets to island 0.
+  check('islands: death loses carried XP and respawns at home (island 0, new run) with full HP', death.deaths[1] === death.deaths[0] + 1 && death.carried[0] > 0 && death.carried[1] === 0 && death.cur === death.home && death.home === 0 && death.hp === death.maxHp && death.banked[1] === 0, JSON.stringify(death));
 
   // Difficulty ramps with island index (table + actual spawns).
   const dTab = await page.evaluate(() => [1, 3, 5, 9, 13, 21].map((i) => window.game.debug.islandInfo(i).difficulty));
@@ -2777,13 +2778,13 @@ if (!SKIP_PAD && (V0311_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !G
     d.setFire(false); d.setItemStack('linseed_oil', 0); d.setGunAim(null); return { base, fast, maxAlive, pool: v.boltPool, atk: v.atkSpeed, overflow: v.gunOverflow }; }, AR);
   check('v0.3.11 Jack: fire rate scales past the old cap (40 LINSEED + RAPID FIRE ~30 shots/s), the bolt pool (160) never starves, extra speed past the floor becomes bolt damage', gun.fast >= gun.base * 3 && gun.pool >= 160 && gun.maxAlive < gun.pool && gun.overflow > 1, JSON.stringify(gun));
   const sw = await D((s) => { window.__hero = 'swordsman'; eval(s); const g = window.game, d = g.debug; d.spawnEnemy('ash_porter', 1.4, 0); for (const e of d.enemies()) d.setEnemyHp(e.id, 1e9);
-    const strikes = (n) => { d.setItemStack('linseed_oil', n); g.sim(0.05); const e0 = d.enemies()[0].hp; let c = 0; for (let k = 0; k < 120; k++) { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyJ' })); g.sim(1 / 53); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyJ' })); g.sim(1 / 53); } return { dmg: e0 - d.enemies()[0].hp, atk: d.v0311().atkSpeed, ov: d.v0311().strikeOverflow }; };
+    const strikes = (n) => { d.setItemStack('linseed_oil', n); g.sim(0.05); const e0 = d.enemies()[0].hp; let c = 0; const id = d.enemies()[0].id; for (let k = 0; k < 120; k++) { d.pinEnemy(id, 1.4, 0); d.teleportPlayer(0, 0); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyJ' })); g.sim(1 / 53); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyJ' })); g.sim(1 / 53); } return { dmg: e0 - d.enemies()[0].hp, atk: d.v0311().atkSpeed, ov: d.v0311().strikeOverflow }; };
     const a = strikes(0), b = strikes(15), c = strikes(60); d.setItemStack('linseed_oil', 0); return { a, b, c }; }, AR);
   check('v0.3.11 swordsman: strike DPS keeps rising with attack speed at 53 fps (x1 < x2.6 < x5+; past the x3 swing cap it turns into strike damage, no skipped hits)', sw.a.dmg > 0 && sw.b.dmg > sw.a.dmg * 1.5 && sw.c.dmg > sw.b.dmg * 1.15 && sw.c.ov > 1, JSON.stringify(sw));
   // ---- 3. TTK per Tinted level ----
   const ttk = await D((s) => { window.__hero = 'swordsman'; eval(s); const g = window.game, d = g.debug; const out = {};
     for (const isl of [5, 25, 68]) for (const t of [0, 1, 2, 4]) { d.setTinted(t); d.teleportIsland(isl); g.sim(0.2); d.clearEnemies(); d.islandSpawns(true); d.spawnIslandNow(isl); d.islandSpawns(false); g.sim(0.05);
-      const es = d.v037().enemies.filter((e) => !e.boss && e.kind === 'ash_porter'); const e = es[0] || d.v037().enemies.find((q) => !q.boss); if (!e) continue; const pr = d.probeHit(e.id);
+      const es = d.v037().enemies.filter((e) => !e.boss && e.kind === 'ash_porter' && e.role !== 'buffer' && e.shield === 1 && !e.elite); const e = es[0] || d.v037().enemies.find((q) => !q.boss); if (!e) continue; const pr = d.probeHit(e.id);
       out[`${isl}:${t}`] = { hits: Math.ceil(pr.maxHp / Math.max(1, pr.dealt)), maxHp: pr.maxHp, dealt: pr.dealt, dmg: +pr.dmg.toFixed(2), atkRate: +pr.attackRate.toFixed(2) }; }
     d.setTinted(0); return out; }, ISL);
   console.log(`INFO  v0.3.11 TTK (base swordsman hits to kill, island:tinted): ${JSON.stringify(ttk)}`);
@@ -2794,7 +2795,7 @@ if (!SKIP_PAD && (V0311_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !G
   // ---- 4. patterns ----
   const pat = await D((s) => { window.__hero = 'swordsman'; eval(s); const g = window.game, d = g.debug; d.setPatternsOff(false); d.teleportIsland(25); g.sim(0.2); d.clearEnemies(); const st = d.getIslandState();
     d.spawnEnemy('dock_capstan', st.x + 4, st.z); const id = d.enemies()[0].id; d.setEnemyHp(id, 1e9); const plans = d.v0311().plans; const out = { plan: plans[0]?.plan?.kinds ?? null, kinds: {} };
-    for (const k of ['slam', 'shock', 'spiral', 'burst', 'beam']) { d.setPatternsOff(true); d.setPatternsOff(false); d.castPattern(id, k); g.sim(0.25); const tel = d.v0311().patterns; let fired = 0, maxShots = 0; for (let q = 0; q < 60; q++) { g.sim(1 / 30); const p = d.v0311().patterns; fired = p.log.fired; maxShots = Math.max(maxShots, p.shots); } out.kinds[k] = { telCircles: tel.circles, telLines: tel.lines, hold: d.v0311().plans[0]?.hold, fired, maxShots }; }
+    for (const k of ['slam', 'shock', 'spiral', 'burst', 'beam']) { d.setPatternsOff(true); d.setPatternsOff(false); d.castPattern(id, k); g.sim(0.25); const tel = d.v0311().patterns; const hold0 = d.v0311().plans[0]?.hold; let fired = 0, maxShots = 0; for (let q = 0; q < 60; q++) { g.sim(1 / 30); const p = d.v0311().patterns; fired = p.log.fired; maxShots = Math.max(maxShots, p.shots); } out.kinds[k] = { telCircles: tel.circles, telLines: tel.lines, hold: hold0, fired, maxShots }; }
     d.setPatternsOff(false); return out; }, ISL);
   check('v0.3.11 patterns: an LV 25 capstan gets the ground slam; slam / shock / spiral / burst show a ground circle and beam a line before firing, the foe holds still while it winds up, and every pattern fires projectiles', JSON.stringify(pat.plan) === '["slam"]' && ['slam', 'shock', 'spiral', 'burst'].every((k) => pat.kinds[k].telCircles > 0 && pat.kinds[k].fired > 0) && pat.kinds.beam.telLines > 0 && pat.kinds.beam.fired > 0 && pat.kinds.slam.hold === 1, JSON.stringify(pat));
   const plansT = await D(() => { const g = window.game, d = g.debug; const r = {}; for (const t of [0, 2]) { d.setTinted(t); d.teleportIsland(5); g.sim(0.1); d.clearEnemies(); const st = d.getIslandState(); d.spawnEnemy('rope_wight', st.x + 4, st.z); r[t] = d.v0311().plans[0]?.plan ?? null; } d.setTinted(0); d.clearEnemies(); return r; });

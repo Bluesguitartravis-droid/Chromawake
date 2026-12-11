@@ -1416,7 +1416,8 @@ export class Game3D {
   public patternsOff = false;
   /** v0.3.11 telegraphed patterns: plan per foe, cooldowns, projectiles. */
   private patternPlan(e: Enemy3D) {
-    const lvl = this.mode === 'islands' && e.islandIndex >= 0 ? e.islandIndex + this.routeModsFor(e.islandIndex).levelShift : 0;
+    const ii = e.islandIndex >= 0 ? e.islandIndex : this.curIsland;
+    const lvl = this.mode === 'islands' && ii >= 0 ? ii + this.routeModsFor(ii).levelShift : 0;
     return patternPlanFor({ boss: e.isBoss, elite: e.isElite, kind: e.kind, role: e.role, level: lvl, tinted: this.mode === 'islands' ? this.islandSave.tinted : 0, arenaWave: this.wave, mode: this.mode });
   }
 
@@ -5102,6 +5103,7 @@ export class Game3D {
         wipeAllSaveData: () => self.wipeAllSaveData(),
         setRunCleared: (n: number) => { self.islandSave.runCleared = n; },
         breakShield: () => { self.player.shieldActive = false; },
+        pinEnemy: (id: number, x: number, z: number) => { const e = self.enemies.find((q) => q.id === id); if (e) { e.x = x; e.z = z; e.vx = e.vz = 0; } },
         setPlayerAir: (x: number, y: number, z: number) => { const p = self.player; p.x = x; p.z = z; p.y = y; p.vy = 0; p.grounded = false; if (self.mode === 'islands') self.updateIslandWindow(x); },
         islandGeo: (i: number) => { const isl = self.islands!.get(i); return { cx: isl.center.x, cz: isl.center.z, top: isl.top, minX: isl.main.minX, maxX: isl.main.maxX, minZ: isl.main.minZ, maxZ: isl.main.maxZ }; },
         heroPowerAt: (lvl: number, tinted: number) => heroPower(lvl) * tintedHeroDmg(tinted),
