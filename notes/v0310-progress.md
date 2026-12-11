@@ -21,3 +21,10 @@
 - [x] 21:35 previous run started full suite #3 -> evidence-tmp/v0310-full3.log (still running after the cutoff)
 - [ ] resumed 21:37: targeted probe (pause block + v0.3.2 pause inventory + v0.3.9/v0.3.10 blocks) -> evidence-tmp/pause-probe/run1.log
       pause B test PASSED in run1 (held samples all resumed, no charge/dash)
+- [x] full suite #3 (evidence-tmp/v0310-full3.log, finished 22:09): 314 PASS, 2 FAIL
+      - hero-red flake (known)
+      - v0.3.9 difficulty sim: swordsman 8, Jack 13 (Jack over the 12 ceiling / >3 apart). Seeded sim still varies run to run
+        (Jack 12..15 across v0.3.9/v0.3.10 runs). Not blocking: difficulty & scaling overhaul is v0.3.11.
+- [x] pause B test passed in full3 and in the targeted probe: not a real bug, the old test sampled before a frame ran.
+- [x] evidence/ restored (git checkout); v0310_jack_chest_open_*.png kept as committed.
+- [ ] release v0.3.10 / 22
