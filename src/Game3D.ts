@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { soundManager } from './audio';
 import type { IslandSfxKey, SfxKey } from './audio';
-import { ARENA_HALF_D, ARENA_HALF_W, DASH_CONFIG, getWaveSpawns, PALETTE, PLAYER_CONFIG } from './constants';
+import { ARENA_HALF_D, ARENA_HALF_W, DASH_CONFIG, getWaveSpawns, GUN_CONFIG, PALETTE, PLAYER_CONFIG, ROLL_CONFIG } from './constants';
+import { Bolts, type Bolt, type BoltTarget } from './systems/Bolts';
+import { CAROM_DMG, CAROM_RANGE, HEROES, type HeroId, POOL_CHANCE, POOL_MAX, POOL_R, POOL_SECS, POOL_SLOW, SAT_DMG, SAT_HITS, SAT_R, SAT_WINDOW } from './systems/Loot';
 import { Enemy3D, RopeProjectile3D, SHOCK_CLEAR_HEIGHT } from './entities/Enemy3D';
 import { Player3D } from './entities/Player3D';
 import { DiagOverlay } from './diagnostics';
@@ -237,6 +239,24 @@ export class Game3D {
   private chestsOpened = 0;
   // ---- v0.3.0 loot / crit / procs ----
   private missiles = new Missiles();
+  // ---- v0.3.9 SPLATTER JACK ----
+  private bolts = new Bolts();
+  private gunCd = 0;
+  private gunSide = 0;
+  private rapidT = 0;
+  private shroudT = 0;
+  private shroudPhantoms = new Map<number, { x: number; z: number; a: number }>();
+  private puddles: { x: number; z: number; y: number; t: number }[] = [];
+  private satHits = new Map<number, { n: number; t: number }>();
+  private debugGunAim: { x: number; z: number } | null = null;
+  private debugFire = false;
+  private mouseNdc: { x: number; y: number } | null = null;
+  private mouseHeld = false;
+  private lastAimDir = { x: 0, z: 1 };
+  private heroPickEl: HTMLElement | null = null;
+  private heroPickMode: 'islands' | 'arena' | null = null;
+  private heroPickIdx = 0;
+  private v039Log = { shots: 0, hits: 0, autoAimed: 0, caroms: 0, puddles: 0, saturations: 0, shrouds: 0, shroudResets: 0, shroudBlocked: 0, rapid: 0, rolls: 0, lastAim: { x: 0, z: 1 }, lastAuto: false };
   private updateUi = new UpdateUi();
   private stats: CombatStats = { damageMult: 1, atkSpeed: 1, critChance: 0, critMult: 1.75, xpMult: 1, magnet: 0, luck: 0, moveSpeed: 1, jump: 1 };
   private critMode: 'random' | 'always' | 'never' = 'random';
@@ -313,7 +333,7 @@ export class Game3D {
 
     this.arena = new HarborArena(this.scene, this.models);
     this.player = new Player3D(this.scene, this.models);
-    this.scene.add(this.bloom.mesh, this.motes.points, this.missiles.group);
+    this.scene.add(this.bloom.mesh, this.motes.points, this.missiles.group, this.bolts.mesh);
     // v0.3.0 updater: one (6 h cached) check at launch on the title screen. Automated browsers (headless tests) skip it.
     if (!navigator.webdriver) {
       window.setTimeout(() => {
@@ -325,7 +345,7 @@ export class Game3D {
     });
     document.getElementById('btn-leave-room')?.addEventListener('click', () => this.leaveMode());
     document.getElementById('btn-islands')?.addEventListener('click', () => {
-      if (this.screenState === 'title') this.loadIslands();
+      if (this.screenState === 'title') this.openHeroPick('islands');
     });
     document.getElementById('btn-decor')?.addEventListener('click', () => this.cycleDecorQuality());
     document.getElementById('btn-painterly')?.addEventListener('click', () => this.togglePainterly());
@@ -350,7 +370,7 @@ export class Game3D {
     );
 
     this.hud = new DomHud({
-      onStart: () => this.startGame(),
+      onStart: () => this.openHeroPick('arena'),
       onRestart: () => this.restartRun(),
       onToggleMute: () => {
         soundManager.unlock();
@@ -367,6 +387,7 @@ export class Game3D {
       onPickBoon: (id) => this.selectBoon(id),
     });
 
+    this.setHero(Game3D.loadHero(), false);
     this.handleResize();
     this.bindInputs();
     this.registerWindowGameHandle();
@@ -464,10 +485,27 @@ export class Game3D {
       this.keysJustPressed.clear();
     });
 
+    // v0.3.9: SPLATTER JACK aims at the mouse cursor and fires while the left button is held.
+    this.canvas.addEventListener('pointermove', (ev) => {
+      if (ev.pointerType !== 'mouse') return;
+      const rect = this.canvas.getBoundingClientRect();
+      this.mouseNdc = { x: ((ev.clientX - rect.left) / rect.width) * 2 - 1, y: -(((ev.clientY - rect.top) / rect.height) * 2 - 1) };
+    });
+    window.addEventListener('pointerup', () => {
+      this.mouseHeld = false;
+    });
     this.canvas.addEventListener('pointerdown', (ev) => {
       soundManager.unlock();
       if (this.screenState !== 'playing' || this.paused) return;
       if (ev.button !== 0) return;
+      if (this.player.hero === 'gunslinger') {
+        if (ev.pointerType === 'mouse') {
+          const rect = this.canvas.getBoundingClientRect();
+          this.mouseNdc = { x: ((ev.clientX - rect.left) / rect.width) * 2 - 1, y: -(((ev.clientY - rect.top) / rect.height) * 2 - 1) };
+          this.mouseHeld = true;
+        }
+        return;
+      }
 
       const rect = this.canvas.getBoundingClientRect();
       const ndcX = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
@@ -720,6 +758,10 @@ export class Game3D {
     soundManager.unlock();
     soundManager.play('ui_click', 0.85);
     this.islandSave = loadIslandSave();
+    if (this.islandSave.hero !== this.player.hero) {
+      this.islandSave.hero = this.player.hero; // v0.3.9: the save records who is playing it
+      saveIslandSave(this.islandSave);
+    }
     if (seed !== undefined && seed !== this.islandSave.seed) {
       this.islandSave.seed = seed;
       saveIslandSave(this.islandSave);
@@ -1846,6 +1888,9 @@ export class Game3D {
   private clearEntities(): void {
     this.bossFx?.reset();
     this.missiles.clear();
+    this.bolts.clear();
+    this.puddles = [];
+    this.satHits.clear();
     this.trailPts = [];
     this.lastHitInfo.clear();
     for (const e of this.enemies) e.destroy();
@@ -1992,6 +2037,11 @@ export class Game3D {
 
   private enemyHitsPlayer(enemy: Enemy3D, dirX: number, dirZ: number): void {
     if (this.godMode) return; // test hook
+    if (this.shroudT > 0) {
+      // SHROUD ROLL: foes have lost track of him; nothing they throw is aimed at him.
+      this.v039Log.shroudBlocked++;
+      return;
+    }
     const outcome = this.player.takeHit(dirX, dirZ, Math.round(Math.max(1, enemy.damage) * HP_PER_HEART));
     if (outcome !== 'invuln') this.interruptRecall();
     if (outcome === 'shield_blocked') {
@@ -2133,7 +2183,7 @@ export class Game3D {
     this.screenState = 'boon';
     setTouchControls(false);
     const lv = this.upgradeLevels();
-    const offer = offerUpgrades(lv, 'arena', Math.random, 3);
+    const offer = offerUpgrades(lv, 'arena', Math.random, 3, this.player.hero);
     const cards: { id: string; title: string; subtitle: string; accent: number; accentCss: string }[] = offer.map((u) => ({
       id: u.id as string,
       title: u.name,
@@ -2144,7 +2194,7 @@ export class Game3D {
     // v0.3.6: from wave 3, a rare chance that one card is a hero ATTACK UPGRADE (an item).
     const rare = this.forceArenaAttack ?? (this.wave >= 3 && Math.random() < ATTACK_ARENA_CHANCE);
     if (rare) {
-      const pool = attackItems(CURRENT_HERO);
+      const pool = attackItems(this.player.hero);
       const it = pool[Math.floor(Math.random() * pool.length) % pool.length];
       const card = { id: `item:${it.id}`, title: `★ ${it.name}`, subtitle: `ATTACK UPGRADE · ${it.desc}`, accent: parseInt(RARITY_COLORS[it.rarity].slice(1), 16), accentCss: RARITY_COLORS[it.rarity] };
       if (cards.length >= 3) cards[2] = card;
@@ -2191,8 +2241,12 @@ export class Game3D {
     if (this.screenState === 'title') {
       this.player.updateIdleOnly(dt, this.simTime);
       this.arena.update(dt, this.simTime, this.vib.level, 0, 0);
-      if (this.consumeJustPressed('Enter') || this.consumeJustPressed('Space')) {
-        this.loadIslands(); // ISLANDS is the default title option
+      if (this.heroPickMode) {
+        if (this.consumeJustPressed('ArrowLeft') || this.consumeJustPressed('KeyA')) this.moveHeroPick(-1);
+        if (this.consumeJustPressed('ArrowRight') || this.consumeJustPressed('KeyD')) this.moveHeroPick(1);
+        if (this.consumeJustPressed('Escape')) this.closeHeroPick();
+      } else if (this.consumeJustPressed('Enter') || this.consumeJustPressed('Space')) {
+        this.openHeroPick('islands'); // ISLANDS is the default title option
       }
       this.keysJustPressed.clear();
       this.updateCamera(dt);
@@ -2294,8 +2348,12 @@ export class Game3D {
     this.altCd = Math.max(0, this.altCd - dt);
     // v0.3.6 alt ability: gamepad Y (top face button) / keyboard Q.
     if (altKey || (this.pad.connected && this.pad.consume('y'))) this.useAltAbility();
-    if (!this.homing) this.updateDashInput(dt, dashHeld, dashAim);
-    if (strikePressed && !this.homing) {
+    const jack = this.player.hero === 'gunslinger';
+    if (jack) {
+      this.updateRollInput(dashHeld, moveX, moveZ);
+      this.updateGun(dt);
+    } else if (!this.homing) this.updateDashInput(dt, dashHeld, dashAim);
+    if (strikePressed && !this.homing && !jack) {
       const wasAtk = this.player.isAttacking;
       if (this.botInput && this.botStrikeAt) this.player.tryStrike(this.botStrikeAt.x, this.botStrikeAt.z);
       else if (strikeFromPad) this.padStrike();
@@ -2361,6 +2419,9 @@ export class Game3D {
       }
     }
 
+    this.updateBolts(dt);
+    this.updateJackFx(dt);
+
     // Update enemies and check player slash / dash collisions
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -2368,7 +2429,9 @@ export class Game3D {
       const tt = this.mode === 'testroom' ? 0 : this.threatTier();
       e.speedMult = e.baseSpeedMult * TIER_THREAT.speed[tt];
       e.attackRate = e.baseAttackRate * TIER_THREAT.attackRate[tt];
-      e.update(dt, this.simTime, this.player.x, this.player.y, this.player.z, this.arena.getVibrancy());
+      if (this.puddles.length && this.puddles.some((q) => Math.hypot(q.x - e.x, q.z - e.z) < POOL_R + e.radius * 0.5)) e.speedMult *= 1 - POOL_SLOW;
+      const tgt = this.enemyTarget(e);
+      e.update(dt, this.simTime, tgt.x, tgt.y, tgt.z, this.arena.getVibrancy());
 
       const knockX = e.x - this.player.x;
       const knockZ = e.z - this.player.z;
@@ -2495,7 +2558,7 @@ export class Game3D {
     };
   }
 
-  private onHitEnemy(enemy: Enemy3D, damage: number, knockX: number, knockZ: number): void {
+  private onHitEnemy(enemy: Enemy3D, damage: number, knockX: number, knockZ: number, ranged = false): void {
     // v0.3.0 islands: shrine damage upgrade + crits (base 5%, x1.75) on player hits.
     let crit = false;
     if (this.lootActive()) {
@@ -2509,8 +2572,9 @@ export class Game3D {
       }
       if (crit) damage = Math.round(damage * this.stats.critMult);
     }
-    const res = enemy.takeDamage(damage, knockX, knockZ);
-    this.lastHitInfo.set(enemy.id, { coef: PROC_COEF.player, depth: 0 });
+    const res = enemy.takeDamage(damage, knockX * (ranged ? 0.35 : 1), knockZ * (ranged ? 0.35 : 1));
+    const hitCoef = ranged ? PROC_COEF.bolt : PROC_COEF.player;
+    this.lastHitInfo.set(enemy.id, { coef: hitCoef, depth: 0 });
 
     this.combo += 1;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
@@ -2554,12 +2618,18 @@ export class Game3D {
     }
     soundManager.play('paint_splash', 0.6, (Math.random() - 0.5) * 180);
 
-    this.hitstopTimer = res.killed ? 0.068 : crit ? 0.06 : 0.042;
-    this.triggerShake(res.killed || crit ? 0.16 : 0.09, res.killed ? 0.28 : crit ? 0.22 : 0.16);
+    if (ranged) {
+      // v0.3.9 bolts land ~7 times a second: no hit-stop per bolt (a short one on a kill) and a lighter shake.
+      if (res.killed) this.hitstopTimer = Math.max(this.hitstopTimer, 0.03);
+      if (res.killed || crit) this.triggerShake(0.08, res.killed ? 0.14 : 0.08);
+    } else {
+      this.hitstopTimer = res.killed ? 0.068 : crit ? 0.06 : 0.042;
+      this.triggerShake(res.killed || crit ? 0.16 : 0.09, res.killed ? 0.28 : crit ? 0.22 : 0.16);
+    }
     const ty = enemy.y + enemy.baseY + enemy.getHpBarHeight();
     if (crit) this.hud.spawnFloatingText(enemy.x, ty + 0.2, enemy.z, `${damage}!`, '#FFD84A', 'crit');
     else this.hud.spawnFloatingText(enemy.x, ty, enemy.z, `${damage}`, '#FF2A3A');
-    if (this.lootActive()) this.procOnHit(enemy, damage, PROC_COEF.player, 0, crit);
+    if (this.lootActive()) this.procOnHit(enemy, damage, hitCoef, 0, crit);
   }
 
   // ---------------- v0.3.0 loot: crits, procs, missiles, chests ----------------
@@ -3075,13 +3145,24 @@ export class Game3D {
 
   // ---- Alt ability: HUNTING STROKE (swordsman homing dash) ----
   private altInfo() {
-    return ALT_ABILITIES[CURRENT_HERO];
+    return ALT_ABILITIES[this.player.hero];
   }
 
   /** Activate the alt ability. Returns the number of targets queued (0 = nothing in range: no cooldown spent). */
   private useAltAbility(): number {
     if (!ALT_ABILITY_EQUIPPED || !this.altInfo().built || this.altCd > 0 || this.homing) return 0;
     if (this.mode === 'islands' && this.islandsHud.menuOpen) return 0;
+    if (this.player.hero === 'gunslinger') {
+      // v0.3.9 RAPID FIRE: x1.6 fire rate for 5 s; the 7 s cooldown runs from activation.
+      this.rapidT = GUN_CONFIG.rapidSecs;
+      this.altCd = GUN_CONFIG.rapidCooldown;
+      this.v039Log.rapid++;
+      this.v036Log.altUses++;
+      const p = this.player;
+      this.hud.spawnFloatingText(p.x, p.y + 2.6, p.z, this.altInfo().name, '#FFD36B');
+      soundManager.play('shield_up', 0.7, 300);
+      return 1;
+    }
     const p = this.player;
     const chain: Enemy3D[] = [];
     let cx = p.x;
@@ -3152,6 +3233,8 @@ export class Game3D {
 
   private resetItemRuntime(): void {
     this.stains.clear();
+    this.rapidT = 0;
+    this.endShroud();
     this.clearAllies();
     this.vortex = null;
     if (this.vortexMesh) this.vortexMesh.visible = false;
@@ -3286,7 +3369,7 @@ export class Game3D {
     let it = pk.def.rarity ? itemFromRarity(pk.def.rarity, Math.random) : rollItem(kind, this.stats.luck, Math.random);
     // v0.3.6: a large chest may hold a hero ATTACK UPGRADE of its rarity instead.
     if (kind === 'large' && (this.forceAttackDrop || Math.random() < ATTACK_DROP_LARGE)) {
-      const pool = attackItems(CURRENT_HERO, it.rarity === 'legendary' ? 'legendary' : 'uncommon');
+      const pool = attackItems(this.player.hero, it.rarity === 'legendary' ? 'legendary' : 'uncommon');
       it = pool[Math.floor(Math.random() * pool.length) % pool.length];
     }
     this.procLog.chests++;
@@ -3301,6 +3384,14 @@ export class Game3D {
 
   private onKillEnemy(enemy: Enemy3D): void {
     if (this.lootActive()) this.procOnKill(enemy);
+    this.shroudPhantoms.delete(enemy.id);
+    this.satHits.delete(enemy.id);
+    if (this.player.hero === 'gunslinger' && this.shroudT > 0 && this.stack('shroud_roll') > 0) {
+      // SHROUD ROLL: a kill while shrouded refunds the roll.
+      this.player.resetDashCooldown();
+      this.v039Log.shroudResets++;
+      this.hud.spawnFloatingText(this.player.x, this.player.y + 2.9, this.player.z, 'ROLL RESET', '#8FD6C8');
+    }
     if (this.mode === 'islands' && enemy.xpValue > 0) {
       // v0.2.8 MASTERPIECE: the killing blow landed while the vibrance tier read AWAKENED (combo 35+).
       const masterpiece = enemy.isBoss && this.vib.tier >= 4;
@@ -3365,6 +3456,336 @@ export class Game3D {
         this.scene.remove(r.mesh);
         this.ropes.splice(i, 1);
       }
+    }
+  }
+
+  // ============================== v0.3.9 SPLATTER JACK ==============================
+  private static loadHero(): HeroId {
+    try {
+      return window.localStorage.getItem('chromawake.hero') === 'gunslinger' ? 'gunslinger' : 'swordsman';
+    } catch {
+      return 'swordsman';
+    }
+  }
+
+  /** Switch the playable hero (body, upgrade filter, alt ability). persist: remember it as the last pick. */
+  public setHero(h: HeroId, persist = true): void {
+    this.player.setHero(h);
+    setCaster(this.player.model, 'hero');
+    this.islandsHud.hero = h;
+    this.bolts.clear();
+    this.gunCd = 0;
+    this.rapidT = 0;
+    this.endShroud();
+    this.puddles = [];
+    this.satHits.clear();
+    this.altCd = 0;
+    this.player.rollCooldownBase = ROLL_CONFIG.cooldown;
+    if (persist) {
+      try {
+        window.localStorage.setItem('chromawake.hero', h);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (this.mode === 'islands' && this.islandSave && this.islandSave.hero !== h) {
+      this.islandSave.hero = h;
+      saveIslandSave(this.islandSave);
+    }
+  }
+
+  /** Minimal hero chooser after a mode is picked (left / right + A). Kept self-contained so the full select can replace it. */
+  public openHeroPick(mode: 'islands' | 'arena'): void {
+    if (this.screenState !== 'title') return;
+    soundManager.unlock();
+    soundManager.play('ui_click', 0.7);
+    if (!this.heroPickEl) {
+      const el = document.createElement('div');
+      el.id = 'hero-overlay';
+      el.className = 'overlay-backdrop dim';
+      el.style.zIndex = '80';
+      const card = document.createElement('div');
+      card.className = 'modal-card';
+      card.style.cssText = 'max-width:min(680px,94vw);padding:14px 16px;';
+      const head = document.createElement('div');
+      head.className = 'title-logo';
+      head.style.cssText = 'font-size:22px;margin-bottom:8px;';
+      head.textContent = 'CHOOSE YOUR PAINTER';
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:10px;justify-content:center;flex-wrap:wrap;';
+      (['swordsman', 'gunslinger'] as HeroId[]).forEach((h, k) => {
+        const d = HEROES[h];
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cta-btn hero-card';
+        b.id = `btn-hero-${h}`;
+        b.dataset.hero = h;
+        b.style.cssText = `flex:1 1 230px;max-width:300px;text-align:left;white-space:normal;padding:10px 12px;line-height:1.3;border-left:6px solid ${h === 'gunslinger' ? '#2F4FB8' : '#FF2A3A'};`;
+        b.innerHTML = `<div style="font-size:17px;font-weight:800;letter-spacing:.06em">${d.name}</div><div style="font-size:11px;opacity:.85;margin:3px 0 6px">${d.role}</div>` +
+          d.abilities.map((a) => `<div style="font-size:10.5px;opacity:.95">• ${a}</div>`).join('');
+        b.addEventListener('click', () => this.pickHero(k));
+        b.addEventListener('focus', () => {
+          this.heroPickIdx = k;
+        });
+        row.appendChild(b);
+      });
+      const hint = document.createElement('div');
+      hint.style.cssText = 'font-size:10px;opacity:.7;margin-top:8px;';
+      hint.textContent = 'LEFT / RIGHT choose  •  A confirm';
+      card.append(head, row, hint);
+      el.appendChild(card);
+      document.body.appendChild(el);
+      this.heroPickEl = el;
+    }
+    this.heroPickMode = mode;
+    this.heroPickIdx = this.player.hero === 'gunslinger' ? 1 : 0;
+    this.heroPickEl.classList.add('show');
+    this.heroPickEl.querySelectorAll<HTMLButtonElement>('button')[this.heroPickIdx]?.focus();
+  }
+
+  private moveHeroPick(dir: number): void {
+    if (!this.heroPickEl) return;
+    this.heroPickIdx = (this.heroPickIdx + (dir > 0 ? 1 : 1)) % 2;
+    this.heroPickEl.querySelectorAll<HTMLButtonElement>('button')[this.heroPickIdx]?.focus();
+  }
+
+  private closeHeroPick(): void {
+    this.heroPickMode = null;
+    this.heroPickEl?.classList.remove('show');
+  }
+
+  public pickHero(k: number): void {
+    const mode = this.heroPickMode;
+    if (!mode) return;
+    this.closeHeroPick();
+    this.setHero(k === 1 ? 'gunslinger' : 'swordsman');
+    if (mode === 'islands') this.loadIslands();
+    else this.startGame();
+  }
+
+  /** B / Shift: roll toward the move direction, else the aim direction (standing still). */
+  private updateRollInput(held: boolean, moveX: number, moveZ: number): void {
+    const p = this.player;
+    const edge = held && !this.dashPrevHeld;
+    this.dashPrevHeld = held;
+    if (!edge && !(this.botInput && held)) return;
+    const moving = Math.hypot(moveX, moveZ) > 0.05;
+    const dx = moving ? moveX : this.lastAimDir.x;
+    const dz = moving ? moveZ : this.lastAimDir.z;
+    p.rollCooldownBase = this.lootActive() && this.stack('shroud_roll') > 0 ? ROLL_CONFIG.shroudCooldown : ROLL_CONFIG.cooldown;
+    if (!p.tryRoll(dx, dz)) return;
+    this.v039Log.rolls++;
+    Rumble.dashReset();
+    if (this.lootActive() && this.stack('shroud_roll') > 0) this.startShroud();
+  }
+
+  private startShroud(): void {
+    const n = this.stack('shroud_roll');
+    this.shroudT = ROLL_CONFIG.shroudSecs + 0.5 * Math.max(0, n - 1);
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, ROLL_CONFIG.shroudInvuln);
+    this.shroudPhantoms.clear();
+    this.v039Log.shrouds++;
+    this.setShroudLook(true);
+    const p = this.player;
+    this.hud.spawnFloatingText(p.x, p.y + 2.6, p.z, 'SHROUDED', '#8FD6C8');
+  }
+
+  private endShroud(): void {
+    if (this.shroudT > 0 || this.shroudPhantoms.size) this.setShroudLook(false);
+    this.shroudT = 0;
+    this.shroudPhantoms.clear();
+  }
+
+  private setShroudLook(on: boolean): void {
+    this.player.model.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o.name.endsWith('_outline')) return;
+      const m = o.material as THREE.Material;
+      m.transparent = on;
+      m.opacity = on ? 0.4 : 1;
+      m.needsUpdate = true;
+    });
+  }
+
+  /** Where an enemy thinks the hero is: the hero, or (shrouded) a phantom spot it wanders around away from him. */
+  private enemyTarget(e: Enemy3D): { x: number; y: number; z: number } {
+    const p = this.player;
+    if (this.shroudT <= 0) return { x: p.x, y: p.y, z: p.z };
+    let ph = this.shroudPhantoms.get(e.id);
+    if (!ph) {
+      const ax = e.x - p.x;
+      const az = e.z - p.z;
+      const l = Math.max(0.01, Math.hypot(ax, az));
+      // A spot on the far side of the enemy (away from the hero), so a wandering foe drifts off.
+      ph = { x: e.x + (ax / l) * 5, z: e.z + (az / l) * 5, a: Math.random() * Math.PI * 2 };
+      this.shroudPhantoms.set(e.id, ph);
+    }
+    const a = ph.a + this.simTime * 0.9;
+    return { x: ph.x + Math.cos(a) * 2, y: e.y + e.baseY, z: ph.z + Math.sin(a) * 2 };
+  }
+
+  private autoAimTarget(): Enemy3D | null {
+    const p = this.player;
+    const fa = p.facingAngle;
+    let best: Enemy3D | null = null;
+    let bd = GUN_CONFIG.autoAimRange;
+    for (const e of this.enemies) {
+      if (!e.alive || Math.abs(e.y + e.baseY - p.y) > 2.5) continue;
+      const dx = e.x - p.x;
+      const dz = e.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d > bd || d < 0.05) continue;
+      let off = Math.atan2(dx, dz) - fa;
+      while (off > Math.PI) off -= Math.PI * 2;
+      while (off < -Math.PI) off += Math.PI * 2;
+      if (Math.abs(off) > GUN_CONFIG.autoAimCone) continue;
+      bd = d;
+      best = e;
+    }
+    return best;
+  }
+
+  /** Twin-stick fire: right stick aims (past the deadzone it also fires), RT / X / J / mouse hold fires; idle stick auto-aims. */
+  private updateGun(dt: number): void {
+    const p = this.player;
+    this.rapidT = Math.max(0, this.rapidT - dt);
+    let aim: { x: number; z: number } | null = null;
+    let fire = this.debugFire;
+    if (this.botInput) {
+      if (this.botStrikeAt) {
+        aim = { x: this.botStrikeAt.x - p.x, z: this.botStrikeAt.z - p.z };
+        fire = true;
+      }
+    } else if (this.debugGunAim) {
+      aim = { ...this.debugGunAim };
+    } else if (this.pad.connected && this.pad.right.mag > 0) {
+      aim = stickToWorld(this.pad.right.x, this.pad.right.y);
+      if (this.pad.right.mag > GUN_CONFIG.fireDeadzone) fire = true;
+    } else if (this.mouseNdc && (this.mouseHeld || !this.pad.connected)) {
+      this.raycaster.setFromCamera(new THREE.Vector2(this.mouseNdc.x, this.mouseNdc.y), this.camera);
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(p.y + 1.2));
+      if (this.raycaster.ray.intersectPlane(plane, this.rayHitPoint)) aim = { x: this.rayHitPoint.x - p.x, z: this.rayHitPoint.z - p.z };
+    }
+    const k = this.keysDown;
+    if (k.has('KeyJ') || k.has('KeyZ') || this.mouseHeld) fire = true;
+    if (this.pad.connected && (this.pad.isDown('rt') || this.pad.isDown('x'))) fire = true;
+    let auto = false;
+    if ((!aim || Math.hypot(aim.x, aim.z) < 1e-3) && fire) {
+      const t = this.autoAimTarget();
+      if (t) {
+        aim = { x: t.x - p.x, z: t.z - p.z };
+        auto = true;
+      }
+    }
+    const hasAim = !!aim && Math.hypot(aim.x, aim.z) > 1e-3;
+    if (hasAim) {
+      const l = Math.hypot(aim!.x, aim!.z);
+      this.lastAimDir = { x: aim!.x / l, z: aim!.z / l };
+    }
+    p.aimFacing = hasAim || fire ? (hasAim ? Math.atan2(this.lastAimDir.x, this.lastAimDir.z) : p.facingAngle) : null;
+    const rate = p.attackSpeed * (this.rapidT > 0 ? GUN_CONFIG.rapidMult : 1);
+    this.gunCd -= dt * rate;
+    if (!fire || p.isDashing) {
+      this.gunCd = Math.max(0, this.gunCd);
+      return;
+    }
+    const dir = hasAim ? this.lastAimDir : { x: Math.sin(p.facingAngle), z: Math.cos(p.facingAngle) };
+    let n = 0;
+    while (this.gunCd <= 0 && n < 4) {
+      this.fireBolt(dir.x, dir.z, auto);
+      this.gunCd += GUN_CONFIG.shotInterval;
+      n++;
+    }
+    if (this.gunCd < 0) this.gunCd = 0;
+  }
+
+  private fireBolt(dx: number, dz: number, auto: boolean): void {
+    const p = this.player;
+    this.gunSide = 1 - this.gunSide;
+    const side = this.gunSide === 0 ? 1 : -1;
+    // Muzzle: the pistol that fires (alternating), a little ahead of the hero.
+    const px = -dz * 0.38 * side;
+    const pz = dx * 0.38 * side;
+    const color = this.rapidT > 0 ? 0xffd36b : this.gunSide === 0 ? 0x2ee6c8 : 0xe8a23a;
+    const bounces = this.lootActive() && this.stack('carom_glaze') > 0 ? 1 : 0;
+    this.bolts.fire(p.x + px + dx * 0.6, p.y + 1.15, p.z + pz + dz * 0.6, dx, dz, GUN_CONFIG.range * p.boons.slashRangeMult, color, bounces);
+    p.gunPose = 0.22;
+    p.gunSide = this.gunSide;
+    this.v039Log.shots++;
+    this.v039Log.lastAim = { x: dx, z: dz };
+    this.v039Log.lastAuto = auto;
+    if (auto) this.v039Log.autoAimed++;
+    soundManager.play('slash', 0.32, 900 + (this.gunSide ? 120 : -60) + (Math.random() - 0.5) * 80); // placeholder pistol sfx (Andy's later)
+  }
+
+  private updateBolts(dt: number): void {
+    if (this.bolts.alive === 0) return;
+    const targets: BoltTarget[] = this.enemies.map((e) => ({ id: e.id, x: e.x, y: e.y + e.baseY + 1.0, z: e.z, radius: e.radius, alive: e.alive && !this.isAlly(e) }));
+    this.bolts.update(dt, targets, () => false, (b, t) => this.onBoltHit(b, t));
+  }
+
+  private isAlly(e: Enemy3D): boolean {
+    return !!(e as unknown as { ally?: boolean }).ally;
+  }
+
+  private onBoltHit(b: Bolt, t: BoltTarget): void {
+    const e = this.enemies.find((q) => q.id === t.id);
+    if (!e || !e.alive) return;
+    const p = this.player;
+    const dmg = Math.max(1, Math.round(GUN_CONFIG.damage * p.boons.damageMult * (1 + Math.min(0.6, this.combo * 0.025)) * b.dmgMult));
+    this.v039Log.hits++;
+    this.onHitEnemy(e, dmg, b.dx, b.dz, true);
+    if (!this.lootActive()) return;
+    const cg = this.stack('carom_glaze');
+    if (cg > 0 && b.bounces > 0) {
+      let best: Enemy3D | null = null;
+      let bd = CAROM_RANGE;
+      for (const o of this.enemies) {
+        if (o === e || !o.alive || this.isAlly(o)) continue;
+        const d = Math.hypot(o.x - e.x, o.z - e.z);
+        if (d < bd) {
+          bd = d;
+          best = o;
+        }
+      }
+      if (best) {
+        const nb = this.bolts.fire(e.x, b.y, e.z, best.x - e.x, best.z - e.z, CAROM_RANGE + 1, 0xb07cff, 0);
+        nb.dmgMult = CAROM_DMG + 0.15 * (cg - 1);
+        nb.skipId = e.id;
+        this.v039Log.caroms++;
+      }
+    }
+    const pr = this.stack('pooling_rounds');
+    if (pr > 0 && Math.random() < (POOL_CHANCE + 0.1 * (pr - 1)) * PROC_COEF.bolt * (this.forcePool ? 1e9 : 1)) {
+      if (this.puddles.length >= POOL_MAX) this.puddles.shift();
+      this.puddles.push({ x: e.x, z: e.z, y: e.baseY, t: POOL_SECS });
+      this.arena.splashPaint(e.x, e.z, POOL_R * 0.8, 0x2f4fb8);
+      this.spawnBloom(e.x, e.z, e.baseY, POOL_R);
+      this.v039Log.puddles++;
+    }
+    const sp = this.stack('saturation_point');
+    if (sp > 0 && e.alive) {
+      const cur = this.satHits.get(e.id);
+      const c = cur && this.simTime - cur.t <= SAT_WINDOW ? { n: cur.n + 1, t: this.simTime } : { n: 1, t: this.simTime };
+      if (c.n >= SAT_HITS) {
+        this.satHits.delete(e.id);
+        this.v039Log.saturations++;
+        const bd = Math.max(1, Math.round(GUN_CONFIG.damage * p.boons.damageMult * this.stats.damageMult * (SAT_DMG + 0.5 * (sp - 1)) * 2));
+        this.spawnBloom(e.x, e.z, e.baseY, SAT_R);
+        soundManager.play('paint_splash', 0.8, -200);
+        for (const o of this.enemies) if (o.alive && !this.isAlly(o) && Math.hypot(o.x - e.x, o.z - e.z) < SAT_R + o.radius * 0.5) this.procDamage(o, bd, 0.5, 1, o.x - e.x, o.z - e.z);
+      } else this.satHits.set(e.id, c);
+    }
+  }
+  private forcePool = false;
+
+  private updateJackFx(dt: number): void {
+    if (this.shroudT > 0) {
+      this.shroudT -= dt;
+      if (this.shroudT <= 0) this.endShroud();
+    }
+    if (this.puddles.length) {
+      for (const q of this.puddles) q.t -= dt;
+      this.puddles = this.puddles.filter((q) => q.t > 0);
     }
   }
 
@@ -3751,6 +4172,22 @@ export class Game3D {
       },
       debug: {
         haptics: () => getHapticsInfo(),
+        // ---- v0.3.9 SPLATTER JACK ----
+        setHero: (h: HeroId) => self.setHero(h),
+        hero: () => self.player.hero,
+        heroModel: () => self.player.heroFile,
+        openHeroPick: (m: 'islands' | 'arena') => self.openHeroPick(m),
+        heroPick: () => ({ open: !!self.heroPickMode, idx: self.heroPickIdx, focus: (document.activeElement as HTMLElement | null)?.id ?? null }),
+        gun: () => ({ ...self.v039Log, bolts: self.bolts.alive, fired: self.bolts.fired, gunCd: self.gunCd, rapidT: self.rapidT, altCd: self.altCd, shroudT: self.shroudT,
+          puddles: self.puddles.length, aimFacing: self.player.aimFacing, facing: self.player.facingAngle, rollCd: self.player.dashCooldownLeft, rollCdMax: self.player.getDashDebug().lastCooldownApplied,
+          rolling: self.player.isRolling && self.player.isDashing, invuln: self.player.invulnTimer, atkSpeed: self.player.attackSpeed, boltDraws: self.bolts.mesh.visible ? 1 : 0, boltPool: self.bolts.pool.length }),
+        boltList: () => self.bolts.pool.filter((b) => b.alive).map((b) => ({ x: b.x, z: b.z, dx: b.dx, dz: b.dz, mult: b.dmgMult })),
+        resetGunLog: () => { for (const k of Object.keys(self.v039Log) as (keyof typeof self.v039Log)[]) if (typeof self.v039Log[k] === 'number') (self.v039Log[k] as number) = 0; },
+        setGunAim: (x: number | null, z = 0) => { self.debugGunAim = x === null ? null : { x, z }; },
+        setFire: (on: boolean) => { self.debugFire = on; },
+        setForcePool: (on: boolean) => { self.forcePool = on; },
+        enemyTarget: (id: number) => { const e = self.enemies.find((q) => q.id === id); return e ? self.enemyTarget(e) : null; },
+        islandSaveHero: () => self.islandSave?.hero ?? null,
         diag: () => ({ visible: self.diag.isVisible, text: self.diag.text }),
         audio: () => soundManager.getDebugInfo(),
         enemies: () => self.enemies.map((e) => ({ id: e.id, kind: e.kind, x: e.x, z: e.z, hp: e.hp, alive: e.alive, phase: e.phase })),

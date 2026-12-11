@@ -1,5 +1,5 @@
 // DOM bits for the ISLANDS mode: XP panel, shrine prompt, recall bar, boss bar, shrine upgrade menu.
-import { IslandSaveData, UPGRADE_PAGES, UPGRADES, UpgradeId, upgradeCost } from './IslandSave';
+import { IslandSaveData, UPGRADE_PAGES, UPGRADES, UpgradeId, upgradeCost, upgradeForHero } from './IslandSave';
 
 export class IslandsHud {
   private where = document.getElementById('isl-where')!;
@@ -17,6 +17,8 @@ export class IslandsHud {
   private tabs = document.getElementById('upg-tabs')!;
   /** Shrine menu page (0 = DASH & BODY, 1 = COMBAT & FORTUNE); LB / RB or tapping a tab switches. */
   public page = 0;
+  /** v0.3.9: the shrine hides upgrades that do nothing for this hero. */
+  public hero: string = 'swordsman';
   private lastSave: IslandSaveData | null = null;
 
   constructor(private onBuy: (id: UpgradeId) => void, private onClose: () => void) {
@@ -96,7 +98,7 @@ export class IslandsHud {
     });
     this.list.innerHTML = '';
     for (const u of UPGRADES) {
-      if (u.page !== this.page) continue;
+      if (u.page !== this.page || !upgradeForHero(u, this.hero)) continue;
       const lvl = save.upgrades[u.id];
       const cost = upgradeCost(save, u.id);
       const btn = document.createElement('button');

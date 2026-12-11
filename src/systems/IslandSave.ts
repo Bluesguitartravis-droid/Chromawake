@@ -37,12 +37,14 @@ export interface UpgradeDef {
   accentCss: string;
   /** v0.3.4: one shared pool. Only an upgrade that truly cannot work in a mode is restricted, with the reason. */
   only?: { mode: UpgradeMode; why: string };
+  /** v0.3.9: an upgrade that only means something for one hero (the swordsman's charged dash). Hidden / never offered for the other. */
+  hero?: 'swordsman';
 }
 
 export const UPGRADES: UpgradeDef[] = [
-  { id: 'charge', name: 'SWIFT TIDE', desc: 'Dash charges faster', costs: [25, 60, 120, 220], page: 0, weight: 1, accentCss: '#2B7A78' },
+  { id: 'charge', name: 'SWIFT TIDE', desc: 'Dash charges faster', costs: [25, 60, 120, 220], page: 0, weight: 1, accentCss: '#2B7A78', hero: 'swordsman' },
   { id: 'cooldown', name: 'QUICK EBB', desc: 'Shorter dash cooldown', costs: [25, 60, 120, 220], page: 0, weight: 1, accentCss: '#00E5FF' },
-  { id: 'distance', name: 'LONG REACH', desc: 'Longer charged dash (hard cap 11)', costs: [30, 70, 140, 250], page: 0, weight: 0.6, accentCss: '#F4A261' },
+  { id: 'distance', name: 'LONG REACH', desc: 'Longer charged dash (hard cap 11)', costs: [30, 70, 140, 250], page: 0, weight: 0.6, accentCss: '#F4A261', hero: 'swordsman' },
   { id: 'maxHp', name: 'DEEP HUE', desc: '+10 max HP', costs: [40, 90, 170, 300], page: 0, weight: 0.7, accentCss: '#E63946' },
   { id: 'magnet', name: 'WIDE PALETTE', desc: 'XP motes pull in from +0.9 m farther', costs: [20, 45, 90], page: 0, weight: 0, accentCss: '#8FD6C8', only: { mode: 'islands', why: 'the Arena has no XP motes to pull in' } },
   { id: 'damage', name: 'BOLD STROKES', desc: '+10% attack damage', costs: [35, 80, 150, 260], page: 1, weight: 1.2, accentCss: '#FF2A3A' },
@@ -51,7 +53,7 @@ export const UPGRADES: UpgradeDef[] = [
   { id: 'critDamage', name: 'DEEP PIGMENT', desc: '+25% critical damage', costs: [35, 85, 160], page: 1, weight: 0.8, accentCss: '#B07CFF' },
   { id: 'luck', name: "FORTUNE'S HUE", desc: 'Better chest, boss and elite drop odds', costs: [45, 100, 190], page: 1, weight: 0.5, accentCss: '#62E06A' },
   { id: 'crimson_edge', name: 'CRIMSON EDGE', desc: '+20% blade damage and a wider slash arc', costs: [60, 130, 240], page: 2, weight: 1, accentCss: '#FF2A3A' },
-  { id: 'tidal_dash', name: 'TIDAL CLOAK', desc: 'Dashing slices through foes; faster dash recharge', costs: [70, 160], page: 2, weight: 0.8, accentCss: '#D90429' },
+  { id: 'tidal_dash', name: 'TIDAL CLOAK', desc: 'Dashing slices through foes; faster dash recharge', costs: [70, 160], page: 2, weight: 0.8, accentCss: '#D90429', hero: 'swordsman' },
   { id: 'living_pigment', name: 'LIVING PIGMENT', desc: 'Colour Shield forms sooner (fewer hits needed)', costs: [40, 110], page: 2, weight: 0.8, accentCss: '#F4A261' },
   { id: 'resonant_hue', name: 'RESONANT HUE', desc: 'Combo holds longer; paint splashes burst nearby foes', costs: [50, 120], page: 2, weight: 0.8, accentCss: '#2B7A78' },
   { id: 'gale_stride', name: 'HARBOR GALE', desc: '+10% movement speed and a slightly higher leap', costs: [30, 70, 130], page: 2, weight: 1, accentCss: '#00E5FF' },
@@ -62,10 +64,12 @@ export const upgradeMax = (id: UpgradeId): number => upgradeDef(id)!.costs.lengt
 export const zeroLevels = (): UpgradeLevels => Object.fromEntries(UPGRADES.map((u) => [u.id, 0])) as UpgradeLevels;
 /** True when the upgrade can be taken in this mode (shared pool; see UpgradeDef.only for the exceptions). */
 export const upgradeInMode = (u: UpgradeDef, mode: UpgradeMode): boolean => !u.only || u.only.mode === mode;
+/** v0.3.9: true when the upgrade does something for this hero. */
+export const upgradeForHero = (u: UpgradeDef, hero: string): boolean => !u.hero || u.hero === hero;
 
 /** Arena pick screen: up to n distinct upgrades with a level left, weighted by UpgradeDef.weight (no repeats within one offer). */
-export function offerUpgrades(levels: UpgradeLevels, mode: UpgradeMode, rnd: () => number, n = 3): UpgradeDef[] {
-  const pool = UPGRADES.filter((u) => upgradeInMode(u, mode) && u.weight > 0 && levels[u.id] < u.costs.length);
+export function offerUpgrades(levels: UpgradeLevels, mode: UpgradeMode, rnd: () => number, n = 3, hero = 'swordsman'): UpgradeDef[] {
+  const pool = UPGRADES.filter((u) => upgradeInMode(u, mode) && upgradeForHero(u, hero) && u.weight > 0 && levels[u.id] < u.costs.length);
   const out: UpgradeDef[] = [];
   while (out.length < n && pool.length) {
     const tot = pool.reduce((a, u) => a + u.weight, 0);
@@ -132,13 +136,15 @@ export interface IslandSaveData {
   tintedBest: number;
   litElevators: number[];
   riddenElevators: number[];
+  /** v0.3.9: the hero this save was last played with (older saves migrate to the swordsman). */
+  hero: 'swordsman' | 'gunslinger';
 }
 
 export const ISLAND_SAVE_KEY = 'chromawake_islands_v1';
 export const DEFAULT_SEED = 1337;
 
 export function freshSave(seed = DEFAULT_SEED): IslandSaveData {
-  return { v: 2, seed, banked: 0, upgrades: zeroLevels(), homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [], items: {}, buffs: [], hp: null, doubleJumps: 0, routes: {}, tinted: 0, tintedBest: 0, litElevators: [], riddenElevators: [] };
+  return { v: 2, seed, banked: 0, upgrades: zeroLevels(), homeIndex: 0, homeTier: 0, bossesDefeated: 0, chests: [], masterpieceCount: 0, paintedHomes: [], items: {}, buffs: [], hp: null, doubleJumps: 0, routes: {}, tinted: 0, tintedBest: 0, litElevators: [], riddenElevators: [], hero: 'swordsman' };
 }
 
 /** Old heart-scale value -> numeric HP. */
@@ -173,6 +179,8 @@ export function loadIslandSave(): IslandSaveData {
       const ints = (a: unknown): number[] => (Array.isArray(a) ? [...new Set(a.filter((c): c is number => Number.isInteger(c) && c > 0))] : []);
       f.litElevators = ints(p.litElevators);
       f.riddenElevators = ints(p.riddenElevators);
+      // v0.3.9 migration: saves from before SPLATTER JACK have no hero -> the swordsman.
+      f.hero = (p as { hero?: unknown }).hero === 'gunslinger' ? 'gunslinger' : 'swordsman';
       if (Array.isArray(p.buffs)) f.buffs = p.buffs.filter((b) => b && typeof b.id === 'string' && typeof b.t === 'number' && b.t > 0).map((b) => ({ id: b.id, t: b.t }));
       return f;
     }

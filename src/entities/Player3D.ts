@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { soundManager } from '../audio';
-import { ARENA_HALF_D, ARENA_HALF_W, DASH_CONFIG, DASH_MAX_DISTANCE, PALETTE, PLAYER_CONFIG } from '../constants';
+import { ARENA_HALF_D, ARENA_HALF_W, DASH_CONFIG, DASH_MAX_DISTANCE, PALETTE, PLAYER_CONFIG, ROLL_CONFIG, ROLL_SPEED } from '../constants';
+import { buildJackModel } from './JackModel';
 import type { DashDebug } from '../types';
 import { ARENA_WORLD, DASH_STEP_UP, PlayerWorld, probeDash, WALK_STEP_UP } from '../systems/World';
 import { ModelLibrary } from '../systems/ModelLibrary';
@@ -33,8 +34,22 @@ export class Player3D {
   private pivotHead?: THREE.Object3D;
   private pivotCape?: THREE.Object3D;
   /** +1 for huekeeper_v2 (Tim: flipped cape pivot), -1 for the v1 fallback model. */
-  public readonly capeSign: number;
-  public readonly heroFile: string;
+  public capeSign: number;
+  public heroFile: string;
+  /** v0.3.9: which hero this body is (the gunslinger rolls instead of dashing and never strikes). */
+  public hero: 'swordsman' | 'gunslinger' = 'swordsman';
+  private swordModel: THREE.Group;
+  private jackModel: THREE.Group | null = null;
+  /** v0.3.9 twin-stick: while set, the body faces this angle instead of the move direction. */
+  public aimFacing: number | null = null;
+  /** v0.3.9: seconds left of the pistols-up pose after a shot; which pistol fired last. */
+  public gunPose = 0;
+  public gunSide = 0;
+  public isRolling = false;
+  /** v0.3.9: roll cooldown before upgrades (5 s with SHROUD ROLL). */
+  public rollCooldownBase: number = ROLL_CONFIG.cooldown;
+  public rolls = 0;
+  private pivotGunL?: THREE.Object3D;
   private pivotArmL?: THREE.Object3D;
   private pivotArmR?: THREE.Object3D;
   private pivotBlade?: THREE.Object3D;
@@ -158,18 +173,11 @@ export class Player3D {
     this.models = models;
 
     this.model = models.instantiate('huekeeper', true);
+    this.swordModel = this.model;
     this.heroFile = models.files.huekeeper ?? 'missing';
     this.capeSign = this.heroFile.includes('huekeeper_v2') ? 1 : -1;
     this.group.add(this.model);
-
-    this.pivotTorso = this.model.getObjectByName('Pivot_Torso');
-    this.pivotHead = this.model.getObjectByName('Pivot_Head');
-    this.pivotCape = this.model.getObjectByName('Pivot_Cape');
-    this.pivotArmL = this.model.getObjectByName('Pivot_ArmL');
-    this.pivotArmR = this.model.getObjectByName('Pivot_ArmR');
-    this.pivotBlade = this.model.getObjectByName('Pivot_Blade');
-    this.pivotLegL = this.model.getObjectByName('Pivot_LegL');
-    this.pivotLegR = this.model.getObjectByName('Pivot_LegR');
+    this.bindPivots();
 
     // Grounded ink shadow disc
     this.shadowDisc = new THREE.Mesh(
@@ -270,6 +278,80 @@ export class Player3D {
     this.scene.add(this.group);
   }
 
+  private bindPivots(): void {
+    this.pivotTorso = this.model.getObjectByName('Pivot_Torso');
+    this.pivotHead = this.model.getObjectByName('Pivot_Head');
+    this.pivotCape = this.model.getObjectByName('Pivot_Cape');
+    this.pivotArmL = this.model.getObjectByName('Pivot_ArmL');
+    this.pivotArmR = this.model.getObjectByName('Pivot_ArmR');
+    this.pivotBlade = this.model.getObjectByName('Pivot_Blade');
+    this.pivotLegL = this.model.getObjectByName('Pivot_LegL');
+    this.pivotLegR = this.model.getObjectByName('Pivot_LegR');
+    this.pivotGunL = this.model.getObjectByName('Pivot_GunL');
+  }
+
+  /** v0.3.9: swap the body between the swordsman (huekeeper glb) and SPLATTER JACK (placeholder primitives). */
+  public setHero(h: 'swordsman' | 'gunslinger'): void {
+    if (h === this.hero) return;
+    this.group.remove(this.model);
+    if (h === 'gunslinger') {
+      if (!this.jackModel) this.jackModel = buildJackModel();
+      this.model = this.jackModel;
+      this.heroFile = 'placeholder:splatter_jack';
+      this.capeSign = 1;
+    } else {
+      this.model = this.swordModel;
+      this.heroFile = this.models.files.huekeeper ?? 'missing';
+      this.capeSign = this.heroFile.includes('huekeeper_v2') ? 1 : -1;
+    }
+    this.hero = h;
+    this.group.add(this.model);
+    this.bindPivots();
+    this.isAttacking = false;
+    this.slashGroup.visible = false;
+  }
+
+  /**
+   * v0.3.9 SPLATTER JACK's ROLL: a fixed ROLL_CONFIG.distance roll toward (dirX, dirZ), i-frames for the whole roll, then
+   * the roll cooldown (rollCooldownBase x QUICK EBB / TIDAL multipliers, same floor as the dash). Works in mid-air as a
+   * fixed air-dash (vertical speed held at 0 like the swordsman's dash). Not chargeable.
+   */
+  public tryRoll(dirX: number, dirZ: number): boolean {
+    if (this.isDashing || this.dashCooldownTimer > 0) return false;
+    const len = Math.hypot(dirX, dirZ);
+    if (len > 0.05) {
+      this.dashDirX = dirX / len;
+      this.dashDirZ = dirZ / len;
+    } else {
+      this.dashDirX = Math.sin(this.facingAngle);
+      this.dashDirZ = Math.cos(this.facingAngle);
+    }
+    this.cancelDashCharge();
+    this.dashSpeedCur = ROLL_SPEED;
+    this.dashRemaining = ROLL_CONFIG.distance;
+    this.lastDashPlanned = ROLL_CONFIG.distance;
+    this.dashStartX = this.x;
+    this.dashStartZ = this.z;
+    this.dashChargedHit = false;
+    this.dashFrac = 0;
+    this.altDash = false;
+    this.isDashing = true;
+    this.isRolling = true;
+    this.isAttacking = false;
+    this.dashTimer = ROLL_CONFIG.duration;
+    this.lastCooldownApplied = this.rollCooldownBase * Math.max(DASH_CONFIG.minCooldownMult, this.boons.dashCooldownMult);
+    this.dashCooldownTimer = this.lastCooldownApplied;
+    this.invulnTimer = Math.max(this.invulnTimer, ROLL_CONFIG.duration + ROLL_CONFIG.iframePad);
+    if (this.snaredTimer > 0) this.snaredTimer = 0;
+    this.vx = this.dashDirX * ROLL_SPEED;
+    this.vz = this.dashDirZ * ROLL_SPEED;
+    this.vy = Math.max(this.vy, 0) * 0.2;
+    this.rolls++;
+    soundManager.play('dash', 0.75, -250 + (Math.random() - 0.5) * 120);
+    this.onDashStart?.(0);
+    return true;
+  }
+
   /** Place the player standing at (x, y, z) with no momentum and no dash in flight (pit respawn / debug teleport). */
   public respawnAt(x: number, y: number, z: number): void {
     this.x = x;
@@ -280,6 +362,7 @@ export class Player3D {
     this.vz = 0;
     this.cancelDashCharge();
     this.isDashing = false;
+    this.isRolling = false;
     this.dashRemaining = 0;
     this.altDash = false;
     this.grounded = true;
@@ -304,6 +387,9 @@ export class Player3D {
     this.airJumpsLeft = 0;
     this.altDash = false;
     this.isDashing = false;
+    this.isRolling = false;
+    this.gunPose = 0;
+    this.aimFacing = null;
     this.isAttacking = false;
     this.invulnTimer = 0;
     this.snaredTimer = 0;
@@ -367,6 +453,7 @@ export class Player3D {
   }
 
   public beginDashCharge(): boolean {
+    if (this.hero === 'gunslinger') return false;
     if (this.isDashing || this.dashCooldownTimer > 0 || this.isDashCharging) return false;
     this.isDashCharging = true;
     this.dashHeld = 0;
@@ -621,6 +708,7 @@ export class Player3D {
   }
 
   public tryStrike(aimWorldX?: number, aimWorldZ?: number): boolean {
+    if (this.hero === 'gunslinger') return false;
     if (this.isAttacking || this.attackCooldownTimer > 0) return false;
     if (aimWorldX !== undefined && aimWorldZ !== undefined) {
       const dx = aimWorldX - this.x;
@@ -667,6 +755,7 @@ export class Player3D {
   }
 
   public canHitEnemyWithDash(ex: number, ey: number, ez: number, enemyRadius: number): boolean {
+    if (this.hero === 'gunslinger') return false;
     if (!this.isDashing || !(this.boons.dashDamages || this.dashChargedHit)) return false;
     if (Math.abs(ey - this.y) > 2.0) return false;
     return Math.hypot(ex - this.x, ez - this.z) <= 1.2 + enemyRadius;
@@ -785,6 +874,7 @@ export class Player3D {
     this.attackCooldownTimer = Math.max(0, this.attackCooldownTimer - dt * this.attackSpeed);
     this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
     this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+    this.gunPose = Math.max(0, this.gunPose - dt);
 
     // Jump execution
     if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && !this.isDashing) {
@@ -842,7 +932,12 @@ export class Player3D {
       const blend = Math.min(1, dt * 16);
       this.vx = THREE.MathUtils.lerp(this.vx, nx * targetSpeed, blend);
       this.vz = THREE.MathUtils.lerp(this.vz, nz * targetSpeed, blend);
-      if (len > 0.05) {
+      if (this.aimFacing !== null) {
+        let da = this.aimFacing - this.facingAngle;
+        while (da > Math.PI) da -= Math.PI * 2;
+        while (da < -Math.PI) da += Math.PI * 2;
+        this.facingAngle += da * Math.min(1, dt * 24);
+      } else if (len > 0.05) {
         const targetAng = Math.atan2(nx, nz);
         // Smooth shortest-angle rotation
         let diff = targetAng - this.facingAngle;
@@ -929,6 +1024,7 @@ export class Player3D {
 
     if (dashEnding) {
       this.isDashing = false;
+      this.isRolling = false;
       this.dashChargedHit = false;
       this.vx = this.dashDirX * 5.0;
       this.vz = this.dashDirZ * 5.0;
@@ -956,7 +1052,7 @@ export class Player3D {
     if (this.pivotTorso) {
       const bob = this.y > 0.05 ? 0 : Math.abs(Math.sin(runPhase)) * 0.09 * moveRatio + Math.sin(timeSec * 3.1) * 0.025;
       this.pivotTorso.position.y = 0.92 + bob;
-      this.pivotTorso.rotation.x = this.isDashing ? 0.36 : moveRatio * 0.16;
+      this.pivotTorso.rotation.x = this.isRolling && this.isDashing ? (1 - Math.max(0, this.dashTimer) / ROLL_CONFIG.duration) * Math.PI * 2 : this.isDashing ? 0.36 : moveRatio * 0.16;
       this.pivotTorso.rotation.y = this.isAttacking
         ? (this.attackStep === 0 ? -0.45 : 0.45) * (1 - this.attackTimer / PLAYER_CONFIG.attackDuration)
         : Math.sin(runPhase) * 0.08 * moveRatio;
@@ -992,6 +1088,15 @@ export class Player3D {
         this.pivotArmR.rotation.set(Math.sin(runPhase) * 0.35 * moveRatio, 0, -0.15);
         this.pivotBlade.rotation.set(0, 0, 0);
       }
+    }
+
+    if (this.hero === 'gunslinger' && this.gunPose > 0 && !this.isRolling && this.pivotArmR && this.pivotArmL) {
+      // Pistols up: both arms level forward; the one that just fired kicks back a little.
+      const kick = this.gunPose > 0.1 ? 0.25 : 0;
+      this.pivotArmR.rotation.set(-1.5 + (this.gunSide === 0 ? kick : 0), 0, 0);
+      this.pivotArmL.rotation.set(-1.5 + (this.gunSide === 1 ? kick : 0), 0, 0);
+      if (this.pivotBlade) this.pivotBlade.rotation.set(0, 0, 0);
+      if (this.pivotGunL) this.pivotGunL.rotation.set(0, 0, 0);
     }
 
     if (this.pivotHead) {

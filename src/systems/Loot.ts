@@ -50,7 +50,12 @@ export type ItemId =
   | 'impasto_slam'
   | 'crosshatch'
   | 'sweeping_stroke'
-  | 'paint_vortex';
+  | 'paint_vortex'
+  // v0.3.9 SPLATTER JACK attack upgrades
+  | 'shroud_roll'
+  | 'carom_glaze'
+  | 'pooling_rounds'
+  | 'saturation_point';
 export type BuffId = 'frenzy_varnish' | 'gilt_rush';
 
 export interface ItemDef {
@@ -70,9 +75,13 @@ export interface ItemDef {
   /** v0.3.6: hero an attack upgrade belongs to (gunslinger hook: his roll upgrades slot in here once he exists). */
   hero?: HeroId;
 }
-/** v0.3.6 heroes. Only the swordsman is built; the gunslinger (roll) is a hook for future attack upgrades / alt ability. */
+/** v0.3.6 heroes; v0.3.9 builds the gunslinger, SPLATTER JACK. The game passes its current hero (CURRENT_HERO = default). */
 export type HeroId = 'swordsman' | 'gunslinger';
 export const CURRENT_HERO: HeroId = 'swordsman';
+export const HEROES: Record<HeroId, { name: string; role: string; abilities: string[] }> = {
+  swordsman: { name: 'THE HUEKEEPER', role: 'Swordsman: close-in blade, charged dash', abilities: ['X / RT  STRIKE: a sweeping slash', 'B  DASH: hold to charge a longer dash', 'Y  HUNTING STROKE: homing dash through 3 foes (5 s)'] },
+  gunslinger: { name: 'SPLATTER JACK', role: 'Gunslinger: twin brush-pistols, aim with the right stick', abilities: ['R-STICK / RT  FIRE: alternating paint bolts', 'B  ROLL: 4 m dodge, invulnerable the whole roll', 'Y  RAPID FIRE: x1.6 fire rate for 5 s (7 s)'] },
+};
 export interface BuffDef {
   id: BuffId;
   name: string;
@@ -135,12 +144,24 @@ export const ATTACK_ARENA_CHANCE = 0.12;
 export const ALT_ABILITY_EQUIPPED = true;
 export const ALT_ABILITIES: Record<HeroId, { id: string; name: string; cooldown: number; built: boolean }> = {
   swordsman: { id: 'homing_dash', name: 'HUNTING STROKE', cooldown: 5, built: true },
-  gunslinger: { id: 'rapid_fire', name: 'RAPID FIRE', cooldown: 7, built: false }, // hook: +fire rate 5 s, 7 s cooldown (not built)
+  gunslinger: { id: 'rapid_fire', name: 'RAPID FIRE', cooldown: 7, built: true }, // v0.3.9: x1.6 fire rate for 5 s, 7 s cooldown
 };
 export const HOMING_TARGETS = 3;
 export const HOMING_RANGE = 9;
 export const HOMING_CHAIN = 7;
 export const HOMING_DMG = 1.5;
+/** v0.3.9 SPLATTER JACK attack upgrade numbers. */
+export const CAROM_RANGE = 6;
+export const CAROM_DMG = 0.7;
+export const POOL_CHANCE = 0.25;
+export const POOL_R = 2;
+export const POOL_SECS = 2.5;
+export const POOL_SLOW = 0.45;
+export const POOL_MAX = 6;
+export const SAT_HITS = 3;
+export const SAT_WINDOW = 2;
+export const SAT_R = 2.5;
+export const SAT_DMG = 1.0;
 export const masterstrokeEvery = (n: number): number => Math.max(2, 6 - n);
 
 export const ITEMS: ItemDef[] = [
@@ -175,6 +196,11 @@ export const ITEMS: ItemDef[] = [
   { id: 'crosshatch', name: 'CROSSHATCH', rarity: 'uncommon', kind: 'attack', hero: 'swordsman', desc: 'Dashing past foes marks them; your next strike on a mark deals double', stacking: `marks within 1.8 m for ${CROSS_SECS} s; x${CROSS_MULT} strike, +0.5x per extra stack`, glyph: 'CH', now: (n) => `marked strikes x${(CROSS_MULT + 0.5 * (n - 1)).toFixed(1)}` },
   { id: 'sweeping_stroke', name: 'SWEEPING STROKE', rarity: 'uncommon', kind: 'attack', hero: 'swordsman', desc: 'A strike right after a dash sweeps all around you', stacking: `strike within ${SWEEP_WINDOW} s of a dash ending: 360 deg arc, +${(SWEEP_MULT - 1) * 100}% damage (+25% per extra stack)`, glyph: 'SW', now: (n) => `dash-strike sweeps for +${Math.round((SWEEP_MULT - 1 + 0.25 * (n - 1)) * 100)}%` },
   { id: 'paint_vortex', name: 'PAINT VORTEX', rarity: 'legendary', kind: 'attack', hero: 'swordsman', desc: `Every ${VORTEX_EVERY}th strike leaves a vortex that drags foes in`, stacking: `${VORTEX_R} m vortex for ${VORTEX_SECS} s, pulls ${VORTEX_PULL} m/s, ${VORTEX_TICK * 100}% damage per 0.5 s tick per stack`, glyph: 'PV', now: (n) => `vortex ticks ${Math.round(VORTEX_TICK * 100 * n)}% for ${VORTEX_SECS} s` },
+  // ---- v0.3.9 SPLATTER JACK ATTACK UPGRADES ----
+  { id: 'shroud_roll', name: 'SHROUD ROLL', rarity: 'legendary', kind: 'attack', hero: 'gunslinger', desc: 'Rolling shrouds you: foes lose track of you for 3 s (invulnerable 1.5 s); roll cooldown 5 s, a kill while shrouded resets it', stacking: 'shroud 3 s (+0.5 s per extra stack), invulnerable 1.5 s; roll cooldown becomes 5 s while owned', glyph: 'SR', now: (n) => `shroud ${3 + 0.5 * (n - 1)} s per roll` },
+  { id: 'carom_glaze', name: 'CAROM GLAZE', rarity: 'uncommon', kind: 'attack', hero: 'gunslinger', desc: 'Bolts ricochet once to a nearby foe', stacking: `bounce to the nearest foe within ${CAROM_RANGE} m for ${CAROM_DMG * 100}% damage (+15% per extra stack)`, glyph: 'CG', now: (n) => `ricochets for ${Math.round((CAROM_DMG + 0.15 * (n - 1)) * 100)}%` },
+  { id: 'pooling_rounds', name: 'POOLING ROUNDS', rarity: 'uncommon', kind: 'attack', hero: 'gunslinger', desc: 'Bolts may leave a slowing paint puddle', stacking: `${POOL_CHANCE * 100}% per bolt (coef-scaled), +10% per extra stack; ${POOL_R} m puddle for ${POOL_SECS} s slows foes ${POOL_SLOW * 100}%`, glyph: 'PR', now: (n) => `${Math.round((POOL_CHANCE + 0.1 * (n - 1)) * 100)}% puddle chance` },
+  { id: 'saturation_point', name: 'SATURATION POINT', rarity: 'uncommon', kind: 'attack', hero: 'gunslinger', desc: `Every ${SAT_HITS}rd bolt on the same foe pops a paint burst`, stacking: `${SAT_HITS} hits within ${SAT_WINDOW} s: ${SAT_R} m burst for ${SAT_DMG * 100}% damage (+50% per extra stack)`, glyph: 'SP', now: (n) => `bursts for ${Math.round((SAT_DMG + 0.5 * (n - 1)) * 100)}%` },
 ];
 export const BUFFS: BuffDef[] = [
   { id: 'frenzy_varnish', name: 'FRENZY VARNISH', desc: 'Double attack speed for 20 s', seconds: 20, glyph: 'FV' },
@@ -184,7 +210,7 @@ export const itemDef = (id: string): ItemDef | undefined => ITEMS.find((d) => d.
 export const buffDef = (id: string): BuffDef | undefined => BUFFS.find((d) => d.id === id);
 
 /** Proc coefficients: chance-based effects triggered by a proc hit are multiplied by its coefficient (< 1: chains die out). */
-export const PROC_COEF = { player: 1, missile: 0.5, splash: 0.3, trail: 0.2, wake: 0.5 } as const;
+export const PROC_COEF = { player: 1, missile: 0.5, splash: 0.3, trail: 0.2, wake: 0.5, bolt: 0.6 } as const;
 /** Hard cap on proc chain depth on top of the coefficients. */
 export const MAX_PROC_DEPTH = 4;
 export const MISSILE_DAMAGE = { comet: 3.0, prism: 2.0 } as const;
