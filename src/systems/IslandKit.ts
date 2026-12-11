@@ -227,6 +227,10 @@ export class IslandKit {
   }
 
   /** Rebuild the merged window geometry. `tintFor` = a near-white per-island multiplier (palette variety). */
+  public invalidate(index: number): void {
+    this.cache.delete(index);
+  }
+
   public setWindow(islands: IslandDef[], seed: number, tintFor: (isl: IslandDef) => number): void {
     const keep = new Set(islands.map((i) => i.index));
     for (const k of [...this.cache.keys()]) if (!keep.has(k)) this.cache.delete(k);

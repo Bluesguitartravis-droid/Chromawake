@@ -74,6 +74,12 @@ export class Enemy3D {
   public baseY = 0;
   /** If set, the enemy is kept inside this rectangle (so it never walks off a platform). */
   public confine: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
+  /** v0.4.3 shaped islands: ground enemies only stand where this says (no walking over pits / onto raised stones). */
+  public walkable: ((x: number, z: number) => boolean) | null = null;
+  private lastOkX = NaN;
+  private lastOkZ = NaN;
+  /** v0.4.3 ICE: knockback slide multiplier. */
+  public slideMult = 1;
   /** Boss placeholder: uniform size multiplier (model, radius, shadow, area attack). */
   public sizeScale = 1;
   public isBoss = false;
@@ -353,7 +359,7 @@ export class Enemy3D {
     this.hitFlashTimer = 0.095;
 
     const kLen = Math.max(0.001, Math.hypot(knockX, knockZ));
-    const kb = this.kind === 'dock_capstan' ? 2.8 : this.kind === 'ash_porter' ? 5.8 : 9.2;
+    const kb = (this.kind === 'dock_capstan' ? 2.8 : this.kind === 'ash_porter' ? 5.8 : 9.2) * this.slideMult;
     this.vx = (knockX / kLen) * kb;
     this.vz = (knockZ / kLen) * kb;
     if (this.kind === 'gull_drone' && !this.brain) {
@@ -835,6 +841,17 @@ export class Enemy3D {
     } else if (this.z > maxZ) {
       this.z = maxZ;
       if (this.vz > 0) this.vz = 0;
+    }
+    if (this.walkable && this.kind !== 'gull_drone') {
+      if (this.walkable(this.x, this.z)) {
+        this.lastOkX = this.x;
+        this.lastOkZ = this.z;
+      } else if (!Number.isNaN(this.lastOkX)) {
+        // try sliding along one axis before stopping
+        if (this.walkable(this.x, this.lastOkZ)) { this.z = this.lastOkZ; this.vz = 0; }
+        else if (this.walkable(this.lastOkX, this.z)) { this.x = this.lastOkX; this.vx = 0; }
+        else { this.x = this.lastOkX; this.z = this.lastOkZ; this.vx = 0; this.vz = 0; }
+      }
     }
   }
 

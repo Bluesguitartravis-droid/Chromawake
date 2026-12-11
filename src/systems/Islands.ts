@@ -7,6 +7,7 @@ import { islandThreat } from './Threat';
 import type { EnemyKind } from '../types';
 import type { Block } from './World';
 import { generateGauntlet, type GauntletDef } from './Gauntlet';
+import { globalForce, pickIsland, type Biome, type IslandLayout } from './Biomes';
 
 export const LEVEL = 1.2; // one step; a dash climbs exactly one (DASH_STEP_UP 1.25)
 export const BOSS_EVERY = 10;
@@ -138,7 +139,21 @@ export interface IslandDef {
   exit: { x: number; z: number };
   /** v0.3.0 elevation features (plateaus, pillar step chains, sunken bowls). */
   features: ElevationFeature[];
+  /** v0.4.3 shape + material/hazard biome. */
+  layout: IslandLayout;
+  biome: Biome;
+  hazard: IslandHazard;
 }
+
+export interface IslandHazard {
+  /** ACID: rectangles of acid floor at `top` (raised blocks above them are safe). */
+  acid: Rect[];
+  /** TREADMILL: the moving belt (push along z at `speed` m/s, dirZ = +-1). */
+  belt: { rect: Rect; dirZ: number; speed: number } | null;
+  /** Raised safe stones (ACID) / floating pads (SKY_PLATFORMS): drawn with bright rims. */
+  safe: Block[];
+}
+const NO_HAZARD = (): IslandHazard => ({ acid: [], belt: null, safe: [] });
 
 export interface Difficulty {
   level: number;
@@ -217,7 +232,14 @@ export class IslandChain {
   private skels: Skeleton[] = [];
   private islands = new Map<number, IslandDef>();
 
+  /** v0.4.3 per-island test overrides (layout / biome). */
+  public readonly overrides = new Map<number, { layout?: IslandLayout; biome?: Biome }>();
   constructor(public readonly seed: number) {}
+
+  /** Drop a built island so the next get() rebuilds it (after changing overrides). Skeletons never change. */
+  public rebuild(i: number): void {
+    this.islands.delete(i);
+  }
 
   public get(i: number): IslandDef {
     let d = this.islands.get(i);
@@ -294,6 +316,25 @@ export class IslandChain {
     const top = S.top;
     const laneIn = P ? IslandChain.lane(P, S) : S.cz;
     const laneOut = IslandChain.lane(S, N);
+    // v0.4.3: shape + biome (own stream 6). Shaped / hazard islands get their own builder; classic stone / ice keep the old path.
+    const pick = pickIsland(i, S.shape, rngFor(this.seed, i, 6));
+    const gf = S.shape === 'normal' && i >= 1 ? globalForce() : {};
+    const ov = this.overrides.get(i) ?? {};
+    let biome: Biome = ov.biome ?? gf.biome ?? pick.biome;
+    let layout: IslandLayout = ov.layout ?? gf.layout ?? (ov.biome || gf.biome ? 'classic' : pick.layout);
+    if (S.shape !== 'normal') {
+      biome = 'STONE';
+      layout = 'classic';
+    }
+    if (biome === 'SKY_PLATFORMS') layout = 'platforms';
+    else if (biome === 'ACID' || biome === 'TREADMILL') layout = 'classic';
+    else if (layout === 'platforms') layout = 'classic';
+    if (layout !== 'classic' || biome === 'ACID' || biome === 'TREADMILL' || biome === 'SKY_PLATFORMS') {
+      const shaped = this.buildShaped(i, S, P, laneIn, laneOut, layout, biome);
+      if (shaped) return shaped;
+      layout = 'classic';
+      if (biome === 'SKY_PLATFORMS') biome = 'STONE';
+    }
     const lanes = [laneIn, laneOut];
     if (S.shape !== 'normal') lanes.push(S.cz);
     let cMin = Math.max(z0 + 1, Math.min(...lanes) - 3.2);
@@ -462,6 +503,189 @@ export class IslandChain {
       pickups,
       beacon,
       decor,
+      layout,
+      biome,
+      hazard: NO_HAZARD(),
+    };
+  }
+
+
+  /**
+   * v0.4.3 shaped / hazard islands (own RNG stream 7): ring courtyard, cross, twin bridges, terraces, L / U bends, plus the
+   * ACID (raised safe stones), TREADMILL (belt between stone landing strips) and SKY_PLATFORMS (floating pads) biomes.
+   * Entry (x0, laneIn) and exit (x1, laneOut) are always solid at `top` so the chain links never change. Every walkable cell
+   * must pass the full reachability check (walk / one-step dash or jump / gaps <= 7 m), otherwise null (classic fallback).
+   */
+  private buildShaped(i: number, S: Skeleton, P: Skeleton | null, Li: number, Lo: number, layout: IslandLayout, biome: Biome): IslandDef | null {
+    const r = rngFor(this.seed, i, 7);
+    const range = (lo: number, hi: number) => lo + (hi - lo) * r();
+    const x0 = S.minX, x1 = S.minX + S.w, z0 = S.cz - S.d / 2, z1 = S.cz + S.d / 2, top = S.top;
+    const W = S.w, D = S.d, cx = (x0 + x1) / 2, cz = S.cz;
+    const cl = (v: number) => Math.max(z0, Math.min(z1, v));
+    const blocks: Block[] = [];
+    const hazard = NO_HAZARD();
+    let n = 0;
+    const B = (minX: number, maxX: number, minZ: number, maxZ: number, t = top, tag = 'floor'): Block => {
+      const b: Block = { name: 'isl' + i + '_' + tag + (n++), minX: Number(minX.toFixed(2)), maxX: Number(maxX.toFixed(2)), minZ: Number(minZ.toFixed(2)), maxZ: Number(maxZ.toFixed(2)), top: t };
+      blocks.push(b);
+      return b;
+    };
+    if (layout === 'ring') {
+      const b = Math.max(5.5, Math.min(7, W * 0.26));
+      const bz = Math.max(4.5, Math.min(6, D * 0.27));
+      B(x0, x0 + b, z0, z1);
+      B(x1 - b, x1, z0, z1);
+      B(x0 + b - 0.01, x1 - b + 0.01, z0, z0 + bz);
+      B(x0 + b - 0.01, x1 - b + 0.01, z1 - bz, z1);
+      if (r() < 0.45) B(x0 + b, x1 - b, z0 + bz, z1 - bz, top + LEVEL, 'dais'); // raised centrepiece instead of the void pit
+    } else if (layout === 'cross') {
+      const hw = W * 0.2, hd = D * 0.22, ww = Math.min(4, W * 0.16);
+      B(cx - hw, cx + hw, cz - hd, cz + hd, top, 'hub');
+      B(x0, cx - hw + 0.01, cl(Math.min(Li, cz) - 3.2), cl(Math.max(Li, cz) + 3.2), top, 'wingW');
+      B(cx + hw - 0.01, x1, cl(Math.min(Lo, cz) - 3.2), cl(Math.max(Lo, cz) + 3.2), top, 'wingE');
+      B(cx - ww, cx + ww, z0, cz - hd + 0.01, top, 'wingN');
+      B(cx - ww, cx + ww, cz + hd - 0.01, z1, top, 'wingS');
+    } else if (layout === 'split') {
+      const g = range(3.4, 4.6);
+      const gx = x0 + W * range(0.44, 0.52);
+      B(x0, gx, z0, z1, top, 'halfA');
+      B(gx + g, x1, z0, z1, top, 'halfB');
+      const zs = r() < 0.5 ? [z0 + 2.2, z1 - 2.2] : [z0 + 2.2, cz, z1 - 2.2];
+      for (const bz of zs) B(gx - 0.02, gx + g + 0.02, bz - 1.2, bz + 1.2, top, 'bridge');
+    } else if (layout === 'terraced') {
+      B(x0, x1, z0, z1);
+      const a = x0 + W * 0.3, b2 = x1 - W * 0.24;
+      const t1z = cz + D * 0.08;
+      B(a, b2, z0, t1z, top + LEVEL, 'tier1_');
+      const a2 = x0 + W * 0.4, b3 = x1 - W * 0.34, t2z = cz - D * 0.2;
+      B(a2, b3, z0, t2z, top + 2 * LEVEL, 'tier2_');
+      // half-height step-ups in front of each tier (a hop instead of a full climb)
+      const sx = (a + b2) / 2;
+      B(sx - 1.4, sx + 1.4, t1z, t1z + 1.6, top + LEVEL / 2, 'step');
+      const sx2 = (a2 + b3) / 2;
+      B(sx2 - 1.2, sx2 + 1.2, t2z, t2z + 1.4, top + LEVEL * 1.5, 'step');
+    } else if (layout === 'lshape') {
+      const bw = Math.min(8.5, W * 0.34);
+      B(x0, x0 + bw, z0, z1, top, 'leg');
+      const lo = cl(Lo - 4.2), hi = cl(Lo + 4.2);
+      B(x0 + bw - 0.01, x1, lo, hi, top, 'arm');
+    } else if (layout === 'ushape') {
+      const bw = Math.min(7.5, W * 0.3);
+      const bz = Math.max(5, D * 0.32);
+      B(x0, x0 + bw, z0, z1, top, 'legW');
+      B(x1 - bw, x1, z0, z1, top, 'legE');
+      if (r() < 0.5) B(x0 + bw - 0.01, x1 - bw + 0.01, z0, z0 + bz, top, 'base');
+      else B(x0 + bw - 0.01, x1 - bw + 0.01, z1 - bz, z1, top, 'base');
+    } else if (layout === 'platforms') {
+      const g = range(1.8, 2.6);
+      const pad = 5;
+      B(x0, x0 + pad, cl(Li - 3.2), cl(Li + 3.2), top, 'padIn');
+      B(x1 - pad, x1, cl(Lo - 3.2), cl(Lo + 3.2), top, 'padOut');
+      const mx0 = x0 + pad + g, mx1 = x1 - pad - g;
+      const M = mx1 - mx0;
+      const cols = M >= 12 ? 2 : 1;
+      const cw = (M - (cols - 1) * g) / cols;
+      const g2 = range(1.8, 2.6);
+      const rd = (D - g2) / 2;
+      for (let c = 0; c < cols; c++) for (let k = 0; k < 2; k++) {
+        const ax = mx0 + c * (cw + g);
+        const az = z0 + k * (rd + g2);
+        const lift = (c + k) % 2 === 1 && r() < 0.5 ? LEVEL / 2 : 0;
+        B(ax, ax + cw, az, az + rd, top + lift, 'sky');
+      }
+      hazard.safe = blocks.slice();
+    } else {
+      B(x0, x1, z0, z1);
+    }
+    if (biome === 'ACID') {
+      const ax0 = x0 + 3.2, ax1 = x1 - 3.2;
+      hazard.acid.push({ minX: ax0, maxX: ax1, minZ: z0, maxZ: z1 });
+      const pw = 3.4, pg = range(1.8, 2.4);
+      const nc = Math.max(2, Math.floor((ax1 - ax0 - 1.0 + pg) / (pw + pg)));
+      const pd = 3.2, nr = Math.max(2, Math.floor((D - 1.0 + pg) / (pd + pg)));
+      const sx = ax0 + (ax1 - ax0 - (nc * pw + (nc - 1) * pg)) / 2;
+      const sz = z0 + (D - (nr * pd + (nr - 1) * pg)) / 2;
+      for (let c = 0; c < nc; c++) for (let k = 0; k < nr; k++) {
+        const ox = (k % 2) * 0.8 - 0.4;
+        const a = Math.max(ax0 + 0.3, sx + c * (pw + pg) + ox);
+        hazard.safe.push(B(a, Math.min(ax1 - 0.3, a + pw), sz + k * (pd + pg), sz + k * (pd + pg) + pd, top + LEVEL / 2, 'safe'));
+      }
+    } else if (biome === 'TREADMILL') {
+      hazard.belt = { rect: { minX: x0 + 3.2, maxX: x1 - 3.2, minZ: z0, maxZ: z1 }, dirZ: r() < 0.5 ? 1 : -1, speed: Number(range(2.9, 3.4).toFixed(2)) };
+    }
+    const fp: Rect = { minX: x0, maxX: x1, minZ: z0, maxZ: z1 };
+    const entry = { x: x0 + 0.6, z: Li };
+    const exit = { x: x1 - 0.6, z: Lo };
+    const topAt = (x: number, z: number): number | null => {
+      let best: number | null = null;
+      for (const b of blocks) if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ && (best === null || b.top > best)) best = b.top;
+      return best;
+    };
+    const solid = (x: number, z: number, y: number, m: number) => [[0, 0], [m, 0], [-m, 0], [0, m], [0, -m]].every(([dx, dz]) => { const t = topAt(x + dx, z + dz); return t !== null && Math.abs(t - y) < 0.01; });
+    if (topAt(entry.x, entry.z) !== top || topAt(exit.x, exit.z) !== top) return null;
+    if (!islandReachability(blocks, fp, entry, exit).ok) return null;
+    const combat: Rect = layout === 'platforms' ? { minX: x0 + 5, maxX: x1 - 5, minZ: z0 + 0.5, maxZ: z1 - 0.5 } : { minX: x0 + 4, maxX: x1 - 2.5, minZ: z0 + 0.8, maxZ: z1 - 0.8 };
+    const spawnSpots: { x: number; z: number }[] = [];
+    for (let t = 0; t < 300 && spawnSpots.length < 10; t++) {
+      const x = range(combat.minX + 0.8, combat.maxX - 0.8);
+      const z = range(combat.minZ + 0.8, combat.maxZ - 0.8);
+      if (layout === 'platforms' ? topAt(x, z) !== null : solid(x, z, top, 0.9)) spawnSpots.push({ x: Number(x.toFixed(2)), z: Number(z.toFixed(2)) });
+    }
+    if (spawnSpots.length < 4) return null;
+    // Safe, walkable centre (shrines / random bosses / route chests use it).
+    let center = { x: cx, z: cz };
+    if (!solid(cx, cz, top, 1.9)) {
+      let bd = Infinity;
+      for (let gx = x0 + 3; gx <= x1 - 3; gx += 0.5) for (let gz = z0 + 2; gz <= z1 - 2; gz += 0.5) {
+        const d = Math.hypot(gx - cx, gz - cz);
+        if (d < bd && solid(gx, gz, top, 1.9) && !hazard.acid.some((a) => gx > a.minX - 1.9 && gx < a.maxX + 1.9)) { bd = d; center = { x: gx, z: gz }; }
+      }
+    }
+    // Pickups: loot on the highest / safest spots, crates and motes elsewhere (never on acid or the belt).
+    const pickups: PickupDef[] = [];
+    const onHazard = (x: number, z: number) => hazard.acid.some((a) => inRect(a, x, z) && topAt(x, z) === top) || (hazard.belt ? inRect(hazard.belt.rect, x, z) : false);
+    const clearOf = (x: number, z: number) => pickups.every((q) => Math.hypot(q.x - x, q.z - z) > 2.4) && Math.hypot(x - entry.x, z - entry.z) > 3;
+    const spot = (pref: (y: number) => boolean): { x: number; y: number; z: number } | null => {
+      for (let t = 0; t < 200; t++) {
+        const x = range(x0 + 1.5, x1 - 1.5), z = range(z0 + 1.2, z1 - 1.2);
+        const y = topAt(x, z);
+        if (y === null || !pref(y) || !solid(x, z, y, 0.9) || onHazard(x, z) || !clearOf(x, z)) continue;
+        if (hazard.belt && Math.abs(z - (hazard.belt.dirZ > 0 ? z0 : z1)) > 3 && x > hazard.belt.rect.minX && x < hazard.belt.rect.maxX) continue;
+        return { x: Number(x.toFixed(2)), y, z: Number(z.toFixed(2)) };
+      }
+      return null;
+    };
+    const nLoot = i <= 2 ? 1 : 1 + (r() < 0.6 ? 1 : 0);
+    for (let k = 0; k < nLoot; k++) {
+      const s = spot((y) => y > top + 0.01) ?? spot(() => true);
+      if (!s) break;
+      const large = i >= 5 && r() < 0.25;
+      pickups.push({ id: i + ':loot:' + k, kind: 'loot', loot: large ? 'large' : 'small', x: s.x, y: s.y, z: s.z, baseXp: LOOT_CHEST_COST[large ? 'large' : 'small'] });
+    }
+    const nCrates = 2 + Math.floor(r() * 3);
+    for (let k = 0; k < nCrates; k++) {
+      const s = spot(() => true);
+      if (s) pickups.push({ id: i + ':crate:' + k, kind: 'crate', x: s.x, y: s.y, z: s.z, baseXp: PICKUP_XP.crate });
+    }
+    for (let k = 0; k < 3; k++) {
+      const s = spot(() => true);
+      if (s) pickups.push({ id: i + ':mote:s' + k, kind: 'mote', x: s.x, y: s.y + 0.9, z: s.z, baseXp: PICKUP_XP.mote });
+    }
+    const cMin = Math.max(z0 + 1, Math.min(Li, Lo) - 3.2), cMax = Math.min(z1 - 1, Math.max(Li, Lo) + 3.2);
+    const decor = this.buildDecor(i, S, biome === 'STONE' || biome === 'ICE' ? blocks : blocks.filter((b) => !/_safe|_sky|_pad/.test(b.name)), biome === 'STONE' || biome === 'ICE' ? { minZ: cMin, maxZ: cMax } : { minZ: z0 - 1, maxZ: z1 + 1 }, center, null, pickups);
+    if (biome !== 'STONE') {
+      // hazard islands keep the floor readable: no grass / bushes on the active surface
+      decor.grass = decor.grass.filter((g) => !onHazard(g.x, g.z) && g.y > top + 0.01);
+      decor.bushes = decor.bushes.filter((g) => !onHazard(g.x, g.z) && g.y > top + 0.01);
+      decor.trees = biome === 'ICE' ? decor.trees : [];
+      decor.rocks = decor.rocks.filter((g) => !onHazard(g.x, g.z));
+    }
+    const main = blocks.find((b) => entry.x >= b.minX && entry.x <= b.maxX && entry.z >= b.minZ && entry.z <= b.maxZ && b.top === top) ?? blocks[0];
+    return {
+      index: i, shape: S.shape, main, floors: blocks.filter((b) => b.top === top), blocks, top, footprint: fp, center,
+      linkIn: P ? { fromX: P.minX + P.w, toX: x0, laneZ: Li, fromTop: P.top, toTop: top, gap: S.gapIn, baseCharge: chargeNeeded(S.gapIn) } : null,
+      innerLinks: [], corridor: { minZ: cMin, maxZ: cMax }, combat, entry, exit, features: [], spawnSpots, branch: null, pickups,
+      beacon: { x: x0 + 2.2, y: top, z: Li }, decor, layout, biome, hazard,
     };
   }
 

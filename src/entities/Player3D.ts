@@ -795,6 +795,28 @@ export class Player3D {
   public knockEdgeStops = 0;
 
   /** amount: numeric HP (v0.3.6; one old heart = 10). TOPCOAT GLAZE overshield absorbs first. */
+  /** v0.4.3 ICE: ground grip (1 = stone; ~0.12 on ice = long coasting slides). Air control is unchanged. */
+  public groundFriction = 1;
+
+  /** v0.4.3 floor hazard tick (ACID): no knockback, respects i-frames, the colour shield and overshield; short i-frames so ticks keep coming. */
+  public hazardHit(amount: number): 'shield_blocked' | 'damaged' | 'invuln' {
+    if (this.invulnTimer > 0) return 'invuln';
+    if (this.shieldActive) {
+      this.shieldActive = false;
+      this.shieldProgress = 0;
+      this.invulnTimer = 0.65;
+      soundManager.play('shield_break', 0.7);
+      return 'shield_blocked';
+    }
+    const soak = Math.min(this.overshield, amount);
+    this.overshield -= soak;
+    this.hp = Math.max(0, this.hp - (amount - soak));
+    this.lastHurtAt = 0;
+    this.hitFlashTimer = 0.12;
+    this.invulnTimer = 0.25;
+    return 'damaged';
+  }
+
   public takeHit(knockX: number, knockZ: number, amount = 10): 'shield_blocked' | 'damaged' | 'invuln' {
     if (this.invulnTimer > 0) return 'invuln';
     this.startKnockGuard();
@@ -935,7 +957,7 @@ export class Player3D {
       const nz = len > 0.01 ? moveZ / len : 0;
       const chargeSlow = this.isChargeActive ? DASH_CONFIG.chargeMoveSpeedMult : 1;
       const targetSpeed = PLAYER_CONFIG.moveSpeed * this.boons.speedMult * snareFactor * chargeSlow;
-      const blend = Math.min(1, dt * 16);
+      const blend = Math.min(1, dt * 16 * (this.grounded ? this.groundFriction : 1));
       this.vx = THREE.MathUtils.lerp(this.vx, nx * targetSpeed, blend);
       this.vz = THREE.MathUtils.lerp(this.vz, nz * targetSpeed, blend);
       if (this.aimFacing !== null) {
