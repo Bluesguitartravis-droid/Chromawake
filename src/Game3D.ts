@@ -706,6 +706,16 @@ export class Game3D {
 
   // ---------------------------------------------------------------- ISLANDS mode
   public loadIslands(seed?: number): void {
+    // v0.3.8: a fresh load (reset, new run, re-entry) never keeps a route card or elevator ride from before; a stuck card froze play.
+    this.v037.forkOpen = false;
+    this.v037.forkAt = -1;
+    if (this.forkEl) this.forkEl.style.display = 'none';
+    if (this.ride) {
+      this.ride = null;
+      if (this.elevator) this.elevator.group.position.y = this.elevator.y;
+      this.fadeTo(0);
+      this.player.invulnTimer = Math.min(this.player.invulnTimer, 1.0);
+    }
     if (this.mode === 'testroom') this.unloadTestRoom();
     soundManager.unlock();
     soundManager.play('ui_click', 0.85);
