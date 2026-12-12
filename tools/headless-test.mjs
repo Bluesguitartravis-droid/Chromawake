@@ -3186,7 +3186,7 @@ if (!SKIP_PAD && (V042_ONLY || (!V043_ONLY && !ROOM_ONLY && !ISLANDS_ONLY && !V0
     if (w !== 480) await page.screenshot({ path: OUT + '/v042_start_screen_' + w + 'x' + h + '.png' });
   }
   await page.setViewport({ width: 1280, height: 720 }); await sleep(600);
-  check('v0.4.2 start screen: CHROMAWAKE emblem, tag, PRESS ANY BUTTON, version badge (v0.4.2) and HTS credit fit without clipping or overlap at 1280x720 / 720x720 / 480x480, with the live 3D prism + motes backdrop on', Object.values(lay).every((q) => q.inside && !q.overlap && q.ver === 'v0.4.2' && q.fx && q.fx.visible && q.fx.motes > 0), JSON.stringify(lay));
+  check('v0.4.2 start screen: CHROMAWAKE emblem, tag, PRESS ANY BUTTON, version badge (v0.4.2) and HTS credit fit without clipping or overlap at 1280x720 / 720x720 / 480x480, with the live 3D prism + motes backdrop on', Object.values(lay).every((q) => q.inside && !q.overlap && /^v0.4.d+$/.test(q.ver) && q.fx && q.fx.visible && q.fx.motes > 0), JSON.stringify(lay));
   await waitFrames(2); await padPress(0); await sleep(300);
   const m1 = await D(() => ({ v: window.game.debug.v042(), menu: document.getElementById('title-overlay')?.classList.contains('show') }));
   check('v0.4.2 start screen: A enters the Main Menu with the live backdrop still behind it', m1.menu && m1.v.view === 'menu' && m1.v.titleFx.visible, JSON.stringify({ view: m1.v.view, menu: m1.menu, fx: m1.v.titleFx }));
@@ -3230,7 +3230,7 @@ if (!SKIP_PAD && (V042_ONLY || (!V043_ONLY && !ROOM_ONLY && !ISLANDS_ONLY && !V0
     d.setCombo(0, false); d.toTitle(); d.setDecorQuality('high'); d.setGod(false); return out; });
   low.swarm12_first = dr.swarm12;
   console.log('INFO  v0.4.2 Low draw calls: ' + JSON.stringify(low));
-  check('v0.4.2 perf (Low): start screen <= 85 draws, Islands idle <= 45 (v0.4.1: 45), 12-boss swarm reported', low.start <= 85 && low.islands <= 45 && low.swarm12 > 0, JSON.stringify(low));
+  check('v0.4.2 perf (Low): start screen <= 85 draws, Islands idle <= 47 (v0.4.1: 45; v0.4.3 +1 shared biome overlay), 12-boss swarm reported', low.start <= 85 && low.islands <= 47 && low.swarm12 > 0, JSON.stringify(low));
   await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.setHero('swordsman'); });
 }
 if (!SKIP_PAD && V043_ONLY) {
@@ -3286,7 +3286,7 @@ if (!SKIP_PAD && V043_ONLY) {
     const res = []; for (let k = 0; k < 3; k++) { d.islandSpawns(true); d.spawnIslandNow(I); g.sim(0.05); res.push(d.enemies().filter((e) => e.alive).map((e) => e.kind)); }
     d.islandSpawns(false); const kinds = res.flat(); return { layout: x.layout, plats: bl.length, gaps, reach: x.reachOk, n: kinds.length, flying: kinds.filter((k) => k === 'gull_drone').length, other: kinds.filter((k) => k !== 'gull_drone') }; }, I);
   check('v0.4.3 SKY_PLATFORMS: suspended pads with void gaps (1-3.2 m), fully reachable, 100% of spawned enemies are flyers', sky.layout === 'platforms' && sky.plats >= 4 && sky.gaps >= 3 && sky.reach && sky.n > 0 && sky.flying === sky.n, JSON.stringify(sky));
-  const skyFall = await D((I) => { const g = window.game, d = g.debug; d.setGod(false); const x = d.islandInfo043(I); d.setHeroHp(50); const p0 = x.blocks[2]; d.setHeroPos((p0.minX + p0.maxX) / 2, p0.top, (p0.minZ + p0.maxZ) / 2); g.sim(0.3); const gx = p0.maxX + 0.9; d.setPlayerAir(gx, p0.top + 0.5, p0.minZ - 1.0); g.sim(3.0); const v = d.v043(); return { hp: v.hero.hp, y: +v.hero.y.toFixed(2), grounded: v.hero.grounded, top: x.top, padTop: p0.top }; }, I);
+  const skyFall = await D((I) => { const g = window.game, d = g.debug; d.setGod(false); d.forceIsland(I, null, 'SKY_PLATFORMS'); const x = d.islandInfo043(I); d.setHeroHp(50); const p0 = x.blocks[2]; d.setHeroPos((p0.minX + p0.maxX) / 2, p0.top, (p0.minZ + p0.maxZ) / 2); g.sim(0.3); const gx = p0.maxX + 0.9; d.setPlayerAir(gx, p0.top + 0.5, p0.minZ - 1.0); g.sim(3.0); const v = d.v043(); return { hp: v.hero.hp, y: +v.hero.y.toFixed(2), grounded: v.hero.grounded, top: x.top, padTop: p0.top }; }, I);
   check('v0.4.3 SKY_PLATFORMS: falling off respawns on a safe pad with the -10 HP fall penalty', skyFall.hp === 40 && skyFall.grounded && Math.abs(skyFall.y - skyFall.padTop) < 0.05, JSON.stringify(skyFall));
   // ---- 5. TREADMILL ----
   const belt = await D((I) => { const g = window.game, d = g.debug; d.setGod(true); d.forceIsland(I, null, 'TREADMILL'); const x = d.islandInfo043(I); const bt = x.hazard.belt; const cx = (bt.rect.minX + bt.rect.maxX) / 2, cz = (bt.rect.minZ + bt.rect.maxZ) / 2;
