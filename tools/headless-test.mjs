@@ -20,6 +20,7 @@ const V037_ONLY = process.argv.includes('--v037-only');
 const V038_ONLY = process.argv.includes('--v038-only'); // dev: run only the v0.3.8 checks // dev: run only the v0.3.7 route / boss / VARNISHER / TINTED checks
 const V0311_ONLY = process.argv.includes('--v0311-only'); // dev: run only the v0.3.11 checks
 const V041_ONLY = process.argv.includes('--v041-only'); // dev: run only the v0.4.1 meta / index / achievements checks
+const V043_ONLY = process.argv.includes('--v043-only'); // dev: run only the v0.4.3 island shapes / hazard biome checks
 const V042_ONLY = process.argv.includes('--v042-only'); // dev: run only the v0.4.2 studio splash / start screen / combo swarm checks
 const V040_ONLY = process.argv.includes('--v040-only'); // dev: run only the v0.4.0 front-end / character select / death checks
 const V039_ONLY = process.argv.includes('--v039-only'); // dev: run only the v0.3.9 SPLATTER JACK checks
@@ -69,7 +70,7 @@ if (SKIP_PAD) {
   await page.click('#btn-intro'); await sleep(600); await page.click('#btn-start'); await sleep(600); await page.click('#btn-hero-swordsman'); await sleep(400); await page.click('#btn-cs-confirm'); await sleep(2400);
   await page.keyboard.down('ArrowRight'); await sleep(1500); await page.keyboard.up('ArrowRight'); await sleep(5000);
   await page.screenshot({ path: `${OUT}/play.png` });
-} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY) {
+} else if (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY) {
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
     // starts and ends between two polls. Hold at least `ms` AND until >= 2 game frames were rendered while held (one poll is then
@@ -306,7 +307,7 @@ if (SKIP_PAD) {
   check('pad A picks boon and resumes play', (await st()).screen === 'playing', (await st()).screen);
 }
 
-if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY) {
+if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY) {
   // ---- Platforming test room ----
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
@@ -472,7 +473,7 @@ if (!SKIP_PAD && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035
   const arenaBack = await page.evaluate(() => { const r = window.game.debug.room(); return { s: window.game.state.screen, m: r.mode, y: r.y, g: r.groundY }; });
   check('room: arena game still starts normally after the test room', arenaBack.s === 'playing' && arenaBack.m === 'arena' && arenaBack.g === 0, JSON.stringify(arenaBack));
 }
-if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY) {
+if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY) {
   // ---- ISLANDS mode ----
   const press = async (i, ms = 400) => {
     // v0.3.6 hardening: the pad is polled once per rendered frame and edges persist until consumed, so a press is only lost if it
@@ -677,7 +678,7 @@ if (!SKIP_PAD && !LIFE_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ON
   // v0.2.6: live (real-time, enemies mid-attack) budgets raised by the 15-draw decoration allowance; the deterministic per-location budget is the 'life: draw budgets' check.
   check('islands: draw calls within budget (home/boss <= 105, 3-enemy island <= 145, 6-enemy island <= 205 live; arena ~300)', rHome.calls <= 105 && rBoss.calls <= 105 && rIsland.calls <= 145 && rDense.calls <= 205, JSON.stringify({ rHome, rIsland, rBoss, rDense, nDense }));
 }
-if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY) {
+if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY) {
   // ---- v0.2.6: larger islands, exploration, life, audio pack ----
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.loadIslands(); d.setDecorQuality('high'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ' })); });
@@ -1251,7 +1252,7 @@ if (!SKIP_PAD && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ON
   await aux.close();
 }
 // ---- v0.3.0: pause/quit, carried-XP vibrance, 10 upgrades, chests + loot, missile, crit, shockwave, reachability, HUD, updater ----
-if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY) {
+if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY) {
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   // software GL frames can exceed 150 ms: hold each button long enough to be seen by at least two polls
   const press = async (i, ms = 800) => {
@@ -1753,7 +1754,7 @@ if (!SKIP_PAD && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ON
     hudBuffs.length === 2 && hudBuffs.every((c) => c.buff && !c.badge && /^\d+$/.test(c.secs ?? '') && /deg$/.test(c.sweep ?? '')) && pbuffs.every((b) => /^\d+s$/.test(b.t)), JSON.stringify({ hudBuffs, pbuffs }));
   await D(() => { const d = window.game.debug; d.clearLoot(); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY) {
+if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.3 graphics pass
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.toTitle(); d.setDecorQuality('high'); d.freeze(true); });
@@ -1811,7 +1812,7 @@ if (!SKIP_PAD && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_O
     JSON.stringify({ file: hero.gfx.heroFile, cape: hero.gfx.capeRotX, mats: hero.probe.map((m) => m.name) }));
   await D(() => { const d = window.game.debug; d.setPainterly(false); d.freeze(false); d.resetIslands(); d.toTitle(); });
 }
-if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY) {
+if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.4 shared upgrades + new items
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   const NEW_ITEMS = ['rigger_bristle', 'turpentine_flask', 'gesso_coat', 'madder_stain', 'drybrush_flurry', 'masterstroke'];
@@ -1961,7 +1962,7 @@ if (!SKIP_PAD && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_O
   check('difficulty v0.3.4: scripted-bot sim with the shared upgrade pool: median death wave stays near the v0.3.3 baseline (<= 12 vs 8; mean <= 1.4x baseline) and runs still end',
     med(W) >= 4 && med(W) <= 12 && meanW <= meanB * 1.4 && simRuns.every((r) => r.wave >= 1 && r.wave < 40), JSON.stringify({ waves: W, median: med(W), mean: +meanW.toFixed(2), baseMedian: med(BASE), baseMean: +meanB.toFixed(2) }));
 }
-if (!SKIP_PAD && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY) {
+if (!SKIP_PAD && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.5 platforming gauntlets
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await D(() => { const d = window.game.debug; d.freeze?.(false); d.toTitle(); d.resetIslands(); });
@@ -2086,7 +2087,7 @@ if (!SKIP_PAD && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_
   await D(() => { const d = window.game.debug; d.setCamDist(null); d.resetIslands(); d.toTitle(); });
   console.log(`INFO  v035 evidence islands: ${JSON.stringify(shots)}`);
 }
-if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY) {
+if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.6 HP numbers, new items, attack upgrades, alt ability
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await page.setViewport({ width: 1280, height: 720 });
@@ -2273,7 +2274,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   check('difficulty v0.3.6: scripted-bot Arena median death wave stays near the v0.3.4 median of 9 (4..12)', med36(W36) >= 4 && med36(W36) <= 12, JSON.stringify({ waves: W36, median: med36(W36) }));
   }
 }
-if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY) {
+if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.7 routes, bosses, VARNISHER, TINTED
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   await page.setViewport({ width: 1280, height: 720 });
@@ -2433,7 +2434,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
     check('difficulty v0.3.7: scripted-bot Arena median death wave stays near the v0.3.6 median of 9 (4..12) with VARNISHERs from wave 4', med >= 4 && med <= 12, JSON.stringify({ waves: W, median: med }));
   }
 }
-if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY) {
+if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY) {
   // ---------------------------------------------------------------------------------------------- v0.3.8 elevator ride, stale boss bar, coverage
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   const padPress = async (i) => { const f0 = await D(() => window.game.debug.frames()); await D((i) => window.__btn(i, true), i); const t0 = Date.now(); while (Date.now() - t0 < 10000) { await sleep(50); if (Date.now() - t0 >= 300 && (await D(() => window.game.debug.frames())) >= f0 + 2) break; } await D((i) => window.__btn(i, false), i); await sleep(250); };
@@ -2481,7 +2482,7 @@ if (!SKIP_PAD && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034
   await page.setViewport({ width: 1280, height: 720 });
   await D(() => { const d = window.game.debug; d.setTinted(0); d.toTitle(); d.resetIslands(); });
 }
-if (!SKIP_PAD && (V039_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY))) {
+if (!SKIP_PAD && (V039_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY))) {
   // ------------------------------------------------------------------------------------------------ v0.3.9 SPLATTER JACK
   const D = (fn, ...a) => page.evaluate(fn, ...a);
   const frames = () => D(() => window.game.debug.frames());
@@ -2764,7 +2765,7 @@ if (!SKIP_PAD && (V039_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
   }
 }
 // ------------------------------------------------------------------------------------------------ v0.3.11: difficulty, attack speed, patterns, platforming, run reset
-if (!SKIP_PAD && (V0311_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY))) {
+if (!SKIP_PAD && (V0311_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V040_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY))) {
   const D = (f, a) => page.evaluate(f, a);
   const wf = async (n) => { const f0 = await D(() => window.game.debug.frames()); const t0 = Date.now(); while (Date.now() - t0 < 15000 && (await D(() => window.game.debug.frames())) < f0 + n) await sleep(40); };
   const ISL = `(() => { const g = window.game, d = g.debug; const el = document.getElementById('hero-overlay'); if (el) el.classList.remove('show'); d.toTitle(); d.setHero(window.__hero || 'swordsman'); d.resetIslands(); d.loadIslands(1337); d.resetV037Save(); d.islandSpawns(false); d.setGod(true); g.sim(0.2); })()`;
@@ -2861,7 +2862,7 @@ if (!SKIP_PAD && (V0311_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !G
     check('difficulty v0.3.11: scripted-bot Arena median death wave for both heroes in 6..11 and within 2 of each other', sim.swordsman.median >= 6 && sim.swordsman.median <= 11 && sim.gunslinger.median >= 6 && sim.gunslinger.median <= 11 && Math.abs(sim.gunslinger.median - sim.swordsman.median) <= 2, JSON.stringify(sim));
   }
 }
-if (!SKIP_PAD && (V040_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V041_ONLY && !V042_ONLY))) {
+if (!SKIP_PAD && (V040_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V041_ONLY && !V042_ONLY && !V043_ONLY))) {
   // ------------------------------------------------------------------------------------------------ v0.4.0 FRONT END / CHARACTER SELECT / DEATH
   const D = (f, a) => page.evaluate(f, a);
   const frames = () => D(() => window.game.debug.frames());
@@ -2981,7 +2982,7 @@ if (!SKIP_PAD && (V040_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
   check('v0.4.0 perf (Low): in-game draw calls are identical with or without the character-select stage in the scene (islands + arena), and the pool scene stays <= 80 draws', draws.islands === draws.islandsNoStage && draws.arena === draws.arenaNoStage && draws.select <= 80, JSON.stringify(draws));
   await D(() => { const d = window.game.debug; d.setDeathSplash(false); d.setSkinPick('gunslinger', 'cobalt'); d.toTitle(); d.resetIslands(); d.setHero('swordsman'); });
 }
-if (!SKIP_PAD && (V041_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V042_ONLY))) {
+if (!SKIP_PAD && (V041_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V042_ONLY && !V043_ONLY))) {
   // ------------------------------------------------------------------------------------------------ v0.4.1 META / INDEX / ACHIEVEMENTS
   const D = (f, a) => page.evaluate(f, a);
   const frames = () => D(() => window.game.debug.frames());
@@ -3138,7 +3139,7 @@ if (!SKIP_PAD && (V041_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
   }
   await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.setHero('swordsman'); d.setSkinPick('swordsman', 'vermilion'); d.setSkinPick('gunslinger', 'cobalt'); d.setAltPick('swordsman', 'homing_dash'); d.setAltPick('gunslinger', 'rapid_fire'); d.syncLocks(); });
 }
-if (!SKIP_PAD && (V042_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY))) {
+if (!SKIP_PAD && (V042_ONLY || (!V043_ONLY && !ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GFX_ONLY && !V034_ONLY && !V035_ONLY && !V036_ONLY && !V037_ONLY && !V038_ONLY && !V039_ONLY && !V0311_ONLY && !V040_ONLY && !V041_ONLY))) {
   // ------------------------------------------------------------------------------------------------ v0.4.2 STUDIO SPLASH / START SCREEN / COMBO SWARM
   const D = (f, a) => page.evaluate(f, a);
   const frames = () => D(() => window.game.debug.frames());
@@ -3231,6 +3232,84 @@ if (!SKIP_PAD && (V042_ONLY || (!ROOM_ONLY && !ISLANDS_ONLY && !V030_ONLY && !GF
   console.log('INFO  v0.4.2 Low draw calls: ' + JSON.stringify(low));
   check('v0.4.2 perf (Low): start screen <= 85 draws, Islands idle <= 45 (v0.4.1: 45), 12-boss swarm reported', low.start <= 85 && low.islands <= 45 && low.swarm12 > 0, JSON.stringify(low));
   await D(() => { const d = window.game.debug; d.toTitle(); d.resetIslands(); d.setHero('swordsman'); });
+}
+if (!SKIP_PAD && V043_ONLY) {
+  // ------------------------------------------------------------------------------------------------ v0.4.3 ISLAND SHAPES + HAZARD BIOMES
+  const D = (f, a) => page.evaluate(f, a);
+  const frames = () => D(() => window.game.debug.frames());
+  const waitFrames = async (n) => { const f0 = await frames(); const t0 = Date.now(); while (Date.now() - t0 < 15000 && (await frames()) < f0 + n) await sleep(40); };
+  const I = 5;
+  const setup = () => D((I) => { const g = window.game, d = g.debug; d.toTitle(); d.setHero('swordsman'); d.resetIslands(); d.loadIslands(1337); d.islandSpawns(false); d.setGod(false); d.teleportIsland(I); g.sim(0.2); }, I);
+  await setup();
+  // ---- 1. shapes ----
+  const shapes = {};
+  for (const L of ['ring', 'cross', 'split', 'terraced', 'lshape', 'ushape']) {
+    shapes[L] = await D(([I, L]) => { const d = window.game.debug; const f = d.forceIsland(I, L, 'STONE'); const x = d.islandInfo043(I); const tops = [...new Set(x.blocks.map((b) => b.top))].length;
+      return { got: f.layout, reach: x.reachOk, spawns: x.spawnsOnFloor && x.nSpawns >= 4, pick: x.pickupsOnGround, entry: x.entry.y === x.top, exit: x.exit.y === x.top, link: x.nextLinkOk, cov: x.coverage, tops, center: x.center.y === x.top, n: x.blocks.length }; }, [I, L]);
+  }
+  const shapeOk = (s, L) => s.got === L && s.reach && s.spawns && s.pick && s.entry && s.exit && s.link && s.center && (L === 'terraced' ? s.tops >= 3 : s.cov < 0.95 || s.tops >= 2);
+  for (const L of Object.keys(shapes)) check('v0.4.3 shape ' + L + ': distinct non-rectangular geometry, every cell reachable (entry->exit), spawns / pickups / centre on solid floor, chain links intact', shapeOk(shapes[L], L), JSON.stringify(shapes[L]));
+  const sweep = await D(() => { const d = window.game.debug; const out = { islands: 0, bad: [], stats: {}, isl1: '' };
+    for (const seed of [1337, 7, 99, 2026, 31337]) { d.resetIslands(); d.loadIslands(seed); for (let i = 1; i <= 40; i++) { const x = d.islandInfo043(i); out.islands++; out.stats[x.layout] = (out.stats[x.layout] || 0) + 1; out.stats[x.biome] = (out.stats[x.biome] || 0) + 1;
+      if (i === 1) out.isl1 += x.layout + '/' + x.biome + ' ';
+      if (!x.reachOk || !x.spawnsOnFloor || !x.pickupsOnGround || x.entry.y !== x.top || x.exit.y !== x.top || !x.nextLinkOk) out.bad.push(seed + ':' + i + ':' + x.layout + ':' + x.biome);
+      if (i % 10 === 0 && (x.layout !== 'classic' || x.biome !== 'STONE')) out.bad.push('boss' + seed + ':' + i); } }
+    return out; });
+  check('v0.4.3 generator sweep (5 seeds x 40 islands): all shapes + 4 biomes appear, island 1 classic stone, boss islands untouched, 0 invalid islands', sweep.bad.length === 0 && sweep.isl1.trim().split(' ').every((s) => s === 'classic/STONE') && ['ring', 'cross', 'split', 'terraced', 'lshape', 'ushape', 'platforms', 'ICE', 'ACID', 'SKY_PLATFORMS', 'TREADMILL'].every((k) => sweep.stats[k] > 0), JSON.stringify({ bad: sweep.bad.slice(0, 8), stats: sweep.stats, isl1: sweep.isl1 }));
+  await setup();
+  // ---- 2. ICE: coasting after release vs stone ----
+  const coast = (biome) => D(([I, biome]) => { const g = window.game, d = g.debug; d.forceIsland(I, 'classic', biome); const x = d.islandInfo043(I);
+    d.setHeroPos(x.center.x - 3, x.top, x.center.z); g.sim(0.3);
+    d.gtBot(() => ({ moveX: 1, moveZ: 0, jump: false, dash: false })); g.sim(0.45);
+    d.gtBot(() => ({ moveX: 0, moveZ: 0, jump: false, dash: false })); const a = d.v043().hero; g.sim(1.6); const b = d.v043().hero; d.gtBot(null);
+    return { coast: +Math.hypot(b.x - a.x, b.z - a.z).toFixed(2), grounded: b.grounded, fr: d.v043().friction, speed: +Math.hypot(a.vx, a.vz).toFixed(2) }; }, [I, biome]);
+  const stone = await coast('STONE');
+  const ice = await coast('ICE');
+  check('v0.4.3 ICE: after releasing the stick the hero coasts much further on ice than on stone (>= 3x and >= 1.5 m), still on the island', ice.coast >= 1.5 && ice.coast >= stone.coast * 3 && ice.grounded && ice.fr < 0.5, JSON.stringify({ stone, ice }));
+  const iceToast = await D((I) => { const g = window.game, d = g.debug; d.resetV043(); d.teleportIsland(I); g.sim(0.3); return d.v043().toasts; }, I);
+  check('v0.4.3 biome nameplate toast on entry: "GLACIAL GLAZE — SLIPPERY ICE"', iceToast.includes('GLACIAL GLAZE — SLIPPERY ICE'), JSON.stringify(iceToast));
+  // ---- 3. ACID ----
+  const acid = await D((I) => { const g = window.game, d = g.debug; d.forceIsland(I, null, 'ACID'); const x = d.islandInfo043(I); const a = x.hazard.acid[0]; const safe = x.hazard.safe;
+    const topAt = (px, pz) => { let b = null; for (const k of x.blocks) if (px >= k.minX && px <= k.maxX && pz >= k.minZ && pz <= k.maxZ && (b === null || k.top > b)) b = k.top; return b; };
+    let spot = null; for (let px = a.minX + 1; px < a.maxX - 1 && !spot; px += 0.5) for (let pz = a.minZ + 1; pz < a.maxZ - 1; pz += 0.5) if ([[0,0],[0.8,0],[-0.8,0],[0,0.8],[0,-0.8]].every(([dx,dz]) => topAt(px+dx, pz+dz) === x.top)) { spot = { x: px, z: pz }; break; }
+    const inAcid = (px, pz) => px >= a.minX && px <= a.maxX && pz >= a.minZ && pz <= a.maxZ && topAt(px, pz) === x.top;
+    const out = { safeN: safe.length, entrySafe: !inAcid(x.entry.x, x.entry.z), chestsSafe: x.pickups.filter((q) => q.kind !== 'mote').every((q) => !inAcid(q.x, q.z)), reach: x.reachOk };
+    d.setHeroHp(50); d.resetV043(); d.setHeroPos(spot.x, x.top, spot.z); g.sim(2.0); let v = d.v043(); out.acid = { ticks: v.acidTicks, dmg: v.acidDamage, hp: v.hero.hp };
+    const s = safe[Math.floor(safe.length / 2)]; d.setHeroHp(50); d.resetV043(); d.setHeroPos((s.minX + s.maxX) / 2, s.top, (s.minZ + s.maxZ) / 2); g.sim(2.0); v = d.v043(); out.safe = { ticks: v.acidTicks, dmg: v.acidDamage, hp: v.hero.hp, y: +v.hero.y.toFixed(2), top: s.top };
+    d.setHeroHp(50); d.resetV043(); d.teleportIsland(I); g.sim(2.0); v = d.v043(); out.arrive = { dmg: v.acidDamage, toast: v.toasts[0] };
+    return out; }, I);
+  check('v0.4.3 ACID: standing on the acid floor chips 5 HP per tick (>= 2 ticks in 2 s, ~0.65 s apart)', acid.acid.ticks >= 2 && acid.acid.ticks <= 4 && acid.acid.dmg === acid.acid.ticks * 5 && acid.acid.hp === 50 - acid.acid.dmg, JSON.stringify(acid.acid));
+  check('v0.4.3 ACID: a raised safe stone deals 0 damage; landing spot, chests and crates are never on acid; island fully reachable', acid.safe.dmg === 0 && acid.safe.ticks === 0 && Math.abs(acid.safe.y - acid.safe.top) < 0.05 && acid.entrySafe && acid.chestsSafe && acid.reach && acid.safeN >= 4 && acid.arrive.dmg === 0, JSON.stringify(acid));
+  // ---- 4. SKY_PLATFORMS ----
+  const sky = await D((I) => { const g = window.game, d = g.debug; d.forceIsland(I, null, 'SKY_PLATFORMS'); const x = d.islandInfo043(I); const bl = x.blocks;
+    let gaps = 0; for (let a = 0; a < bl.length; a++) for (let b = a + 1; b < bl.length; b++) { const A = bl[a], B = bl[b]; const gx = Math.max(A.minX - B.maxX, B.minX - A.maxX), gz = Math.max(A.minZ - B.maxZ, B.minZ - A.maxZ); if (Math.max(gx, gz) > 1.0 && Math.max(gx, gz) < 3.2) gaps++; }
+    const res = []; for (let k = 0; k < 3; k++) { d.islandSpawns(true); d.spawnIslandNow(I); g.sim(0.05); res.push(d.enemies().filter((e) => e.alive).map((e) => e.kind)); }
+    d.islandSpawns(false); const kinds = res.flat(); return { layout: x.layout, plats: bl.length, gaps, reach: x.reachOk, n: kinds.length, flying: kinds.filter((k) => k === 'gull_drone').length, other: kinds.filter((k) => k !== 'gull_drone') }; }, I);
+  check('v0.4.3 SKY_PLATFORMS: suspended pads with void gaps (1-3.2 m), fully reachable, 100% of spawned enemies are flyers', sky.layout === 'platforms' && sky.plats >= 4 && sky.gaps >= 3 && sky.reach && sky.n > 0 && sky.flying === sky.n, JSON.stringify(sky));
+  const skyFall = await D((I) => { const g = window.game, d = g.debug; d.setGod(false); const x = d.islandInfo043(I); d.setHeroHp(50); const p0 = x.blocks[2]; d.setHeroPos((p0.minX + p0.maxX) / 2, p0.top, (p0.minZ + p0.maxZ) / 2); g.sim(0.3); const gx = p0.maxX + 0.9; d.setHeroPos(gx, p0.top + 0.5, p0.minZ - 1.0); g.sim(3.0); const v = d.v043(); return { hp: v.hero.hp, y: +v.hero.y.toFixed(2), grounded: v.hero.grounded, top: x.top }; }, I);
+  check('v0.4.3 SKY_PLATFORMS: falling off respawns on a safe pad with the -10 HP fall penalty', skyFall.hp === 40 && skyFall.grounded && skyFall.y >= skyFall.top - 0.01, JSON.stringify(skyFall));
+  // ---- 5. TREADMILL ----
+  const belt = await D((I) => { const g = window.game, d = g.debug; d.setGod(true); d.forceIsland(I, null, 'TREADMILL'); const x = d.islandInfo043(I); const bt = x.hazard.belt; const cx = (bt.rect.minX + bt.rect.maxX) / 2, cz = (bt.rect.minZ + bt.rect.maxZ) / 2;
+    d.setHeroPos(cx, x.top, cz - bt.dirZ * 3); g.sim(0.2); const a = d.v043().hero; g.sim(1.0); const b = d.v043().hero; const idle = (b.z - a.z) * bt.dirZ;
+    let best = 99; for (const [mx, mz] of [[0, 1], [0, -1], [1, 0], [-1, 0], [0.7, 0.7], [-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7]]) { d.setHeroPos(cx, x.top, cz); g.sim(0.1); d.gtBot(() => ({ moveX: mx, moveZ: mz, jump: false, dash: false })); const p = d.v043().hero; g.sim(1.0); const q = d.v043().hero; d.gtBot(null); best = Math.min(best, (q.z - p.z) * bt.dirZ); }
+    d.setGod(false); return { dir: bt.dirZ, speed: bt.speed, idle: +idle.toFixed(2), against: +best.toFixed(2), reach: x.reachOk }; }, I);
+  check('v0.4.3 TREADMILL: an idle hero is carried ~2.9-3.4 m/s along the belt; walking against it still makes headway', belt.idle >= 2.5 && belt.idle <= 3.6 && belt.against <= -2 && belt.reach, JSON.stringify(belt));
+  // ---- 6. Low draw calls per biome ----
+  const low = await D((I) => { const g = window.game, d = g.debug; d.setDecorQuality('low'); d.setGod(true); const out = {};
+    for (const [k, L, B] of [['stone', 'classic', 'STONE'], ['ice', 'classic', 'ICE'], ['acid', null, 'ACID'], ['sky', null, 'SKY_PLATFORMS'], ['treadmill', null, 'TREADMILL'], ['ring', 'ring', 'STONE'], ['cross', 'cross', 'STONE']]) {
+      d.forceIsland(I, L, B); d.teleportIsland(I); g.sim(0.4); g.sim(1 / 60); out[k] = d.render().calls; }
+    d.forceIsland(I, null, null); d.setDecorQuality('high'); d.setGod(false); return out; }, I);
+  console.log('INFO  v0.4.3 Low draw calls: ' + JSON.stringify(low));
+  check('v0.4.3 perf (Low): every biome / shape island stays lean (<= stone + 2 and <= 55 draws)', Object.values(low).every((v) => v <= low.stone + 2 && v <= 55), JSON.stringify(low));
+  // ---- 7. evidence ----
+  const shot = async (L, B, file, w, h, dx = 4) => { await page.setViewport({ width: w, height: h }); await D(([I, L, B, dx]) => { const g = window.game, d = g.debug; d.setGod(true); d.forceIsland(I, L, B); d.teleportIsland(I); const x = d.islandInfo043(I); d.setHeroPos(x.entry.x + dx, x.top, x.entry.z); g.sim(0.6); }, [I, L, B, dx]); await sleep(700); await waitFrames(3); await page.screenshot({ path: OUT + '/' + file }); };
+  await shot('classic', 'ICE', 'v043_ice_island_1280x720.png', 1280, 720);
+  await shot(null, 'ACID', 'v043_acid_island_1280x720.png', 1280, 720, 1.5);
+  await shot(null, 'SKY_PLATFORMS', 'v043_sky_platforms_1280x720.png', 1280, 720, 2);
+  await shot(null, 'TREADMILL', 'v043_treadmill_island_1280x720.png', 1280, 720, 1.5);
+  await shot('ring', 'STONE', 'v043_shapes_720x720.png', 720, 720, 2);
+  await page.setViewport({ width: 1280, height: 720 });
+  await D((I) => { const d = window.game.debug; d.forceIsland(I, null, null); d.setGod(false); d.toTitle(); d.resetIslands(); d.setHero('swordsman'); }, I);
 }
 check('no page errors during run', errors.length === 0, errors.join('|'));
 await browser.close(); server.close();
