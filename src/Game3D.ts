@@ -39,6 +39,8 @@ import { assetRegistry } from './assets/registry';
 import { GauntletView } from './systems/GauntletView';
 import { gauntletReach } from './systems/Gauntlet';
 import { IslandKit } from './systems/IslandKit';
+import { BiomeView } from './systems/BiomeView';
+import { BIOME_INFO, LAYOUT_NAMES } from './systems/Biomes';
 import { COMBO_DRAIN_RATE, COMBO_HIT_KEEP, COMBO_HOLD, HOME_LEVEL, palette, Vibrance, VIB_COMBO_BONUS, VIB_TIER_NAMES, VIB_XP_THRESHOLDS } from './systems/Vibrance';
 import { PaintBloom, PaintMotes } from './systems/PaintFx';
 import { DECOR_DENSITY } from './systems/IslandDecor';
@@ -220,6 +222,11 @@ export class Game3D {
   private shrineCrystal: THREE.Object3D | null = null;
   private shrineCrystalY = 1.9;
   private islandKit: IslandKit | null = null;
+  /** v0.4.3 biome overlays (1 merged draw) + hazard state. */
+  private biomeView: BiomeView | null = null;
+  private acidT = 0.3;
+  private biomeToastIsland = -1;
+  private v043 = { acidTicks: 0, acidDamage: 0, acidBlocked: 0, toasts: [] as string[], beltPushed: 0 };
   private islandPit: THREE.Mesh | null = null;
   private islandWin = { a: -1, b: -1, home: -1 };
   private curIsland = 0;
@@ -911,6 +918,8 @@ export class Game3D {
     this.decor.quality = this.decorQuality;
     this.decor.onScatter = () => soundManager.playCue('bird_flap', 1, (Math.random() - 0.5) * 300);
     this.gtView = new GauntletView(this.models.textures.toonGradient);
+    this.biomeView = new BiomeView();
+    this.islandGroup.add(this.biomeView.mesh);
     this.islandGroup.add(this.islandMesh.group, this.shrine, this.islandPit, this.decor.group, this.gtView.group);
     this.islandGroup.visible = false;
     this.scene.add(this.islandGroup);
@@ -946,6 +955,62 @@ export class Game3D {
     return { x: home.center.x - 4, y: home.top, z: home.center.z };
   }
 
+  /** v0.4.3: biome islands take their material tint (ice blue, acid-stained stone, belt steel), others their palette. */
+  private islandTint(isl: IslandDef): number {
+    return isl.biome === 'STONE' ? PALETTES[isl.decor.palette].tint : BIOME_INFO[isl.biome].tint;
+  }
+
+  /** v0.4.3 hazards that act before the hero moves: ICE grip and the TREADMILL belt push. */
+  private biomePreStep(dt: number): void {
+    const p = this.player;
+    p.groundFriction = 1;
+    if (this.mode !== 'islands' || !this.islands) return;
+    this.biomeView?.update(this.simTime);
+    const isl = this.islands.get(this.curIsland);
+    const onTop = p.grounded && Math.abs(p.y - isl.top) < 0.05;
+    if (isl.biome === 'ICE' && p.grounded) p.groundFriction = 0.12;
+    const bt = isl.hazard.belt;
+    if (bt && onTop && !p.isDashing && p.x >= bt.rect.minX && p.x <= bt.rect.maxX && p.z >= bt.rect.minZ - 0.3 && p.z <= bt.rect.maxZ + 0.3) {
+      p.z += bt.dirZ * bt.speed * dt;
+      this.v043.beltPushed += bt.speed * dt;
+    }
+  }
+
+  /** v0.4.3 ACID: standing on the acid floor (not a raised stone, not mid-air) chips 5 HP every 0.65 s (first tick 0.35 s in). */
+  private biomePostStep(dt: number): void {
+    if (this.mode !== 'islands' || !this.islands) return;
+    const p = this.player;
+    const isl = this.islands.get(this.curIsland);
+    const inAcid = isl.hazard.acid.length > 0 && p.grounded && Math.abs(p.y - isl.top) < 0.05 && isl.hazard.acid.some((a) => p.x >= a.minX && p.x <= a.maxX && p.z >= a.minZ && p.z <= a.maxZ);
+    if (!inAcid) {
+      this.acidT = 0.3;
+      return;
+    }
+    this.acidT += dt;
+    if (this.acidT < 0.65) return;
+    this.acidT -= 0.65;
+    if (this.godMode) return;
+    const hp0 = p.hp;
+    const out = p.hazardHit(5);
+    this.v043.acidTicks++;
+    if (out === 'shield_blocked') {
+      this.v043.acidBlocked++;
+      this.shieldReadyAt = Math.max(this.shieldReadyAt, this.simTime + this.shieldRecharge());
+      this.hud.spawnFloatingText(p.x, p.y + 2.4, p.z, 'SHIELD HISS', '#B8F02A');
+      return;
+    }
+    if (out !== 'damaged') return;
+    this.v043.acidDamage += hp0 - p.hp;
+    this.hud.spawnFloatingText(p.x, p.y + 2.2, p.z, 'SIZZLE -5', '#B8F02A');
+    this.bloom.spawn(p.x, p.y + 0.05, p.z, 0.8, 0x9be22a, 0);
+    soundManager.play('pit_fall', 0.25, 600);
+    if (p.hp <= 0) {
+      this.lastHitBy = 'the Acid Floor';
+      this.achRun.hurt++;
+      this.islandDeath();
+    }
+  }
+
   /** Stream islands: only [cur-2, cur+4] exist as merged geometry + collision. Rebuilds when that window changes. */
   private updateIslandWindow(px = this.player.x, force = false): void {
     const chain = this.islands;
@@ -963,11 +1028,12 @@ export class Game3D {
     for (let i = a; i <= b; i++) {
       const isl = chain.get(i);
       wins.push(isl);
-      const tint = PALETTES[isl.decor.palette].tint;
+      const tint = this.islandTint(isl);
       for (const blk of isl.blocks) if (!/_gt\d/.test(blk.name)) tinted.push({ ...blk, tint });
     }
-    if (this.islandKit) this.islandKit.setWindow(wins, this.islandSave.seed, (isl) => PALETTES[isl.decor.palette].tint);
+    if (this.islandKit) this.islandKit.setWindow(wins, this.islandSave.seed, (isl) => this.islandTint(isl));
     else this.islandMesh.setBlocks(tinted, (blk) => blk.top - ISLAND_DEPTH);
+    this.biomeView?.setWindow(wins);
     // v0.3.0: chests pre-roll their rarity as they enter the window (Tim's models show it; opening draws from that pool).
     for (const isl of wins) for (const pk of isl.pickups) if (pk.kind === 'loot' && !pk.rarity) pk.rarity = presetRarity(pk.loot ?? 'small', this.islandSave.upgrades.luck + this.islandSave.tinted * TINT.luckPer, this.islandSave.seed, pk.id);
     this.decor?.setWindow(wins, this.donePickups());
@@ -1214,11 +1280,24 @@ export class Game3D {
     const diff = difficultyFor(i + rmods.levelShift);
     const m = isl.combat;
     const confine = { minX: m.minX, maxX: m.maxX, minZ: m.minZ, maxZ: m.maxZ };
+    // v0.4.3: on shaped / hazard islands ground foes keep to the island's own floor level (no pit-walking, no climbing stones).
+    const shaped = isl.layout !== 'classic' || isl.biome !== 'STONE';
+    const walk = (x: number, z: number): boolean => {
+      for (const [dx, dz] of [[0, 0], [0.45, 0], [-0.45, 0], [0, 0.45], [0, -0.45]]) {
+        let best: number | null = null;
+        for (const b of isl.blocks) if (x + dx >= b.minX && x + dx <= b.maxX && z + dz >= b.minZ && z + dz <= b.maxZ && (best === null || b.top > best)) best = b.top;
+        if (best === null || Math.abs(best - isl.top) > 0.01) return false;
+      }
+      return true;
+    };
+    const sky = isl.biome === 'SKY_PLATFORMS';
     const add = (kind: EnemyKind, x: number, z: number): Enemy3D => {
       this.debugSpawn(kind, x, z);
       const e = this.enemies[this.enemies.length - 1];
       e.baseY = isl.top;
       e.confine = confine;
+      if (shaped) e.walkable = walk;
+      if (isl.biome === 'ICE') e.slideMult = 1.6;
       e.islandIndex = i;
       e.damage = diff.damage;
       e.baseSpeedMult = diff.speed;
@@ -1301,7 +1380,7 @@ export class Game3D {
       let capstans = 0;
       const count = Math.max(1, Math.round(diff.count * rmods.countMult));
       for (let k = 0; k < count; k++) {
-        let kind = diff.kinds[(k * 7 + i * 3) % diff.kinds.length];
+        let kind = sky ? 'gull_drone' : diff.kinds[(k * 7 + i * 3) % diff.kinds.length];
         if (kind === 'dock_capstan' && capstans >= (diff.level >= 15 ? 2 : 1)) kind = 'ash_porter';
         if (kind === 'dock_capstan') capstans++;
         const sp = isl.spawnSpots[k % isl.spawnSpots.length];
@@ -1316,12 +1395,12 @@ export class Game3D {
       // v0.3.7 GILDED route: every foe rolls 40% to be an elite.
       if (rmods.eliteChance > 0) for (const e of mine) if (!e.isElite && Math.random() < rmods.eliteChance) this.makeEliteEnemy(e);
       // v0.3.7 VARNISHER: ~30% of islands from island 4 (deterministic per seed), or forced by a test.
-      if (this.debugForceBuffer ?? islandHasBuffer(this.islandSave.seed, i, BOSS_EVERY)) {
+      if (!sky && (this.debugForceBuffer ?? islandHasBuffer(this.islandSave.seed, i, BOSS_EVERY))) {
         const sp = isl.spawnSpots[(i * 5) % isl.spawnSpots.length];
         this.makeBuffer(add('rope_wight', sp.x, sp.z), diff.hpScale);
       }
       this.spawnRouteChests(i, rmods);
-      if (islandBossAllowed(i, this.lastRandomBossIsland, BOSS_EVERY) && (this.debugForce.boss || Math.random() < RANDOM_BOSS_CHANCE[tier])) {
+      if (!sky && islandBossAllowed(i, this.lastRandomBossIsland, BOSS_EVERY) && (this.debugForce.boss || Math.random() < RANDOM_BOSS_CHANCE[tier])) {
         this.lastRandomBossIsland = i;
         this.threatLog.bossIslands.push(i);
         const boss = add('dock_capstan', isl.center.x + 3, isl.center.z);
@@ -1368,6 +1447,18 @@ export class Game3D {
       }
     }
     const cur = chain.get(c);
+    if (c !== this.biomeToastIsland && c > home && p.grounded && p.x >= cur.main.minX - 0.2) {
+      this.biomeToastIsland = c;
+      if (cur.biome !== 'STONE') {
+        const b = BIOME_INFO[cur.biome];
+        const t = b.name + ' — ' + b.rule;
+        this.v043.toasts.push(t);
+        this.hud.showToast(t, cur.layout !== 'classic' && cur.layout !== 'platforms' ? LAYOUT_NAMES[cur.layout] : 'ISLAND ' + c, b.color, undefined, 2600);
+      } else if (cur.layout !== 'classic') {
+        this.v043.toasts.push(LAYOUT_NAMES[cur.layout]);
+        this.hud.showToast(LAYOUT_NAMES[cur.layout], 'ISLAND ' + c, '#F4C95D', undefined, 1600);
+      }
+    }
     if (
       this.debugIslandSpawns &&
       c > home &&
@@ -3386,7 +3477,9 @@ export class Game3D {
         p.z += c.dz;
       }
     }
+    this.biomePreStep(dt);
     this.player.update(dt, this.simTime, moveX, moveZ);
+    this.biomePostStep(dt);
     if (this.mode === 'islands' && this.gtView && this.player.world instanceof BlockWorld) {
       const p = this.player;
       this.gtView.track(p, p.world instanceof BlockWorld ? (p.world.blockAt(p.x, p.z, p.y + 0.01)?.name ?? null) : null);
@@ -6193,6 +6286,51 @@ export class Game3D {
         setRoute: (b: number, r: RouteKind | null) => { if (r) self.islandSave.routes[String(b)] = r; else delete self.islandSave.routes[String(b)]; saveIslandSave(self.islandSave); },
         setTinted: (l: number) => { self.islandSave.tinted = l; self.islandSave.tintedBest = Math.max(self.islandSave.tintedBest, l); },
         resetV037Save: () => { const sv = self.islandSave; sv.routes = {}; sv.tinted = 0; sv.tintedBest = 0; sv.litElevators = []; sv.riddenElevators = []; saveIslandSave(sv); self.v037.forkAt = -1; self.v037.forkOpen = false; if (self.forkEl) self.forkEl.style.display = 'none'; },
+        /** v0.4.3 island shapes / biomes. forceIsland rebuilds island i with a layout / biome override (null clears). */
+        forceIsland: (i: number, layout: string | null, biome: string | null) => {
+          const ch = self.islands;
+          if (!ch) return null;
+          if (!layout && !biome) ch.overrides.delete(i);
+          else ch.overrides.set(i, { ...(layout ? { layout: layout as IslandDef['layout'] } : {}), ...(biome ? { biome: biome as IslandDef['biome'] } : {}) });
+          ch.rebuild(i);
+          self.islandKit?.invalidate(i);
+          self.clearEntities();
+          self.spawnedIslands.delete(i);
+          self.clearedIslands.delete(i);
+          self.biomeToastIsland = -1;
+          self.updateIslandWindow(self.player.x, true);
+          const isl = ch.get(i);
+          return { layout: isl.layout, biome: isl.biome };
+        },
+        islandInfo043: (i: number) => {
+          const ch = self.islands!;
+          const isl = ch.get(i);
+          const next = ch.get(i + 1);
+          const topAt = (x: number, z: number) => { let b: number | null = null; for (const k of isl.blocks) if (x >= k.minX && x <= k.maxX && z >= k.minZ && z <= k.maxZ && (b === null || k.top > b)) b = k.top; return b; };
+          const reach = islandReachability(isl.blocks, isl.footprint, isl.entry, isl.exit);
+          const fpArea = (isl.footprint.maxX - isl.footprint.minX) * (isl.footprint.maxZ - isl.footprint.minZ);
+          return {
+            index: i, layout: isl.layout, biome: isl.biome, top: isl.top, blocks: isl.blocks.map((b) => ({ ...b })), footprint: { ...isl.footprint },
+            entry: { ...isl.entry, y: topAt(isl.entry.x, isl.entry.z) }, exit: { ...isl.exit, y: topAt(isl.exit.x, isl.exit.z) },
+            reachOk: reach.ok, cells: reach.cells, coverage: +(reach.cells * 0.25 / fpArea).toFixed(3),
+            spawnsOnFloor: isl.spawnSpots.every((sp) => topAt(sp.x, sp.z) !== null), nSpawns: isl.spawnSpots.length,
+            pickupsOnGround: isl.pickups.filter((q) => q.kind !== 'mote').every((q) => { const t = topAt(q.x, q.z); return t !== null && Math.abs(t - q.y) < 0.02; }),
+            pickups: isl.pickups.map((q) => ({ kind: q.kind, x: q.x, y: q.y, z: q.z })),
+            center: { ...isl.center, y: topAt(isl.center.x, isl.center.z) },
+            hazard: JSON.parse(JSON.stringify(isl.hazard)), nextLinkOk: !!next.linkIn && Math.abs(next.linkIn.fromTop - isl.top) < 1e-6,
+          };
+        },
+        biomeStats: (n = 60) => {
+          const ch = self.islands!;
+          const out: Record<string, number> = {};
+          for (let i = 1; i <= n; i++) { const isl = ch.get(i); out[isl.layout] = (out[isl.layout] ?? 0) + 1; out[isl.biome] = (out[isl.biome] ?? 0) + 1; }
+          return out;
+        },
+        v043: () => ({ ...self.v043, toasts: [...self.v043.toasts], friction: self.player.groundFriction, cur: self.curIsland, overlayQuads: self.biomeView?.quads ?? 0, overlayVisible: self.biomeView?.mesh.visible ?? false,
+          hero: { x: self.player.x, y: self.player.y, z: self.player.z, hp: self.player.hp, grounded: self.player.grounded, vx: self.player.vx, vz: self.player.vz } }),
+        resetV043: () => { self.v043 = { acidTicks: 0, acidDamage: 0, acidBlocked: 0, toasts: [], beltPushed: 0 }; },
+        setHeroPos: (x: number, y: number, z: number) => { const p = self.player; p.respawnAt(x, y, z); p.vx = 0; p.vz = 0; p.invulnTimer = 0; self.camTarget.set(x, y + 0.8, z); },
+        setHeroHp: (hp: number) => { self.player.hp = hp; self.player.invulnTimer = 0; },
         spawnIslandNow: (i: number) => { self.clearEntities(); self.spawnedIslands.delete(i); self.clearedIslands.delete(i); self.spawnIsland(i); },
         routeMods: (i: number) => self.routeModsFor(i),
         forkOptionsFor: (seed: number, b: number) => forkOptions(seed, b),
