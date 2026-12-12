@@ -3266,7 +3266,7 @@ if (!SKIP_PAD && V043_ONLY) {
   const stone = await coast('STONE');
   const ice = await coast('ICE');
   check('v0.4.3 ICE: after releasing the stick the hero coasts much further on ice than on stone (>= 3x and >= 1.5 m), still on the island', ice.coast >= 1.5 && ice.coast >= stone.coast * 3 && ice.grounded && ice.fr < 0.5, JSON.stringify({ stone, ice }));
-  const iceToast = await D((I) => { const g = window.game, d = g.debug; d.resetV043(); d.teleportIsland(I); g.sim(0.3); return d.v043().toasts; }, I);
+  const iceToast = await D((I) => { const g = window.game, d = g.debug; d.forceIsland(I, 'classic', 'ICE'); d.resetV043(); d.teleportIsland(I); g.sim(0.3); return d.v043().toasts; }, I);
   check('v0.4.3 biome nameplate toast on entry: "GLACIAL GLAZE — SLIPPERY ICE"', iceToast.includes('GLACIAL GLAZE — SLIPPERY ICE'), JSON.stringify(iceToast));
   // ---- 3. ACID ----
   const acid = await D((I) => { const g = window.game, d = g.debug; d.forceIsland(I, null, 'ACID'); const x = d.islandInfo043(I); const a = x.hazard.acid[0]; const safe = x.hazard.safe;
@@ -3286,8 +3286,8 @@ if (!SKIP_PAD && V043_ONLY) {
     const res = []; for (let k = 0; k < 3; k++) { d.islandSpawns(true); d.spawnIslandNow(I); g.sim(0.05); res.push(d.enemies().filter((e) => e.alive).map((e) => e.kind)); }
     d.islandSpawns(false); const kinds = res.flat(); return { layout: x.layout, plats: bl.length, gaps, reach: x.reachOk, n: kinds.length, flying: kinds.filter((k) => k === 'gull_drone').length, other: kinds.filter((k) => k !== 'gull_drone') }; }, I);
   check('v0.4.3 SKY_PLATFORMS: suspended pads with void gaps (1-3.2 m), fully reachable, 100% of spawned enemies are flyers', sky.layout === 'platforms' && sky.plats >= 4 && sky.gaps >= 3 && sky.reach && sky.n > 0 && sky.flying === sky.n, JSON.stringify(sky));
-  const skyFall = await D((I) => { const g = window.game, d = g.debug; d.setGod(false); const x = d.islandInfo043(I); d.setHeroHp(50); const p0 = x.blocks[2]; d.setHeroPos((p0.minX + p0.maxX) / 2, p0.top, (p0.minZ + p0.maxZ) / 2); g.sim(0.3); const gx = p0.maxX + 0.9; d.setHeroPos(gx, p0.top + 0.5, p0.minZ - 1.0); g.sim(3.0); const v = d.v043(); return { hp: v.hero.hp, y: +v.hero.y.toFixed(2), grounded: v.hero.grounded, top: x.top }; }, I);
-  check('v0.4.3 SKY_PLATFORMS: falling off respawns on a safe pad with the -10 HP fall penalty', skyFall.hp === 40 && skyFall.grounded && skyFall.y >= skyFall.top - 0.01, JSON.stringify(skyFall));
+  const skyFall = await D((I) => { const g = window.game, d = g.debug; d.setGod(false); const x = d.islandInfo043(I); d.setHeroHp(50); const p0 = x.blocks[2]; d.setHeroPos((p0.minX + p0.maxX) / 2, p0.top, (p0.minZ + p0.maxZ) / 2); g.sim(0.3); const gx = p0.maxX + 0.9; d.setPlayerAir(gx, p0.top + 0.5, p0.minZ - 1.0); g.sim(3.0); const v = d.v043(); return { hp: v.hero.hp, y: +v.hero.y.toFixed(2), grounded: v.hero.grounded, top: x.top, padTop: p0.top }; }, I);
+  check('v0.4.3 SKY_PLATFORMS: falling off respawns on a safe pad with the -10 HP fall penalty', skyFall.hp === 40 && skyFall.grounded && Math.abs(skyFall.y - skyFall.padTop) < 0.05, JSON.stringify(skyFall));
   // ---- 5. TREADMILL ----
   const belt = await D((I) => { const g = window.game, d = g.debug; d.setGod(true); d.forceIsland(I, null, 'TREADMILL'); const x = d.islandInfo043(I); const bt = x.hazard.belt; const cx = (bt.rect.minX + bt.rect.maxX) / 2, cz = (bt.rect.minZ + bt.rect.maxZ) / 2;
     d.setHeroPos(cx, x.top, cz - bt.dirZ * 3); g.sim(0.2); const a = d.v043().hero; g.sim(1.0); const b = d.v043().hero; const idle = (b.z - a.z) * bt.dirZ;

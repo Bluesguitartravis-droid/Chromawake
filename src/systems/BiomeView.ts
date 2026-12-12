@@ -63,7 +63,7 @@ export class BiomeView {
         'void main(){ vUv = uv + uTime * aScroll; vCell = aCell; vAcid = (aCell.x > 0.25 && aCell.y > 0.25) ? 1.0 : 0.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: 'uniform sampler2D map; uniform float uTime; varying vec2 vUv; varying vec2 vCell; varying float vAcid;' +
         'void main(){ vec2 t = clamp(fract(vUv), 0.01, 0.99); vec4 c = texture2D(map, vCell + t * 0.5);' +
-        ' c.rgb *= 1.0 + vAcid * 0.18 * sin(uTime * 3.0 + vUv.x * 2.0 + vUv.y * 1.3); gl_FragColor = vec4(c.rgb, 1.0); }',
+        ' c.rgb *= 1.0 + vAcid * 0.18 * sin(uTime * 3.0 + vUv.x * 2.0 + vUv.y * 1.3); gl_FragColor = vec4(c.rgb, 1.0);' + '\n#include <colorspace_fragment>\n}',
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,

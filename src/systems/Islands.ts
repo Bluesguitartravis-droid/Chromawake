@@ -672,7 +672,7 @@ export class IslandChain {
       if (s) pickups.push({ id: i + ':mote:s' + k, kind: 'mote', x: s.x, y: s.y + 0.9, z: s.z, baseXp: PICKUP_XP.mote });
     }
     const cMin = Math.max(z0 + 1, Math.min(Li, Lo) - 3.2), cMax = Math.min(z1 - 1, Math.max(Li, Lo) + 3.2);
-    const decor = this.buildDecor(i, S, biome === 'STONE' || biome === 'ICE' ? blocks : blocks.filter((b) => !/_safe|_sky|_pad/.test(b.name)), biome === 'STONE' || biome === 'ICE' ? { minZ: cMin, maxZ: cMax } : { minZ: z0 - 1, maxZ: z1 + 1 }, center, null, pickups);
+    const decor = this.buildDecor(i, S, biome === 'STONE' || biome === 'ICE' || biome === 'SKY_PLATFORMS' ? blocks : blocks.filter((b) => !/_safe/.test(b.name)), biome === 'STONE' || biome === 'ICE' ? { minZ: cMin, maxZ: cMax } : { minZ: z0 - 1, maxZ: z1 + 1 }, center, null, pickups);
     if (biome !== 'STONE') {
       // hazard islands keep the floor readable: no grass / bushes on the active surface
       decor.grass = decor.grass.filter((g) => !onHazard(g.x, g.z) && g.y > top + 0.01);
