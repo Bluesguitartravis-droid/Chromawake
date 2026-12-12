@@ -3186,7 +3186,7 @@ if (!SKIP_PAD && (V042_ONLY || (!V043_ONLY && !ROOM_ONLY && !ISLANDS_ONLY && !V0
     if (w !== 480) await page.screenshot({ path: OUT + '/v042_start_screen_' + w + 'x' + h + '.png' });
   }
   await page.setViewport({ width: 1280, height: 720 }); await sleep(600);
-  check('v0.4.2 start screen: CHROMAWAKE emblem, tag, PRESS ANY BUTTON, version badge (v0.4.2) and HTS credit fit without clipping or overlap at 1280x720 / 720x720 / 480x480, with the live 3D prism + motes backdrop on', Object.values(lay).every((q) => q.inside && !q.overlap && /^v0.4.d+$/.test(q.ver) && q.fx && q.fx.visible && q.fx.motes > 0), JSON.stringify(lay));
+  check('v0.4.2 start screen: CHROMAWAKE emblem, tag, PRESS ANY BUTTON, version badge (v0.4.2) and HTS credit fit without clipping or overlap at 1280x720 / 720x720 / 480x480, with the live 3D prism + motes backdrop on', Object.values(lay).every((q) => q.inside && !q.overlap && /^v0[.]4[.][0-9]+$/.test(q.ver) && q.fx && q.fx.visible && q.fx.motes > 0), JSON.stringify(lay));
   await waitFrames(2); await padPress(0); await sleep(300);
   const m1 = await D(() => ({ v: window.game.debug.v042(), menu: document.getElementById('title-overlay')?.classList.contains('show') }));
   check('v0.4.2 start screen: A enters the Main Menu with the live backdrop still behind it', m1.menu && m1.v.view === 'menu' && m1.v.titleFx.visible, JSON.stringify({ view: m1.v.view, menu: m1.menu, fx: m1.v.titleFx }));
